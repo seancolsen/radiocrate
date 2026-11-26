@@ -45,6 +45,10 @@ import {
 import { RpcErrorBar } from "../../components/RpcErrorBanner";
 import { UpdateBar } from "../../components/UpdateBanner";
 import { ToastCard } from "../../components/Toast";
+import {
+  SearchResultRow,
+  SearchScopeToggles,
+} from "../../components/GlobalSearch";
 import { cx } from "../../components/ui/cx";
 import { chordOf } from "../../commands/chord";
 import type { Theme } from "../themedPage";
@@ -839,6 +843,50 @@ function NowPlayingParts(): JSX.Element {
   );
 }
 
+const ARTIST_HIT = {
+  kind: "artist" as const,
+  id: "artist",
+  name: "The Weeknd",
+  detail: "14 tracks · 2 albums",
+};
+const TRACK_HIT = {
+  kind: "track" as const,
+  id: "track",
+  name: "The Hills",
+  detail: "The Weeknd · Beauty Behind the Madness",
+};
+
+function GlobalSearchParts(): JSX.Element {
+  return (
+    <Section title="Global search">
+      <div className="flex flex-col gap-3">
+        <Row>
+          <Specimen caption="scope toggles">
+            <SearchScopeToggles scope="album" onChange={noop} />
+          </Specimen>
+        </Row>
+        <Row>
+          <div className="w-96">
+            <Specimen caption="result, highlighted" stretch>
+              <SearchResultRow hit={TRACK_HIT} highlighted onChoose={noop} />
+            </Specimen>
+          </div>
+          <div className="w-96">
+            <Specimen caption="artist, its ways on revealed" stretch>
+              <SearchResultRow
+                hit={ARTIST_HIT}
+                highlighted={false}
+                revealed
+                onChoose={noop}
+              />
+            </Specimen>
+          </div>
+        </Row>
+      </div>
+    </Section>
+  );
+}
+
 function Messages(): JSX.Element {
   return (
     <Section title="Banners and messages">
@@ -917,6 +965,7 @@ export default function KitchenSink(props: { theme: Theme }): JSX.Element {
       <Surfaces />
       <FindAndReplace />
       <NowPlayingParts />
+      <GlobalSearchParts />
       <Messages />
     </div>
   );

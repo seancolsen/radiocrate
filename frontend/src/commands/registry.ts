@@ -27,6 +27,7 @@ export type CommandId =
   | "presets.manage"
   | "app.check_for_updates"
   | "explorer.toggle"
+  | "search.open"
   | "playback.toggle_play"
   | "playback.next_track"
   | "playback.previous_track"
@@ -178,6 +179,13 @@ export const ALL_COMMANDS: readonly CommandDef[] = [
     title: "Explorer: Toggle explorer sidebar",
     when: "activeTab",
     defaultChord: chordOf("mod+B"),
+  },
+  {
+    // Toggles: the same chord closes it again, as the palette's does.
+    id: "search.open",
+    title: "Search: Search artists, albums and tracks",
+    when: "always",
+    defaultChord: chordOf("mod+K"),
   },
   {
     id: "playback.toggle_play",

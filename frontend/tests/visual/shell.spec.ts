@@ -312,6 +312,21 @@ for (const colorScheme of SCHEMES) {
       snapshot("command-palette/filtered", colorScheme),
     );
   });
+
+  // The global search with every kind of result showing, and one kind alone
+  // with an artist's row slid aside. Shot through the dialog (it portals out
+  // of the stage).
+  for (const story of ["global-search/all", "global-search/artist-revealed"]) {
+    test(`${story} - ${colorScheme}`, async ({ page }) => {
+      await openStory(page, story, colorScheme);
+      await expect(
+        page.getByRole("option", { name: /The Weeknd/ }).first(),
+      ).toBeVisible();
+      await expect(page.getByTestId("global-search")).toHaveScreenshot(
+        snapshot(story, colorScheme),
+      );
+    });
+  }
 }
 
 test.describe("an icon-only button's tooltip", () => {

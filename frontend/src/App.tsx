@@ -20,6 +20,7 @@ import DataStructurePage from "./components/DataStructurePage";
 import LogPage from "./components/LogPage";
 import NowPlaying from "./components/NowPlaying";
 import CommandPalette from "./components/CommandPalette";
+import GlobalSearch from "./components/GlobalSearch";
 import TabSwitcher from "./components/TabSwitcher";
 import RpcErrorBanner from "./components/RpcErrorBanner";
 import UpdateBanner from "./components/UpdateBanner";
@@ -265,6 +266,7 @@ export default function App(): JSX.Element {
 
       {/* App-wide overlays, above every panel and both layouts. */}
       <CommandPalette />
+      <GlobalSearch />
       <TabSwitcher />
       <AboutModal />
       {/* Raised from a query page's actions menu or from the explorer, whose

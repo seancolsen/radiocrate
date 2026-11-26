@@ -33,7 +33,7 @@ function StartButton(props: {
 
 /** The content area with no tab open: the logo, and the ways to open one. */
 export default function NoTabsPage(): JSX.Element {
-  const { newQueryTab } = useAppActions();
+  const { newQueryTab, toggleGlobalSearch } = useAppActions();
   const { togglePalette } = useCommandActions();
   return (
     <div className="bg-panel flex min-h-0 flex-1 overflow-y-auto p-4">
@@ -46,6 +46,11 @@ export default function NoTabsPage(): JSX.Element {
             label="New Query"
             command="query.new"
             onClick={() => newQueryTab()}
+          />
+          <StartButton
+            label="Search"
+            command="search.open"
+            onClick={() => toggleGlobalSearch()}
           />
           <StartButton
             label="Command Palette"

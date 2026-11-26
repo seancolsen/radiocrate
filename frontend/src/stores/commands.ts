@@ -483,6 +483,9 @@ export function createCommandsStore(
       case "query.new":
         app.actions.newQueryTab();
         break;
+      case "search.open":
+        app.actions.toggleGlobalSearch();
+        break;
       case "query.focus_filter":
         if (queryId) app.actions.focusBuilderSection(queryId, "filter");
         break;
@@ -665,6 +668,7 @@ export function createCommandsStore(
       a.presetSave !== null ||
       a.renaming !== null ||
       a.aboutOpen ||
+      a.globalSearch !== null ||
       selectRecordPickerOpen(forms.store.getState()) ||
       selectAnyMenuOpen(menus.store.getState())
     );

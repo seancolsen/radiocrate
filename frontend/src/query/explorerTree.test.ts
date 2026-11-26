@@ -86,29 +86,13 @@ describe("visibleRows", () => {
   const tree = buildTree(QUERIES, FOLDERS);
 
   it("hides the children of collapsed folders", () => {
-    expect(ids(visibleRows(tree, new Set(), ""))).toEqual(["q1", "F", "q4"]);
-    expect(ids(visibleRows(tree, new Set(["F"]), ""))).toEqual([
+    expect(ids(visibleRows(tree, new Set()))).toEqual(["q1", "F", "q4"]);
+    expect(ids(visibleRows(tree, new Set(["F"])))).toEqual([
       "q1",
       "F",
       "  q2",
       "  G",
       "q4",
-    ]);
-  });
-
-  it("filters to matches and the folders above them, all expanded", () => {
-    expect(ids(visibleRows(tree, new Set(), "Q3"))).toEqual([
-      "F",
-      "  G",
-      "    q3",
-    ]);
-  });
-
-  it("shows everything inside a folder whose name matches", () => {
-    expect(ids(visibleRows(tree, new Set(), "g"))).toEqual([
-      "F",
-      "  G",
-      "    q3",
     ]);
   });
 });
@@ -145,7 +129,7 @@ describe("pruneTree", () => {
 describe("drop targets", () => {
   const tree = buildTree(QUERIES, FOLDERS);
   // q1, F, ··q2, ··G, ····q3, q4
-  const rows = visibleRows(tree, new Set(["F", "G"]), "");
+  const rows = visibleRows(tree, new Set(["F", "G"]));
   const none = new Set<string>();
 
   it("offers every depth from the row below out to inside the row above", () => {

@@ -43,6 +43,11 @@ import { findComparisonRow } from "../../query/customComparisons";
 import { rowEntry } from "../../query/playlistEntries";
 import { canRedo, canUndo, hasUnrunEdit } from "../../state/undoHistory";
 import { queuePositions } from "../../state/playQueue";
+import {
+  kindsIn,
+  type SearchHit,
+  type SearchScope,
+} from "../../query/globalSearch";
 import type { LineageMapping } from "../../query/lineage";
 import type { QueryDiagnostic } from "../../query/diagnostics";
 import type { QueryResult } from "../../query/result";
@@ -50,6 +55,7 @@ import type { RowContext } from "../../query/rowDml";
 import {
   EMPTY_SELECTION,
   type AppState,
+  type GlobalSearch,
   type PageTab,
   type QueryTab,
   type Rating,
@@ -961,4 +967,22 @@ export function selectRowContext(
     definition: t.live,
     entryId: entry.id,
   };
+}
+
+// ── The global search ─────────────────────────────────────────────────────────
+
+/** The global search's results, as listed: the page showing of each kind the
+ * scope shows, every kind's in turn. Their indexes are what its highlight
+ * counts in. A new array each call: a component computes it with `useMemo`
+ * over `globalSearch` and `globalSearchScope`. */
+export function listedSearchHits(
+  search: GlobalSearch | null,
+  scope: SearchScope,
+): SearchHit[] {
+  if (!search) return [];
+  return kindsIn(scope).flatMap((kind) => search.sections[kind].hits);
+}
+
+export function selectGlobalSearchHits(s: AppState): SearchHit[] {
+  return listedSearchHits(s.globalSearch, s.globalSearchScope);
 }

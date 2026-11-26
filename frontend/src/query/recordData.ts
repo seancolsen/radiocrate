@@ -56,6 +56,7 @@ async function runViaApi(
     query.filter,
     query.sort,
     query.display,
+    { limit: query.limit ?? null, offset: query.offset ?? null },
   );
   const result = buildResultFromArrow(await runSql(sql), columnAnnotations);
   return {

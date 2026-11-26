@@ -69,7 +69,7 @@ function AddToPlaylistBody(props: { fromTabId: string }): JSX.Element {
       ),
     [sources, folders, fromTabId],
   );
-  const rows = useMemo(() => visibleRows(tree, expanded, ""), [tree, expanded]);
+  const rows = useMemo(() => visibleRows(tree, expanded), [tree, expanded]);
 
   const toggle = (id: string) =>
     setExpanded((open) => {

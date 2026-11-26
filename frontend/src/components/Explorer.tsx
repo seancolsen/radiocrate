@@ -1,10 +1,4 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type JSX,
-  type MouseEvent,
-} from "react";
+import { useRef, useState, type JSX, type MouseEvent } from "react";
 import { Icons } from "../icons";
 import {
   selectAnyFolderExpanded,
@@ -68,35 +62,6 @@ function OpenedTabRow(props: {
   );
 }
 
-/** The Sources search field. Its own component so it takes the caret each time
- * it's shown. Escape hides it again (which clears it). */
-function SourceFilterInput(): JSX.Element {
-  const sourceFilter = useApp((s) => s.sourceFilter);
-  const actions = useAppActions();
-  const inputRef = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-  return (
-    <div className="px-2 py-1">
-      <input
-        ref={inputRef}
-        type="text"
-        placeholder="Search sources"
-        aria-label="Search sources"
-        className="control border-edge bg-panel text-ink placeholder:text-ink-weak focus:border-accent w-full rounded outline-none"
-        value={sourceFilter}
-        onChange={(e) => actions.setSourceFilter(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.preventDefault();
-          actions.toggleSourceFilter();
-        }}
-      />
-    </div>
-  );
-}
-
 /** The Sources section's actions: its ⋮ menu, and the context menu of the
  * explorer's empty space and of the section's heading. "Collapse all" shows
  * only while some folder is expanded. */
@@ -141,7 +106,7 @@ function SourceListActions(): JSX.Element {
  * view beside a persistent sidebar, saying the same thing),
  * a "Sources" section (the saved queries and playlists, in the folders the user
  * arranges them in, with an actions menu to add a query, playlist or folder,
- * search, collapse its folders or refresh), and
+ * collapse its folders or refresh), and
  * the footer pinned to the bottom. A right-click anywhere in the two sections
  * that no row or field has a use for — the empty space below them, a heading —
  * raises the Sources actions menu there.
@@ -149,7 +114,6 @@ function SourceListActions(): JSX.Element {
  * This is only the contents. The panel it fills — its surface, width, and
  * persistent-column / modal-drawer behavior — belongs to `ui/SidebarLeft`. */
 export default function Explorer(): JSX.Element {
-  const filterOpen = useApp((s) => s.sourceFilterOpen);
   const tabs = useApp((s) => s.tabs);
   const activeTabId = useApp((s) => s.activeTabId);
   const actions = useAppActions();
@@ -201,12 +165,6 @@ export default function Explorer(): JSX.Element {
 
           {/* Sources */}
           <SectionHeading title="Sources" spaced={showOpened}>
-            <IconButton
-              icon={Icons.Search}
-              label="Search sources"
-              active={filterOpen}
-              onClick={actions.toggleSourceFilter}
-            />
             <Menu
               align="end"
               width="170px"
@@ -222,7 +180,6 @@ export default function Explorer(): JSX.Element {
               <SourceListActions />
             </Menu>
           </SectionHeading>
-          {filterOpen && <SourceFilterInput />}
           <SourceTree scrollRef={scrollRef} />
         </ScrollArea>
       </div>

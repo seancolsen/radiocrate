@@ -43,11 +43,7 @@ async function dragOver(
 }
 
 for (const colorScheme of SCHEMES) {
-  for (const story of [
-    "explorer/tree",
-    "explorer/filter",
-    "explorer/folder-rename",
-  ]) {
+  for (const story of ["explorer/tree", "explorer/folder-rename"]) {
     test(`${story} - ${colorScheme}`, async ({ page }) => {
       const stage = await openStory(page, story, colorScheme);
       await expect(
@@ -283,30 +279,6 @@ test.describe("the query tree", () => {
     await expect(page.getByText("Delete “Deep Cuts”?")).toBeVisible();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     expect(await treeRows(page)).not.toContain("0:Deep Cuts");
-  });
-
-  test("the search button shows the search field, and hiding it clears it", async ({
-    page,
-  }) => {
-    const toggle = async () => {
-      await page.getByRole("button", { name: "Search sources" }).click();
-    };
-    const input = page.getByRole("textbox", { name: "Search sources" });
-    await expect(input).toHaveCount(0);
-    await toggle();
-    await expect(input).toBeFocused();
-    await input.fill("trip");
-    // A folder's name matches too, and shows what's inside it.
-    expect(await treeRows(page)).toEqual([
-      "0:Favorites",
-      "1:Road trip",
-      "2:Workout Mix",
-    ]);
-    await toggle();
-    await expect(input).toHaveCount(0);
-    expect(await treeRows(page)).toContain("0:Deep Cuts");
-    await toggle();
-    await expect(input).toHaveValue("");
   });
 
   test("dropping between rows places an item at the line's depth", async ({

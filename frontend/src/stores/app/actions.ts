@@ -115,7 +115,20 @@ import {
   tableRef,
 } from "../../query/schema";
 import { compilePlaylist, compileSavedQuery } from "../../query/compile";
-import { runRecordQuery } from "../../query/recordData";
+import { compileErrorReason, runRecordQuery } from "../../query/recordData";
+import {
+  countFromRows,
+  countQuery,
+  hitsFromRows,
+  kindsIn,
+  searchFilter,
+  searchPageSize,
+  searchQuery,
+  SEARCH_KINDS,
+  type SearchHit,
+  type SearchKind,
+  type SearchScope,
+} from "../../query/globalSearch";
 import {
   descriptorQuery,
   recordDescriptor,
@@ -324,6 +337,7 @@ import {
   persistExpandedFolders,
   persistExplorerWidth,
   persistRecordSidebarWidth,
+  persistSearchScope,
   persistSidebar,
   persistStructureExpanded,
   persistTabs,
@@ -364,6 +378,7 @@ import {
   selectTableMetadata,
   selectContextualQuery,
   selectTrackIdAt,
+  selectGlobalSearchHits,
   isNewRecord,
   sameRecord,
 } from "./selectors";
@@ -376,8 +391,10 @@ import {
   STRUCTURE_TAB_ID,
   STRUCTURE_TAB_NAME,
   emptyPage,
+  emptySearchSections,
   reconcileTabHistory,
   type AppState,
+  type GlobalSearch,
   type CurrentTrack,
   type ExportRows,
   type QueuedTrack,
@@ -468,6 +485,11 @@ function oneRowListVector(items: readonly string[]): arrow.Vector {
  * the builder, so a run fires once the user pauses rather than on every
  * keystroke. */
 const RUN_DEBOUNCE_MS = 300;
+
+/** How long typing into the global search settles before it searches: long
+ * enough that a word typed at speed is one search rather than five, short
+ * enough to feel live (the record picker's, too). */
+const SEARCH_DEBOUNCE_MS = 180;
 
 /** How long the app has to have been idle — no request to the backend, and no
  * edit to a query or preset — before a saved query's or preset's edits are
@@ -726,9 +748,6 @@ export interface AppActions {
   /** Closes the tab switcher, leaving the active tab as it was. */
   cancelTabSwitcher: () => void;
   reorderTab: (id: string, toIndex: number) => void;
-  setSourceFilter: (text: string) => void;
-  /** Show or hide the Sources filter input. Hiding it clears the filter. */
-  toggleSourceFilter: () => void;
   /** Show or hide explorer folder `id`'s contents. */
   toggleFolderExpanded: (id: string) => void;
   /** Hide the contents of every explorer folder. */
@@ -945,6 +964,10 @@ export interface AppActions {
    * after the last queued track) as the next. A no-op for non-track rows. A
    * queued track played this way leaves the queue. */
   playRow: (tabId: string, index: number) => void;
+  /** Play track `id` from no tab's rows, as the global search does: nothing
+   * before it, and nothing after it but the queue. A queued track played this
+   * way leaves the queue. */
+  playTrackAlone: (id: string) => void;
   /** Queues the tracks of rows `rows` of `tabId`, in the order shown, at
    * `place`: to play next, or after everything already queued. A track
    * already queued moves there. A no-op for rows that aren't tracks. */
@@ -1359,6 +1382,35 @@ export interface AppActions {
    * `app.check_for_updates` command's action. */
   openAbout: () => void;
   closeAbout: () => void;
+
+  /** Opens the global search (`query/globalSearch.ts`), empty, or closes it
+   * when it's open: the tab bar's magnifier, and `search.open`. */
+  toggleGlobalSearch: () => void;
+  closeGlobalSearch: () => void;
+  /** What's typed into the global search: searched for once typing settles,
+   * from each kind's first page. */
+  setGlobalSearchText: (text: string) => void;
+  /** Shows all three kinds of result, or one, and remembers the choice. */
+  setGlobalSearchScope: (scope: SearchScope) => void;
+  /** Turns kind `kind`'s results to page `page` (zero based). */
+  setGlobalSearchPage: (kind: SearchKind, page: number) => void;
+  /** Puts the highlight on result `index`, as listed. */
+  setGlobalSearchHighlight: (index: number) => void;
+  /** Moves the highlight `delta` results down (up, when negative), stopping at
+   * the first and the last. */
+  moveGlobalSearchHighlight: (delta: number) => void;
+  /** Slides artist result `id`'s ways on out from under it, or (null) puts
+   * them away again. */
+  revealGlobalSearchArtist: (id: string | null) => void;
+  /** Takes a result, closing the search: a track plays at once, on its own,
+   * and an album opens onto its tracks in a new query tab. An artist leads two
+   * ways, so without `navigation` it slides them out from under its result
+   * instead (or puts them back), and stays open; with one, it opens the
+   * artist's albums or tracks. */
+  chooseGlobalSearchHit: (
+    hit: SearchHit,
+    navigation?: "artist_albums" | "artist_tracks",
+  ) => void;
 
   /** Open (or focus) the singleton Logging tab — the Settings menu's entry. */
   openLogTab: () => void;
@@ -3351,6 +3403,131 @@ export function createAppActions(
     recordQueryPlay(tabId);
   };
 
+  const playTrackAlone = (id: string) => {
+    const queued = get().queuedTracks;
+    const rest = dequeue(queued, [id]);
+    // No rows go on after it.
+    continuation = [];
+    set((s) => {
+      s.currentTrack = {
+        sourceTabId: null,
+        id,
+        rowIndex: null,
+        title: null,
+        artists: [],
+      };
+      if (rest.length !== queued.length) s.queuedTracks = castDraft(rest);
+    });
+    const { preceding, upcoming } = playOrder();
+    engine().setQueue(preceding ?? [], id, upcoming);
+    syncTransport();
+    void loadMetadata(id);
+  };
+
+  // ── The global search ───────────────────────────────────────────────────────
+
+  /** The pending search after a keystroke, until typing settles. */
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Each kind's latest search: only it may write that kind's results, since
+   * typing outruns the network and an earlier search answering late mustn't
+   * replace a later one's answer. Bumped on close, too, so nothing from a
+   * closed search lands in the next. */
+  const searchRuns: Record<SearchKind, number> = {
+    artist: 0,
+    album: 0,
+    track: 0,
+  };
+
+  const cancelSearchTimer = () => {
+    if (searchTimer !== undefined) clearTimeout(searchTimer);
+    searchTimer = undefined;
+  };
+
+  /** Searches `kind` for what's typed, on its current page. `withCount` counts
+   * its results in all too, which a turn of the page doesn't change. */
+  const searchKind = async (kind: SearchKind, withCount: boolean) => {
+    const mine = ++searchRuns[kind];
+    const search = get().globalSearch;
+    if (!search) return;
+    const filter = searchFilter(search.text);
+    const { page } = search.sections[kind];
+    const size = searchPageSize(get().globalSearchScope);
+    const { json, tables } = get().schema;
+    // A library without the table has nothing to find in it.
+    if (json === undefined || !tables.some((t) => t.name === kind)) {
+      set((s) => {
+        const section = s.globalSearch?.sections[kind];
+        if (!section) return;
+        section.status = json === undefined ? "loading" : "ready";
+        section.hits = [];
+        section.total = 0;
+      });
+      return;
+    }
+    set((s) => {
+      const section = s.globalSearch?.sections[kind];
+      if (section) section.status = "loading";
+    });
+    try {
+      const [rows, total] = await Promise.all([
+        runRecordQuery(searchQuery(kind, filter, page, size), json),
+        withCount
+          ? runRecordQuery(countQuery(kind, filter), json).then(countFromRows)
+          : undefined,
+      ]);
+      if (searchRuns[kind] !== mine) return;
+      set((s) => {
+        const section = s.globalSearch?.sections[kind];
+        if (!section) return;
+        section.status = "ready";
+        section.hits = castDraft(hitsFromRows(kind, rows));
+        if (total !== undefined) section.total = total;
+        section.error = null;
+      });
+    } catch (err) {
+      if (searchRuns[kind] !== mine) return;
+      console.error(`global search of ${kind} failed`, err);
+      set((s) => {
+        const section = s.globalSearch?.sections[kind];
+        if (!section) return;
+        section.status = "error";
+        section.hits = [];
+        section.total = 0;
+        section.error =
+          compileErrorReason(err) ??
+          (err instanceof Error ? err.message : String(err));
+      });
+    }
+  };
+
+  /** Searches every kind the scope shows, from scratch: what's typed may have
+   * changed, or the page size. With nothing typed, each is back to idle. */
+  const runGlobalSearch = () => {
+    cancelSearchTimer();
+    const search = get().globalSearch;
+    if (!search) return;
+    if (searchFilter(search.text) === "") {
+      for (const kind of SEARCH_KINDS) searchRuns[kind]++;
+      set((s) => {
+        if (s.globalSearch) {
+          s.globalSearch.sections = castDraft(emptySearchSections());
+        }
+      });
+      return;
+    }
+    for (const kind of kindsIn(get().globalSearchScope)) {
+      void searchKind(kind, true);
+    }
+  };
+
+  /** Back to the first page of every kind, with nothing highlighted beyond
+   * the first result and no artist's ways out. */
+  const resetSearchPlace = (search: Draft<GlobalSearch>) => {
+    for (const kind of SEARCH_KINDS) search.sections[kind].page = 0;
+    search.highlight = 0;
+    search.revealed = null;
+  };
+
   // ── The record editor (a sidebar within the query page) ────────────────────
 
   /** Replaces `tabId`'s sidebar contents wholesale — an empty `records` closes
@@ -4428,6 +4605,8 @@ export function createAppActions(
             ...readSchemaTables(json),
           });
         });
+        // A search typed before the schema was in has been waiting for it.
+        if (get().globalSearch) runGlobalSearch();
       } catch (err) {
         // No error UI this phase — console only (see plan non-goals).
         console.error("introspection query failed", err);
@@ -5093,15 +5272,6 @@ export function createAppActions(
         s.tabs.splice(clamped, 0, moved);
       });
     },
-    setSourceFilter: (text) =>
-      set((s) => {
-        s.sourceFilter = text;
-      }),
-    toggleSourceFilter: () =>
-      set((s) => {
-        s.sourceFilterOpen = !s.sourceFilterOpen;
-        if (!s.sourceFilterOpen) s.sourceFilter = "";
-      }),
     toggleFolderExpanded: (id) => {
       const next = new Set(get().expandedFolders);
       if (!next.delete(id)) next.add(id);
@@ -5126,12 +5296,9 @@ export function createAppActions(
         parent,
         position: topPosition(s0.sources.data, s0.folders.data, parent),
       };
-      // Inserted optimistically, and put where it can be seen: a filter would
-      // hide the name about to be edited.
+      // Inserted optimistically, its name up for editing at once.
       set((s) => {
         s.folders.data = [folder, ...s.folders.data];
-        s.sourceFilterOpen = false;
-        s.sourceFilter = "";
         s.renamingTreeItem = { kind: "folder", id: folder.id };
       });
       if (parent !== null) expandFolder(parent);
@@ -5157,11 +5324,7 @@ export function createAppActions(
           false,
         );
         if (!source) return;
-        // Put where it can be seen: a filter would hide the name about to be
-        // edited.
         set((s) => {
-          s.sourceFilterOpen = false;
-          s.sourceFilter = "";
           s.renamingTreeItem = { kind: "source", id: source.id };
         });
       })(),
@@ -5568,6 +5731,7 @@ export function createAppActions(
       persistRecordSidebarWidth(env, get().recordSidebarWidth),
 
     playRow,
+    playTrackAlone,
     queueRows: (tabId, rows, place) => {
       const s = get();
       const tracks: QueuedTrack[] = [...rows]
@@ -6915,6 +7079,109 @@ export function createAppActions(
       set((s) => {
         s.aboutOpen = false;
       }),
+
+    toggleGlobalSearch: () => {
+      if (get().globalSearch) {
+        actions.closeGlobalSearch();
+        return;
+      }
+      set((s) => {
+        s.globalSearch = {
+          text: "",
+          sections: castDraft(emptySearchSections()),
+          highlight: 0,
+          revealed: null,
+        };
+      });
+    },
+    closeGlobalSearch: () => {
+      cancelSearchTimer();
+      for (const kind of SEARCH_KINDS) searchRuns[kind]++;
+      set((s) => {
+        s.globalSearch = null;
+      });
+    },
+    setGlobalSearchText: (text) => {
+      const search = get().globalSearch;
+      if (!search || search.text === text) return;
+      set((s) => {
+        if (!s.globalSearch) return;
+        s.globalSearch.text = text;
+        resetSearchPlace(s.globalSearch);
+      });
+      cancelSearchTimer();
+      // Clearing the box clears the results at once; there's nothing to wait
+      // for.
+      if (searchFilter(text) === "") runGlobalSearch();
+      else searchTimer = setTimeout(runGlobalSearch, SEARCH_DEBOUNCE_MS);
+    },
+    setGlobalSearchScope: (scope) => {
+      if (get().globalSearchScope === scope) return;
+      set((s) => {
+        s.globalSearchScope = scope;
+        if (s.globalSearch) resetSearchPlace(s.globalSearch);
+      });
+      persistSearchScope(env, scope);
+      runGlobalSearch();
+    },
+    setGlobalSearchPage: (kind, page) => {
+      const search = get().globalSearch;
+      if (!search || search.sections[kind].page === page) return;
+      set((s) => {
+        if (!s.globalSearch) return;
+        s.globalSearch.sections[kind].page = page;
+        s.globalSearch.revealed = null;
+      });
+      void searchKind(kind, false);
+    },
+    setGlobalSearchHighlight: (index) =>
+      set((s) => {
+        if (s.globalSearch) s.globalSearch.highlight = index;
+      }),
+    moveGlobalSearchHighlight: (delta) => {
+      const s0 = get();
+      if (!s0.globalSearch) return;
+      const count = selectGlobalSearchHits(s0).length;
+      if (count === 0) return;
+      const at = Math.min(s0.globalSearch.highlight, count - 1);
+      const next = Math.max(0, Math.min(count - 1, at + delta));
+      set((s) => {
+        if (!s.globalSearch) return;
+        s.globalSearch.highlight = next;
+        s.globalSearch.revealed = null;
+      });
+    },
+    revealGlobalSearchArtist: (id) =>
+      set((s) => {
+        if (s.globalSearch) s.globalSearch.revealed = id;
+      }),
+    chooseGlobalSearchHit: (hit, navigation) => {
+      const record: RecordRef = {
+        table: hit.kind,
+        key: [{ column: "id", value: hit.id }],
+      };
+      // The new tab goes beside the one in front, as any other does.
+      const beside = get().activeTabId ?? "";
+      if (hit.kind === "artist" && navigation === undefined) {
+        const open = get().globalSearch?.revealed === hit.id;
+        actions.revealGlobalSearchArtist(open ? null : hit.id);
+        return;
+      }
+      actions.closeGlobalSearch();
+      switch (hit.kind) {
+        case "track":
+          playTrackAlone(hit.id);
+          break;
+        case "album":
+          actions.navigateRecords(beside, "album_tracks", [record]);
+          break;
+        case "artist":
+          actions.navigateRecords(beside, navigation ?? "artist_albums", [
+            record,
+          ]);
+          break;
+      }
+    },
     openLogTab: () =>
       set((s) => {
         // A singleton, like the shortcuts editor.

@@ -21,6 +21,7 @@ import { NO_CHOICES, type DeleteChoices } from "../../record/deletePlan";
 import type { AppEnv } from "../env";
 import type { Tab } from "./state";
 import type { ThemePref } from "./theme";
+import { isSearchScope, type SearchScope } from "../../query/globalSearch";
 
 // Everything persisted — the preferences and the open tabs — reads/writes
 // through `env.storage` rather than `window.localStorage` directly (state
@@ -319,6 +320,29 @@ export function persistExpandedFolders(
     else env.storage.setItem(EXPANDED_FOLDERS_KEY, JSON.stringify([...ids]));
   } catch {
     // Denied or over quota — the folders just start collapsed next time.
+  }
+}
+
+const SEARCH_SCOPE_KEY = "globalSearchScope";
+
+/** The results the global search last showed: all kinds, or one. Anything
+ * unreadable is "all". */
+export function storedSearchScope(env: AppEnv): SearchScope {
+  try {
+    const raw = env.storage.getItem(SEARCH_SCOPE_KEY);
+    return isSearchScope(raw) ? raw : "all";
+  } catch {
+    // Private-mode denial.
+    return "all";
+  }
+}
+
+export function persistSearchScope(env: AppEnv, scope: SearchScope): void {
+  try {
+    if (scope === "all") env.storage.removeItem(SEARCH_SCOPE_KEY);
+    else env.storage.setItem(SEARCH_SCOPE_KEY, scope);
+  } catch {
+    // Denied or over quota — the search just opens on "All" next time.
   }
 }
 

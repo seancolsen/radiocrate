@@ -23,6 +23,11 @@ import type { ContextualQuery } from "../../query/contextualQuery";
 import type { MetadataByTable } from "../../query/fieldMetadata";
 import type { TableSettingsByTable } from "../../query/tableSettings";
 import type { SchemaTable } from "../../query/schema";
+import type {
+  SearchHit,
+  SearchKind,
+  SearchScope,
+} from "../../query/globalSearch";
 import { loadLog, type LogEntry } from "../../log/log";
 import type { SettingOverrides } from "../../state/settings";
 import { EMPTY_HISTORY, type UndoHistory } from "../../state/undoHistory";
@@ -32,6 +37,7 @@ import type { AppEnv } from "../env";
 import {
   storedAudioQuality,
   storedFindOptions,
+  storedSearchScope,
   storedExpandedFolders,
   storedExplorerWidth,
   storedRecordSidebarWidth,
@@ -235,6 +241,45 @@ export interface LogTab {
   kind: "log";
   id: typeof LOG_TAB_ID;
   name: string;
+}
+
+/** One kind's results in the global search (`query/globalSearch.ts`): the page
+ * of them showing, and how many there are in all. While a new search runs, the
+ * last one's results stay, until the new ones replace them. */
+export interface GlobalSearchSection {
+  /** `idle` until something's been searched for. */
+  status: "idle" | "loading" | "ready" | "error";
+  hits: readonly SearchHit[];
+  /** The results there are in all, across every page. */
+  total: number;
+  /** The page showing, zero based. */
+  page: number;
+  /** Why the search failed, when it did. */
+  error: string | null;
+}
+
+/** The global search dialog: what's typed into it and what that found. */
+export interface GlobalSearch {
+  text: string;
+  sections: Readonly<Record<SearchKind, GlobalSearchSection>>;
+  /** The result the arrow keys have reached, and Enter chooses: an index into
+   * the results as listed, every kind's in turn. */
+  highlight: number;
+  /** The artist result whose two ways on ("Show albums", "Show tracks") are
+   * showing, slid out from under it, by the artist's id. */
+  revealed: string | null;
+}
+
+/** Every kind's results before anything's been searched for. */
+export function emptySearchSections(): Record<SearchKind, GlobalSearchSection> {
+  const idle = (): GlobalSearchSection => ({
+    status: "idle",
+    hits: [],
+    total: 0,
+    page: 0,
+    error: null,
+  });
+  return { artist: idle(), album: idle(), track: idle() };
 }
 
 /** An open tab: a query page, a playlist page, or one of the singleton
@@ -607,10 +652,6 @@ export interface AppState {
    * them (a snapshot of `tabHistory`, or of the tab bar's order) and the one
    * highlighted, which becomes active when the switcher is committed. */
   tabSwitcher: { order: string[]; index: number } | null;
-  sourceFilter: string; // "Filter" input text in the Sources section
-  /** Whether the Sources section's filter input is shown. Hiding it clears
-   * `sourceFilter`, so a filter is never in force out of sight. */
-  sourceFilterOpen: boolean;
   /** The explorer folders showing their contents (persisted). Replaced
    * wholesale on every change, like a page's `selection`. */
   expandedFolders: ReadonlySet<string>;
@@ -669,6 +710,11 @@ export interface AppState {
   rowDrag: RowDrag | null;
   /** Whether the About dialog (versions + the update actions) is open. */
   aboutOpen: boolean;
+  /** The global search dialog, while it's open (see {@link GlobalSearch}). */
+  globalSearch: GlobalSearch | null;
+  /** Which results the global search shows: all three kinds, or one.
+   * Remembered across reloads once the user picks one. */
+  globalSearchScope: SearchScope;
   /** Whether the app is keeping a log (see `log/log.ts`). Off until the user
    * turns it on, and remembered across reloads. */
   logging: boolean;
@@ -894,8 +940,6 @@ export function initialState(env: AppEnv): AppState {
     activeTabId,
     tabHistory: reconcileTabHistory([], tabs, activeTabId),
     tabSwitcher: null,
-    sourceFilter: "",
-    sourceFilterOpen: false,
     expandedFolders: storedExpandedFolders(env),
     renamingTreeItem: null,
     pages: {},
@@ -915,6 +959,8 @@ export function initialState(env: AppEnv): AppState {
     recordDelete: null,
     rowDrag: null,
     aboutOpen: false,
+    globalSearch: null,
+    globalSearchScope: storedSearchScope(env),
     logging: log.logging,
     logEntries: log.entries,
     preludeDraft: null,

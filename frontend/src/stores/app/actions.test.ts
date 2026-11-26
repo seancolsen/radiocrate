@@ -3181,8 +3181,6 @@ describe("the query tree", () => {
   });
 
   it("adds a new folder at the top, expanded, and starts renaming it", () => {
-    bundle.actions.toggleSourceFilter();
-    bundle.actions.setSourceFilter("zzz");
     bundle.actions.newFolder(null);
     const s = bundle.store.getState();
     const [folder] = s.folders.data;
@@ -3190,8 +3188,6 @@ describe("the query tree", () => {
     expect(folder.parent).toBeNull();
     expect(s.renamingTreeItem).toEqual({ kind: "folder", id: folder.id });
     expect(s.expandedFolders.has(folder.id)).toBe(true);
-    // …where it can be seen.
-    expect(s.sourceFilter).toBe("");
     expect(vi.mocked(folderAdd)).toHaveBeenCalledWith(folder);
 
     bundle.actions.commitTreeRename(
@@ -3204,15 +3200,6 @@ describe("the query tree", () => {
       id: folder.id,
       name: "Mixes",
     });
-  });
-
-  it("clears the filter when the filter input is hidden", () => {
-    bundle.actions.toggleSourceFilter();
-    bundle.actions.setSourceFilter("lemon");
-    bundle.actions.toggleSourceFilter();
-    const s = bundle.store.getState();
-    expect(s.sourceFilterOpen).toBe(false);
-    expect(s.sourceFilter).toBe("");
   });
 
   it("moves an item, locally and in the backend", () => {

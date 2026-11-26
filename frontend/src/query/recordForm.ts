@@ -336,6 +336,10 @@ export interface RecordQuery {
   sort: string;
   display: string;
   definitions?: string;
+  /** At most this many rows (the global search's pages). */
+  limit?: number;
+  /** Skipping this many rows first. */
+  offset?: number;
 }
 
 /** `query`, compiled under `definitions` — the prelude, for a query carrying the

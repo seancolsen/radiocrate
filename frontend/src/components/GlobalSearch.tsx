@@ -1,0 +1,473 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import { chordMatchesEvent } from "../commands/chord";
+import { Icons, type IconComponent } from "../icons";
+import {
+  KIND_HEADINGS,
+  SEARCH_SCOPES,
+  kindsIn,
+  searchPageSize,
+  type SearchHit,
+  type SearchKind,
+  type SearchScope,
+} from "../query/globalSearch";
+import { listedSearchHits, type GlobalSearchSection } from "../stores/app";
+import { selectBinding } from "../stores/commands";
+import { useApp, useAppActions, useCommands } from "../stores/react";
+import Pager from "./ui/Pager";
+import { cx } from "./ui/cx";
+import { useFocusTrap } from "./ui/useFocusTrap";
+
+// The global search: a dialog at the top of the viewport for finding an artist,
+// an album or a track by its name, and going straight to it. What it searches
+// and how is `query/globalSearch.ts`; what's typed, what it found and which
+// result is highlighted live in the app store (`globalSearch`), which runs the
+// searches.
+//
+// Like the command palette, the caret stays in the search box: Up and Down
+// move the highlight through the results, every kind's in turn, and Enter
+// takes the highlighted one. A track plays, an album opens onto its tracks.
+// An artist leads two ways, to their tracks and to their albums, so taking one
+// slides its row aside to show both, as a swipe would, and focus moves onto
+// them: Left and Right go between the two, Enter takes one, and Escape (or Up,
+// Down, or typing) slides the row back and returns to the search box.
+
+/** The icon each kind of result wears. */
+const KIND_ICONS: Record<SearchKind, IconComponent> = {
+  artist: Icons.Artist,
+  album: Icons.Album,
+  track: Icons.Track,
+};
+
+/** What the highlighted result shows at its end: what taking it will do. */
+const KIND_HINTS: Record<SearchKind, IconComponent> = {
+  artist: Icons.PagePrevious, // slides aside, to show the ways on
+  album: Icons.OpenInTab, // opens onto its tracks
+  track: Icons.Play, // plays
+};
+
+/** The two ways on from an artist, in the order they're offered everywhere
+ * (`query/recordNavigation.ts`). */
+const ARTIST_WAYS = [
+  { navigation: "artist_tracks", label: "Show tracks" },
+  { navigation: "artist_albums", label: "Show albums" },
+] as const;
+
+/** How far an artist's row slides aside: the width of its two ways on. */
+const REVEAL_WIDTH = 208;
+
+/** The scope toggles under the search box: "All", "Artist", "Album",
+ * "Track", one of them on, as a radio group. Arrow keys move between them, as
+ * in any radio group. A click leaves the caret where it was, in the search
+ * box. */
+export function SearchScopeToggles(props: {
+  scope: SearchScope;
+  onChange: (scope: SearchScope) => void;
+}): JSX.Element {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKeyDown = (e: ReactKeyboardEvent, index: number) => {
+    const step =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? 1
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const n = SEARCH_SCOPES.length;
+    const next = (index + step + n) % n;
+    props.onChange(SEARCH_SCOPES[next].scope);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Show"
+      className="border-edge flex w-fit rounded-md border p-0.5"
+    >
+      {SEARCH_SCOPES.map(({ scope, label }, i) => {
+        const on = scope === props.scope;
+        return (
+          <button
+            key={scope}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={on ? 0 : -1}
+            className={cx("rounded px-2.5 py-0.5 text-sm", {
+              "bg-split-active text-ink": on,
+              "text-ink-weak hover:text-ink": !on,
+            })}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => props.onChange(scope)}
+            onKeyDown={(e) => onKeyDown(e, i)}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One result: its kind's icon, its name, and a line more about it. The
+ * highlighted one is filled, and shows at its end what taking it does.
+ *
+ * An artist's row has its two ways on underneath it, which `revealed` slides
+ * the row aside to show. They're out of reach (`inert`) while it's covering
+ * them. */
+export function SearchResultRow(props: {
+  id?: string;
+  hit: SearchHit;
+  highlighted: boolean;
+  revealed?: boolean;
+  onChoose: () => void;
+  onHover?: () => void;
+  onNavigate?: (navigation: "artist_tracks" | "artist_albums") => void;
+}): JSX.Element {
+  const { hit } = props;
+  const Icon = KIND_ICONS[hit.kind];
+  const Hint = KIND_HINTS[hit.kind];
+  const revealed = props.revealed === true;
+  const waysRef = useRef<HTMLDivElement>(null);
+
+  // As they're revealed, the ways on take focus, so the keyboard can reach
+  // them. (Not a row that's revealed from the start, which nothing did.)
+  const wasRevealed = useRef(revealed);
+  useLayoutEffect(() => {
+    if (revealed && !wasRevealed.current) {
+      waysRef.current?.querySelector("button")?.focus();
+    }
+    wasRevealed.current = revealed;
+  }, [revealed]);
+
+  const onWaysKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const buttons = [
+      ...(waysRef.current?.querySelectorAll("button") ?? []),
+    ] as HTMLButtonElement[];
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === "ArrowRight" ? at + 1 : at - 1;
+    buttons[Math.max(0, Math.min(buttons.length - 1, next))]?.focus();
+  };
+
+  return (
+    <div
+      id={props.id}
+      role="option"
+      aria-selected={props.highlighted}
+      aria-expanded={hit.kind === "artist" ? revealed : undefined}
+      className="relative overflow-hidden rounded"
+    >
+      {hit.kind === "artist" && (
+        <div
+          ref={waysRef}
+          inert={!revealed}
+          className="absolute inset-y-0 right-0 flex"
+          style={{ width: REVEAL_WIDTH }}
+          onKeyDown={onWaysKeyDown}
+        >
+          {ARTIST_WAYS.map((way) => (
+            <button
+              key={way.navigation}
+              type="button"
+              className="bg-split-active text-ink border-panel flex flex-1 items-center justify-center border-l text-sm hover:brightness-110 focus-visible:outline-2 focus-visible:-outline-offset-2"
+              onClick={() => props.onNavigate?.(way.navigation)}
+            >
+              {way.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div
+        className="bg-panel relative flex h-11 cursor-pointer items-center gap-2.5 rounded px-2.5 transition-[margin] duration-200 ease-out motion-reduce:transition-none"
+        // Its far edge slides back over the ways on, rather than the whole row
+        // moving, so the artist's name stays in view while they show.
+        style={{ marginRight: revealed ? REVEAL_WIDTH : 0 }}
+        // The caret stays in the search box.
+        onMouseDown={(e) => e.preventDefault()}
+        // Pointer *movement* moves the highlight, so a pointer resting over a
+        // row can't fight the arrow keys.
+        onMouseMove={() => props.onHover?.()}
+        onClick={() => props.onChoose()}
+      >
+        {/* The fill under the content, on the slid row's own surface. */}
+        <div
+          aria-hidden="true"
+          className={cx("absolute inset-0 rounded", {
+            "bg-hover": props.highlighted,
+          })}
+        />
+        <Icon className="text-ink-weak relative size-5 shrink-0" />
+        <div className="relative min-w-0 flex-1">
+          <div className="text-ink truncate text-sm">{hit.name}</div>
+          {hit.detail !== "" && (
+            <div className="text-ink-weak truncate text-xs">{hit.detail}</div>
+          )}
+        </div>
+        {props.highlighted && !revealed && (
+          <Hint
+            aria-hidden="true"
+            className="text-ink-weak relative size-4 shrink-0"
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** One kind's results within the list: under a heading with its pager, with
+ * all three kinds showing; on their own, with the pager below them. */
+function ResultSection(props: {
+  kind: SearchKind;
+  section: GlobalSearchSection;
+  scope: SearchScope;
+  /** The index, among every result listed, of this section's first. */
+  offset: number;
+  highlight: number;
+  revealed: string | null;
+  idPrefix: string;
+}): JSX.Element | null {
+  const { kind, section, scope } = props;
+  const actions = useAppActions();
+  const all = scope === "all";
+  const pager = (
+    <Pager
+      page={section.page}
+      pageSize={searchPageSize(scope)}
+      total={section.total}
+      onPage={(page) => actions.setGlobalSearchPage(kind, page)}
+    />
+  );
+  // With every kind showing, one with nothing to show steps aside.
+  if (all && section.hits.length === 0 && section.error === null) return null;
+  return (
+    <div role="group" aria-label={KIND_HEADINGS[kind]} className="pb-1">
+      {all && (
+        <div className="flex h-7 items-center gap-2 px-2.5">
+          <h3 className="text-ink-weak min-w-0 flex-1 truncate text-xs font-semibold">
+            {KIND_HEADINGS[kind]}
+          </h3>
+          {pager}
+        </div>
+      )}
+      {section.error !== null && (
+        <p className="text-danger px-2.5 py-1 text-xs">{section.error}</p>
+      )}
+      {section.hits.map((hit, i) => {
+        const index = props.offset + i;
+        return (
+          <SearchResultRow
+            key={hit.id}
+            id={`${props.idPrefix}-${index}`}
+            hit={hit}
+            highlighted={index === props.highlight}
+            revealed={props.revealed === hit.id}
+            onHover={() => actions.setGlobalSearchHighlight(index)}
+            onChoose={() => actions.chooseGlobalSearchHit(hit)}
+            onNavigate={(navigation) =>
+              actions.chooseGlobalSearchHit(hit, navigation)
+            }
+          />
+        );
+      })}
+      {!all && <div className="px-1 pt-1">{pager}</div>}
+    </div>
+  );
+}
+
+/** The dialog itself, mounted on each open so the search box takes the caret
+ * each time. */
+function GlobalSearchDialog(): JSX.Element {
+  const actions = useAppActions();
+  const search = useApp((s) => s.globalSearch);
+  const scope = useApp((s) => s.globalSearchScope);
+  const openChord = useCommands((s) => selectBinding(s, "search.open"));
+  const hits = useMemo(() => listedSearchHits(search, scope), [search, scope]);
+  const idPrefix = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
+  useLayoutEffect(() => inputRef.current?.focus(), []);
+
+  const text = search?.text ?? "";
+  const revealed = search?.revealed ?? null;
+  const highlight =
+    hits.length === 0 ? -1 : Math.min(search?.highlight ?? 0, hits.length - 1);
+
+  // The highlighted result stays in view as the arrow keys move it.
+  useEffect(() => {
+    if (highlight < 0) return;
+    document
+      .getElementById(`${idPrefix}-${highlight}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [highlight, hits, idPrefix]);
+
+  /** Slides a revealed artist's row back, and the caret back into the box. */
+  const conceal = () => {
+    actions.revealGlobalSearchArtist(null);
+    inputRef.current?.focus();
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // The open shortcut closes it again.
+    if (openChord && chordMatchesEvent(openChord, e.nativeEvent)) {
+      e.preventDefault();
+      actions.closeGlobalSearch();
+      return;
+    }
+    const inBox = e.target === inputRef.current;
+    switch (e.key) {
+      case "Escape":
+        e.preventDefault();
+        if (revealed !== null) conceal();
+        else actions.closeGlobalSearch();
+        return;
+      case "ArrowDown":
+      case "ArrowUp":
+        e.preventDefault();
+        if (!inBox) inputRef.current?.focus();
+        actions.moveGlobalSearchHighlight(e.key === "ArrowDown" ? 1 : -1);
+        return;
+      case "Enter": {
+        // A focused button (a way on, a scope) takes its own Enter.
+        if (!inBox) return;
+        e.preventDefault();
+        const hit = hits[highlight];
+        if (hit) actions.chooseGlobalSearchHit(hit);
+        return;
+      }
+    }
+    // Typing goes into the box, from wherever focus has got to.
+    if (!inBox && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (revealed !== null) actions.revealGlobalSearchArtist(null);
+      inputRef.current?.focus();
+    }
+  };
+
+  const kinds = kindsIn(scope);
+  const sections = search?.sections;
+  const searched = text.trim() !== "";
+  const settled =
+    sections !== undefined &&
+    kinds.every((k) => {
+      const status = sections[k].status;
+      return status === "ready" || status === "error";
+    });
+  const nothing =
+    searched &&
+    settled &&
+    hits.length === 0 &&
+    kinds.every((k) => sections[k].error === null);
+
+  let offset = 0;
+  return (
+    <div
+      className="fixed inset-0 z-[110] flex items-start justify-center px-4 pt-4 sm:pt-12"
+      onKeyDown={onKeyDown}
+    >
+      <div
+        className="absolute inset-0 bg-black/40"
+        aria-hidden="true"
+        onClick={() => actions.closeGlobalSearch()}
+      />
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search"
+        tabIndex={-1}
+        data-testid="global-search"
+        className="bg-panel border-edge relative z-10 flex max-h-[calc(100dvh-2rem)] w-[560px] max-w-full flex-col rounded-lg border p-2 shadow-2xl outline-none sm:max-h-[calc(100dvh-6rem)]"
+      >
+        <div className="relative">
+          <Icons.Search
+            aria-hidden="true"
+            className="text-ink-weak pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2"
+          />
+          <input
+            ref={inputRef}
+            type="text"
+            role="combobox"
+            aria-label="Search artists, albums and tracks"
+            aria-expanded={hits.length > 0}
+            aria-controls={`${idPrefix}-list`}
+            aria-activedescendant={
+              highlight >= 0 ? `${idPrefix}-${highlight}` : undefined
+            }
+            aria-autocomplete="list"
+            autoComplete="off"
+            spellCheck={false}
+            enterKeyHint="search"
+            placeholder="Artist, album or track"
+            className="control bg-panel border-edge text-ink placeholder:text-ink-weak focus:border-accent w-full rounded-md pl-8 outline-none"
+            value={text}
+            onChange={(e) => actions.setGlobalSearchText(e.currentTarget.value)}
+          />
+        </div>
+        <div className="mt-2">
+          <SearchScopeToggles
+            scope={scope}
+            onChange={actions.setGlobalSearchScope}
+          />
+        </div>
+        <div
+          id={`${idPrefix}-list`}
+          role="listbox"
+          aria-label="Results"
+          className="mt-2 min-h-0 overflow-x-hidden overflow-y-auto"
+        >
+          {sections !== undefined &&
+            searched &&
+            kinds.map((kind) => {
+              const section = sections[kind];
+              const start = offset;
+              offset += section.hits.length;
+              return (
+                <ResultSection
+                  key={kind}
+                  kind={kind}
+                  section={section}
+                  scope={scope}
+                  offset={start}
+                  highlight={highlight}
+                  revealed={revealed}
+                  idPrefix={idPrefix}
+                />
+              );
+            })}
+        </div>
+        {!searched && (
+          <p className="text-ink-weak px-2.5 py-3 text-sm">
+            Find an artist, album or track by its name.
+          </p>
+        )}
+        {nothing && (
+          <p className="text-ink-weak px-2.5 py-3 text-sm">No matches</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Mounts the global search while it's open. */
+export default function GlobalSearch(): JSX.Element | null {
+  const open = useApp((s) => s.globalSearch !== null);
+  if (!open) return null;
+  return createPortal(<GlobalSearchDialog />, document.body);
+}

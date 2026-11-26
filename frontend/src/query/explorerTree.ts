@@ -2,7 +2,7 @@ import type { Placement, Source, SourceFolder, TreeItemKind } from "api-client";
 
 // The explorer's tree of saved sources: how the flat `source.list` /
 // `folder.list` rows assemble into folders, how that tree flattens into the
-// rows on screen (expanded folders and the filter applied), where a drag over
+// rows on screen (the expanded folders' children among them), where a drag over
 // those rows would drop, and what a drop — or deleting a folder — rewrites.
 //
 // Every item sits in a `parent` folder (null at the top level) at a `position`
@@ -111,44 +111,27 @@ export function buildTree(
   return roots;
 }
 
-/** The rows on screen. With no filter, a folder's children show when it's in
- * `expanded`. A filter shows every item whose name contains it (case-folded),
- * the folders on the way down to each, and everything inside a folder whose own
- * name matches — with every folder expanded. */
+/** The rows on screen: every top-level item, and a folder's children when
+ * it's in `expanded`. */
 export function visibleRows(
   tree: readonly TreeNode[],
   expanded: ReadonlySet<string>,
-  filter: string,
 ): TreeRow[] {
-  const needle = filter.trim().toLowerCase();
-  const matches = (node: TreeNode) =>
-    needle !== "" && node.name.toLowerCase().includes(needle);
-
   const walk = (
     nodes: readonly TreeNode[],
     depth: number,
     parent: string | null,
-    shown: boolean,
   ): TreeRow[] =>
     nodes.flatMap((node) => {
-      const self = shown || matches(node);
       if (node.kind === "source") {
-        return self ? [{ node, depth, parent, expanded: false }] : [];
+        return [{ node, depth, parent, expanded: false }];
       }
-      if (needle === "") {
-        const open = expanded.has(node.id);
-        const row = { node, depth, parent, expanded: open };
-        return open
-          ? [row, ...walk(node.children, depth + 1, node.id, true)]
-          : [row];
-      }
-      const inner = walk(node.children, depth + 1, node.id, self);
-      return self || inner.length > 0
-        ? [{ node, depth, parent, expanded: true }, ...inner]
-        : [];
+      const open = expanded.has(node.id);
+      const row = { node, depth, parent, expanded: open };
+      return open ? [row, ...walk(node.children, depth + 1, node.id)] : [row];
     });
 
-  return walk(tree, 0, null, needle === "");
+  return walk(tree, 0, null);
 }
 
 /** `tree` with only the sources `keep` accepts, and only the folders that

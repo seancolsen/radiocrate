@@ -95,7 +95,8 @@ function ExplorerToggle(): JSX.Element {
 
 /** The tab bar across the top: the explorer toggle, one handle per open tab
  * (drag-to-reorder: the dragged handle stays put, dimmed, and an accent line
- * marks the gap it would drop into), then a new-query button. Height is TAB_BAR_HEIGHT (34px);
+ * marks the gap it would drop into), then a new-query button, and at the far
+ * right the global search's. Height is TAB_BAR_HEIGHT (34px);
  * the bar background is a step darker than the content panel.
  *
  * Kind-agnostic: a handle takes its icon from the tab's kind and otherwise treats
@@ -110,6 +111,7 @@ export default function TabBar(): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const dnd = useTabDragReorder(() => containerRef.current);
   const newQueryTip = useTooltip({ label: "New query", command: "query.new" });
+  const searchTip = useTooltip({ label: "Search", command: "search.open" });
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(
     null,
   );
@@ -152,9 +154,21 @@ export default function TabBar(): JSX.Element {
         className="text-ink-weak hover:text-ink flex w-9 shrink-0 items-center justify-center"
         onClick={() => actions.newQueryTab()}
       >
-        <Icons.Query className="size-5" />
+        <Icons.NewQuery className="size-5" />
       </button>
       {newQueryTip.tooltip}
+
+      {/* The global search, at the far right. */}
+      <div className="min-w-0 flex-1" />
+      <button
+        type="button"
+        {...searchTip.triggerProps}
+        className="text-ink-weak hover:text-ink flex w-9 shrink-0 items-center justify-center"
+        onClick={() => actions.toggleGlobalSearch()}
+      >
+        <Icons.Search className="size-5" />
+      </button>
+      {searchTip.tooltip}
 
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>

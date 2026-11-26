@@ -74,6 +74,8 @@ import {
 
 import { AboutDialog } from "../../components/AboutModal";
 import CommandPalette from "../../components/CommandPalette";
+import GlobalSearch from "../../components/GlobalSearch";
+import type { SearchHit, SearchScope } from "../../query/globalSearch";
 import AddToPlaylistModal from "../../components/AddToPlaylistModal";
 import DeleteConfirmModal from "../../components/DeleteConfirmModal";
 import PresetDeleteModal from "../../components/PresetDeleteModal";
@@ -133,6 +135,68 @@ import NoTabsPage from "../../components/NoTabsPage";
 // end-to-end test against a real one instead.
 
 /** One catalogue entry. */
+const searchHit = (
+  kind: SearchHit["kind"],
+  n: number,
+  name: string,
+  detail: string,
+): SearchHit => ({
+  kind,
+  id: `00000000-0000-0000-0000-0000000005${String(n).padStart(2, "0")}`,
+  name,
+  detail,
+});
+
+const SEARCH_ARTISTS: readonly SearchHit[] = [
+  searchHit("artist", 1, "The Weeknd", "14 tracks · 2 albums"),
+  searchHit("artist", 2, "The Velvet Underground", "11 tracks · 1 album"),
+];
+const SEARCH_ALBUMS: readonly SearchHit[] = [
+  searchHit("album", 3, "The Dark Side of the Moon", "Pink Floyd · 1973"),
+  searchHit(
+    "album",
+    4,
+    "The Miseducation of Lauryn Hill",
+    "Lauryn Hill · 1998",
+  ),
+];
+const SEARCH_TRACKS: readonly SearchHit[] = [
+  searchHit("track", 5, "The Hills", "The Weeknd · Beauty Behind the Madness"),
+  searchHit("track", 6, "Them Changes", "Thundercat · Drunk"),
+  searchHit("track", 7, "Theme de Yoyo", "Art Ensemble of Chicago"),
+];
+
+/** The global search, open on "the" in `scope`, its results seeded as a
+ * search would leave them, with result `highlight` highlighted and `revealed`
+ * (an artist's id) slid aside. */
+function seedGlobalSearch(
+  stores: Stores,
+  scope: SearchScope,
+  highlight: number,
+  revealed: string | null,
+): void {
+  const section = (hits: readonly SearchHit[], total: number) => ({
+    status: "ready" as const,
+    hits: [...hits],
+    total,
+    page: 0,
+    error: null,
+  });
+  stores.app.store.setState((s) => {
+    s.globalSearchScope = scope;
+    s.globalSearch = {
+      text: "the",
+      sections: {
+        artist: section(SEARCH_ARTISTS, 2),
+        album: section(SEARCH_ALBUMS, 2),
+        track: section(SEARCH_TRACKS, 23),
+      },
+      highlight,
+      revealed,
+    };
+  });
+}
+
 export interface Story {
   /** Stage width in CSS px. Omit to fill the viewport (which is then the
    * test's to size — what a component whose own layout responds to the
@@ -1040,19 +1104,6 @@ export const STORIES: Record<string, Story> = {
       </>
     ),
   },
-  // A filter that matches one query deep inside a closed folder: the folders
-  // above it open to show it, and nothing else shows.
-  "explorer/filter": {
-    width: 220,
-    height: 360,
-    frame: "flex flex-col",
-    setup: (stores) => {
-      arrangeSourceTree(stores);
-      stores.app.actions.toggleSourceFilter();
-      stores.app.actions.setSourceFilter("workout");
-    },
-    render: () => <Explorer />,
-  },
   // A folder's name being edited in place.
   "explorer/folder-rename": {
     width: 220,
@@ -1303,6 +1354,22 @@ export const STORIES: Record<string, Story> = {
       stores.commands.actions.setPaletteQuery("tab");
     },
     render: () => <CommandPalette />,
+  },
+
+  // ── The global search ────────────────────────────────────────────────────
+  // A search with something of every kind: a page of each under its heading,
+  // the tracks' pager showing there are more, and the highlight on a track,
+  // which shows the ▶ that taking it plays it.
+  "global-search/all": {
+    setup: (stores) => seedGlobalSearch(stores, "all", 4, null),
+    render: () => <GlobalSearch />,
+  },
+  // Artists alone, a longer page of them, with the first artist's row slid
+  // aside to show the two ways on from it.
+  "global-search/artist-revealed": {
+    setup: (stores) =>
+      seedGlobalSearch(stores, "artist", 0, SEARCH_ARTISTS[0].id),
+    render: () => <GlobalSearch />,
   },
 
   // ── Client update + About ────────────────────────────────────────────────

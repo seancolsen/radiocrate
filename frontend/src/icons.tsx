@@ -72,6 +72,7 @@ import Rate from "~icons/material-symbols/star";
 import Album from "~icons/material-symbols/album";
 import Artists from "~icons/material-symbols/group";
 import Artist from "~icons/material-symbols/person";
+import Track from "~icons/material-symbols/music-note";
 import OpenInTab from "~icons/material-symbols/open-in-new";
 import Play from "~icons/material-symbols/play-arrow";
 import Pause from "~icons/material-symbols/pause";
@@ -159,6 +160,7 @@ export const Icons = {
   ExplorerClose, // sidebar toggle when open
   Close, // tab close ×, opened-row ×
   Add, // "+": add a new item
+  NewQuery: Add, // the tab bar's "New query" button
   Refresh, // Sources-section reload + toolbar run
   Hide, // record editor: hide a field, or hide the hidden fields again
   Show, // record editor: un-hide a field, or show the hidden fields
@@ -173,7 +175,7 @@ export const Icons = {
   Undo, // toolbar undo (step the query back)
   Redo, // toolbar redo (step it forward again)
   Build, // wrench: query-actions menu trigger
-  Search, // Sources search toggle
+  Search, // the tab bar's way into the global search
   Filter, // Filter section toggle
   Sort, // Sort section toggle
   Display, // Display section toggle
@@ -209,7 +211,8 @@ export const Icons = {
   Rate, // results row menu: the "Rate track" submenu
   Album, // results row menu: a track's "Album" submenu
   Artists, // results row menu: the "Artists" submenu (credited artists)
-  Artist, // results row menu: one artist in the "Artists" submenu
+  Artist, // results row menu: one artist in the "Artists" submenu; a search result
+  Track, // global search: a track result
   OpenInTab, // record editor: open a multi-record field's records as a query tab
   Play, // now-playing bar: resume
   Pause, // now-playing bar: pause

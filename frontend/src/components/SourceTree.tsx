@@ -58,7 +58,7 @@ function FolderMenu(props: { id: string }): JSX.Element {
 }
 
 /** The saved sources, as the tree of folders the user arranges them in: the
- * rows (folders expanded or not, the filter applied), drag-to-rearrange across
+ * rows (folders expanded or not), drag-to-rearrange across
  * them, and each item's context menu (a right-click, or a touch held on it and
  * let go).
  *
@@ -70,7 +70,6 @@ export default function SourceTree(props: {
   const sources = useApp((s) => s.sources.data);
   const folders = useApp((s) => s.folders.data);
   const expanded = useApp((s) => s.expandedFolders);
-  const filter = useApp((s) => s.sourceFilter);
   const tabs = useApp((s) => s.tabs);
   const activeTabId = useApp((s) => s.activeTabId);
   const openIds = useMemo(() => new Set(tabs.map((t) => t.id)), [tabs]);
@@ -81,12 +80,7 @@ export default function SourceTree(props: {
   const persistent = usePersistentSidebar();
 
   const tree = useMemo(() => buildTree(sources, folders), [sources, folders]);
-  const rows = useMemo(
-    () => visibleRows(tree, expanded, filter),
-    [tree, expanded, filter],
-  );
-  // A filter shows every folder open; the chevrons have nothing to change.
-  const filtering = filter.trim() !== "";
+  const rows = useMemo(() => visibleRows(tree, expanded), [tree, expanded]);
 
   const [menu, setMenu] = useState<{
     item: TreeItemRef;
@@ -161,7 +155,7 @@ export default function SourceTree(props: {
             {...rename}
             dropTarget={target?.kind === "into" && target.folder === node.id}
             onToggle={() => {
-              if (!filtering && !dnd.ignoreClick()) {
+              if (!dnd.ignoreClick()) {
                 actions.toggleFolderExpanded(node.id);
               }
             }}
@@ -170,12 +164,6 @@ export default function SourceTree(props: {
           />
         );
       })}
-
-      {rows.length === 0 && filtering && (
-        <div className="text-ink-weak flex h-[26px] items-center pl-8 text-sm">
-          No matching sources
-        </div>
-      )}
 
       {target?.kind === "between" && (
         <div
