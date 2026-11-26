@@ -1,25 +1,23 @@
 -- Albums the user has decided against, so they know not to download one again.
 --
--- An album is ignored as it's deleted, from the "Delete album" dialog: its
--- tracks, files and the rest go as the dialog's choices say, but the `album`
--- record itself stays, with its title and year, and an `ignored_album` record
--- refers to it:
+-- An album is ignored as it's deleted, from the "Delete records" dialog. The
+-- `album` record goes like any other, and an `ignored_album` record takes down
+-- what's worth remembering of it, standing on its own:
 --
---   album     -> the album ignored, one record each
---   timestamp -> when it was ignored (UTC, like every timestamp here)
---   reason    -> why, in the user's words, if they gave one
+--   title, year -> the album's, as they were when it was ignored
+--   timestamp   -> when it was ignored (UTC, like every timestamp here)
+--   reason      -> why, in the user's words, if they gave one
 --
--- Once its tracks are gone, nothing ties the album to its artists any more (an
--- album's artists are its tracks' credits), so `artist_ignored_album` keeps
--- them: the artists credited on its tracks when it was ignored.
---
--- Deleting an ignored album for good (the dialog, with "Ignore" unchecked)
--- takes its `ignored_album` record along, and that its artist links, since
--- neither column can be emptied.
+-- `artist_ignored_album` ties it to the album's main artists as they were: the
+-- artists with the most credits on its tracks (all of them, on a tie), as the
+-- album's `main_artists` computed column has it. Featured artists are left
+-- out. Nothing ties an ignored album to an `album` record, so an album and an
+-- artist are still related only through credits.
 
 create table ignored_album (
   id uuid primary key,
-  album uuid not null unique,
+  title text not null,
+  year usmallint,
   timestamp timestamp_s not null,
   reason text
 );
@@ -31,6 +29,5 @@ create table artist_ignored_album (
 );
 
 insert into metadata.relationship values
-  ('main', 'ignored_album', 'album', 'main', 'album'),
   ('main', 'artist_ignored_album', 'artist', 'main', 'artist'),
   ('main', 'artist_ignored_album', 'ignored_album', 'main', 'ignored_album');

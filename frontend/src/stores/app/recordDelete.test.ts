@@ -63,11 +63,13 @@ import { fakeEnv } from "./testEnv";
  * ignoring an album takes, which the planner has no rows of. */
 const SCHEMA = JSON.stringify({
   tables: [
-    ...["credit", "ignored_album", "artist_ignored_album"].map((name) => ({
-      name,
-      unique_constraints: [],
-      columns: [{ name: "id", type: "UUID", nullable: true }],
-    })),
+    ...["credit", "artist", "ignored_album", "artist_ignored_album"].map(
+      (name) => ({
+        name,
+        unique_constraints: [],
+        columns: [{ name: "id", type: "UUID", nullable: true }],
+      }),
+    ),
     {
       name: "track",
       unique_constraints: [["id"]],
@@ -162,7 +164,11 @@ describe("the Delete records dialog", () => {
     vi.mocked(loadSqlRows)
       .mockReset()
       .mockImplementation((sql) =>
-        Promise.resolve(sql.includes("main.credit") ? [["a1", "x1"]] : []),
+        Promise.resolve(
+          sql.includes("main.credit")
+            ? [["a1", "x1"]]
+            : [["a1", "Abbey Road", "1969"]],
+        ),
       );
     vi.mocked(runSql).mockClear();
     env = fakeEnv();
@@ -255,11 +261,7 @@ describe("the Delete records dialog", () => {
     });
   });
 
-  it("ignores albums rather than deleting them, when asked", async () => {
-    bundle.actions.requestRecordDelete("tab", "track", [record("track", "t1")]);
-    expect(pending()).toMatchObject({ canIgnore: false, ignore: false });
-    bundle.actions.cancelRecordDelete();
-
+  it("ignores the albums it deletes, when asked", async () => {
     bundle.actions.requestRecordDelete("tab", "album", [record("album", "a1")]);
     expect(pending()).toMatchObject({ canIgnore: true, ignore: false });
     await settle();
@@ -268,13 +270,12 @@ describe("the Delete records dialog", () => {
     bundle.actions.setRecordDeleteIgnore(true);
     expect(pending()).toMatchObject({ ignore: true, status: "planning" });
     await settle();
-    // The album stays; its tracks are emptied of it, as the choice has it.
+    // The album goes as it would have; its tracks are emptied of it.
     expect(pending()?.summary).toMatchObject({
       found: 1,
-      kept: 1,
-      deleteCount: 0,
+      deleteCount: 1,
       updateCount: 2,
-      deletedByTable: {},
+      deletedByTable: { album: 1 },
     });
     expect(loadSqlRows).toHaveBeenCalledTimes(2);
 
@@ -285,17 +286,62 @@ describe("the Delete records dialog", () => {
     expect(operations.map((op) => [op.operation, op.table])).toEqual([
       ["update", "track"],
       ["update", "track"],
+      ["delete", "album"],
       ["insert", "ignored_album"],
       ["insert", "artist_ignored_album"],
     ]);
-    expect(operations[2]).toMatchObject({
-      values: { album: "a1", reason: "Too slick" },
+    expect(operations[3]).toMatchObject({
+      values: { title: "Abbey Road", year: 1969, reason: "Too slick" },
     });
-    expect(bundle.store.getState().toast?.text).toBe("Ignored 1 album");
+    expect(operations[4]).toMatchObject({
+      values: { artist: "x1", ignored_album: { id: "ignore0" } },
+    });
+    expect(bundle.store.getState().toast?.text).toBe(
+      "Deleted and ignored 1 album",
+    );
 
     // Not remembered: the next deletion starts with it off.
     bundle.actions.requestRecordDelete("tab", "album", [record("album", "a1")]);
     expect(pending()).toMatchObject({ ignore: false, ignoreReason: "" });
+  });
+
+  it("ignores an album its deleted tracks leave behind", async () => {
+    bundle.actions.requestRecordDelete("tab", "track", [
+      record("track", "t1"),
+      record("track", "t2"),
+    ]);
+    expect(pending()).toMatchObject({ canIgnore: true, ignore: false });
+    bundle.actions.setRecordDeleteChoice("orphans", TRACKS, true);
+    bundle.actions.setRecordDeleteIgnore(true);
+    await settle();
+    expect(pending()?.summary?.deletedByTable).toMatchObject({ album: 1 });
+
+    bundle.actions.confirmRecordDelete();
+    await settle();
+    const { operations } = vi.mocked(dml).mock.calls[0]![0];
+    expect(operations.map((op) => [op.operation, op.table])).toEqual([
+      ["delete", "track"],
+      ["delete", "track"],
+      ["delete", "album"],
+      ["insert", "ignored_album"],
+      ["insert", "artist_ignored_album"],
+    ]);
+    expect(bundle.store.getState().toast?.text).toBe(
+      "Deleted 2 tracks and ignored 1 album",
+    );
+  });
+
+  it("ignores nothing when the deletion takes no album", async () => {
+    bundle.actions.requestRecordDelete("tab", "track", [record("track", "t1")]);
+    bundle.actions.setRecordDeleteIgnore(true);
+    await settle();
+    bundle.actions.confirmRecordDelete();
+    await settle();
+    const { operations } = vi.mocked(dml).mock.calls[0]![0];
+    expect(operations.map((op) => [op.operation, op.table])).toEqual([
+      ["delete", "track"],
+    ]);
+    expect(loadSqlRows).not.toHaveBeenCalled();
   });
 
   it("won't delete on a plan that's still being worked out", async () => {

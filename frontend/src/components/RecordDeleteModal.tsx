@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type JSX } from "react";
+import { useLayoutEffect, useRef, type JSX, type ReactNode } from "react";
 import { Icons } from "../icons";
-import { audioFileCount } from "../record/audioFiles";
+import { AUDIO_FILE_TABLE, audioFileCount } from "../record/audioFiles";
+import { IGNORABLE_TABLE } from "../record/ignoreAlbum";
 import type { DeleteChoices, PlanItem } from "../record/deletePlan";
 import type { LeftoverFolder } from "api-client";
 import {
@@ -44,10 +45,13 @@ import { Modal } from "./ui/Modal";
  * whole, naming each and what's in it. That one is unchecked unless the user
  * checked it the last time, and can only be checked along with the audio.
  *
- * Deleting albums, one more checkbox comes first, unchecked every time:
- * ignoring them in the future (`record/ignoreAlbum.ts`). Checked, the albums
- * stay on record rather than going, and a field asks why; the lines below go
- * on saying what becomes of their tracks and the rest.
+ * When the deletion takes albums, one more checkbox, unchecked every time,
+ * ignores them in the future (`record/ignoreAlbum.ts`): they're recorded as
+ * they go, and a field asks why.
+ *
+ * Each of those two sits under the line that deletes the records it's about
+ * (the line deleting the file records, or the albums), or after the lines
+ * when they're the records asked for.
  *
  * The lines stay up while a plan is being worked out, showing the last one's
  * counts, and Delete waits for the new one. */
@@ -75,6 +79,70 @@ function RecordDeleteModalBody(props: { pending: RecordDelete }): JSX.Element {
     summary !== null &&
     pending.error === null &&
     blocked.length === 0;
+  const albums = summary?.deletedByTable[IGNORABLE_TABLE] ?? 0;
+
+  /** Where the option about the records of `table` goes: `null` after the
+   * lines, when they're the records asked for; otherwise under the first line
+   * that deletes some, as the choices stand; `undefined` when none does. */
+  const lineFor = (table: string): string | null | undefined => {
+    if (pending.table === table) return null;
+    return summary?.items.find(
+      (item) =>
+        item.table === table &&
+        (item.required || choices[item.kind][item.relationship.id] === true),
+    )?.id;
+  };
+  const audioFilesLine = audioFiles > 0 ? lineFor(AUDIO_FILE_TABLE) : undefined;
+  const ignoreLine =
+    pending.canIgnore && albums > 0 && !nothingLeft
+      ? lineFor(IGNORABLE_TABLE)
+      : undefined;
+
+  const audioFilesOption = (className: string) => (
+    <div className={className} aria-busy={planning}>
+      <Checkbox
+        label={audioFilesLabel(audioFiles)}
+        description={audioFilesNote(audioFiles)}
+        checked={pending.deleteAudioFiles}
+        disabled={deleting}
+        onChange={(checked) => setRecordDeleteAudioFiles(checked)}
+      />
+      {pending.leftoverFolders.length > 0 && (
+        <div className="mt-2 ml-6">
+          <Checkbox
+            label={leftoverFoldersLabel(pending.leftoverFolders)}
+            description={leftoverFoldersNote(pending.leftoverFolders)}
+            checked={pending.deleteAudioFiles && pending.deleteFolders}
+            disabled={!pending.deleteAudioFiles || deleting}
+            onChange={(checked) => setRecordDeleteFolders(checked)}
+          />
+          <FolderList
+            folders={pending.leftoverFolders}
+            dimmed={!pending.deleteAudioFiles}
+          />
+        </div>
+      )}
+    </div>
+  );
+
+  const ignoreOption = (className: string) => (
+    <div className={className}>
+      <Checkbox
+        label={ignoreLabel(IGNORABLE_TABLE, albums)}
+        description={ignoreNote(albums)}
+        checked={pending.ignore}
+        disabled={deleting}
+        onChange={(checked) => setRecordDeleteIgnore(checked)}
+      />
+      {pending.ignore && (
+        <IgnoreReasonField
+          reason={pending.ignoreReason}
+          count={albums}
+          disabled={deleting}
+        />
+      )}
+    </div>
+  );
 
   return (
     <Modal
@@ -87,25 +155,6 @@ function RecordDeleteModalBody(props: { pending: RecordDelete }): JSX.Element {
       </p>
       {missing && !nothingLeft && (
         <p className="text-ink-weak mt-1 text-sm">{missing}</p>
-      )}
-
-      {pending.canIgnore && !nothingLeft && (
-        <div className="mt-3">
-          <Checkbox
-            label={ignoreLabel(pending.table, pending.count)}
-            description={ignoreNote(pending.count)}
-            checked={pending.ignore}
-            disabled={deleting}
-            onChange={(checked) => setRecordDeleteIgnore(checked)}
-          />
-          {pending.ignore && (
-            <IgnoreReasonField
-              reason={pending.ignoreReason}
-              count={pending.count}
-              disabled={deleting}
-            />
-          )}
-        </div>
       )}
 
       {summary === null && pending.error === null && (
@@ -129,36 +178,18 @@ function RecordDeleteModalBody(props: { pending: RecordDelete }): JSX.Element {
             onChange={(item, checked) =>
               setRecordDeleteChoice(item.kind, item.relationship.id, checked)
             }
+            under={(item) => (
+              <>
+                {item.id === audioFilesLine && audioFilesOption("mt-2 ml-6")}
+                {item.id === ignoreLine && ignoreOption("mt-2 ml-6")}
+              </>
+            )}
           />
         </div>
       )}
 
-      {audioFiles > 0 && (
-        <div className="mt-3" aria-busy={planning}>
-          <Checkbox
-            label={audioFilesLabel(audioFiles)}
-            description={audioFilesNote(audioFiles)}
-            checked={pending.deleteAudioFiles}
-            disabled={deleting}
-            onChange={(checked) => setRecordDeleteAudioFiles(checked)}
-          />
-          {pending.leftoverFolders.length > 0 && (
-            <div className="mt-2 ml-6">
-              <Checkbox
-                label={leftoverFoldersLabel(pending.leftoverFolders)}
-                description={leftoverFoldersNote(pending.leftoverFolders)}
-                checked={pending.deleteAudioFiles && pending.deleteFolders}
-                disabled={!pending.deleteAudioFiles || deleting}
-                onChange={(checked) => setRecordDeleteFolders(checked)}
-              />
-              <FolderList
-                folders={pending.leftoverFolders}
-                dimmed={!pending.deleteAudioFiles}
-              />
-            </div>
-          )}
-        </div>
-      )}
+      {audioFilesLine === null && audioFilesOption("mt-3")}
+      {ignoreLine === null && ignoreOption("mt-3")}
 
       {blocked.map((item) => (
         <p key={item.relationship.id} className="text-danger mt-3 text-sm">
@@ -244,15 +275,16 @@ function IgnoreReasonField(props: {
 }
 
 /** The lines of a plan under `parent` (`null` for the top level), each with
- * its own lines nested under it. */
+ * what `under` gives for it, then its own lines, nested under it. */
 function PlanItemList(props: {
   parent: string | null;
   items: readonly PlanItem[];
   choices: DeleteChoices;
   disabled: boolean;
   onChange: (item: PlanItem, checked: boolean) => void;
+  under: (item: PlanItem) => ReactNode;
 }): JSX.Element | null {
-  const { parent, items, choices, disabled, onChange } = props;
+  const { parent, items, choices, disabled, onChange, under } = props;
   const children = items.filter((item) => item.parent === parent);
   if (children.length === 0) return null;
   return (
@@ -274,6 +306,7 @@ function PlanItemList(props: {
             disabled={item.required || disabled}
             onChange={(checked) => onChange(item, checked)}
           />
+          {under(item)}
           <PlanItemList {...props} parent={item.id} />
         </li>
       ))}

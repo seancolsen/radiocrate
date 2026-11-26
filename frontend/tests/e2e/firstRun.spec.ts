@@ -145,7 +145,7 @@ test("a new library opens to its default sources, presets and tables, with no tr
             - treeitem "play 0 rows × 2 columns Open all plays in new tab" [level=2]
             - treeitem "rating 4 rows × 4 columns Open all ratings in new tab" [level=2]
             - treeitem "artist_ignored_album 0 rows × 2 columns Open all artist ignored albums in new tab" [level=2]
-            - treeitem "ignored_album 0 rows × 4 columns Open all ignored albums in new tab" [level=2]
+            - treeitem "ignored_album 0 rows × 5 columns Open all ignored albums in new tab" [level=2]
             - treeitem "app 6 tables" [level=2]
             - treeitem "meta 1 table" [level=2]
             - treeitem "metadata 6 tables" [level=2]

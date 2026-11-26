@@ -857,8 +857,8 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // The dialog on an album to be ignored rather than deleted: the checkbox
-  // first, with the reason under it, then what goes with the album as before.
+  // The dialog on an album to be ignored as it's deleted: what goes with it,
+  // then the checkbox, with the reason under it.
   test(`record-delete/album-ignored - ${colorScheme}`, async ({ page }) => {
     await openStory(page, "record-delete/album-ignored", colorScheme);
     const dialog = page.getByRole("dialog");
@@ -889,6 +889,36 @@ for (const colorScheme of SCHEMES) {
     ]);
     await expect(dialog).toHaveScreenshot(
       snapshot("record-delete/album-with-folder", colorScheme),
+    );
+  });
+
+  // The dialog on all of an album's tracks, with their files and the album
+  // chosen to go too: the audio files' checkbox nests under the file records'
+  // line, and the ignore checkbox under the album's.
+  test(`record-delete/tracks-leaving-album - ${colorScheme}`, async ({
+    page,
+  }) => {
+    await openStory(page, "record-delete/tracks-leaving-album", colorScheme);
+    const dialog = page.getByRole("dialog");
+    const line = (name: string) =>
+      dialog.getByRole("listitem").filter({
+        has: page.getByRole("checkbox", { name, exact: true }),
+      });
+    await expect(
+      line("Delete 9 file records").getByRole("checkbox", {
+        name: "Delete the 9 audio files from disk",
+      }),
+    ).toBeChecked();
+    await expect(
+      line("Delete 1 album").getByRole("checkbox", {
+        name: "Ignore this album in the future",
+      }),
+    ).toBeChecked();
+    await expect(dialog.getByRole("textbox", { name: "Reason" })).toHaveValue(
+      "Not for me.",
+    );
+    await expect(dialog).toHaveScreenshot(
+      snapshot("record-delete/tracks-leaving-album", colorScheme),
     );
   });
 

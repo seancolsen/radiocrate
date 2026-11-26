@@ -2774,8 +2774,8 @@ mod tests {
                 .count(),
             1
         );
-        // 0019's fifteen, 0022's three, and the one scrobble link.
-        assert_eq!(schema.links.len(), 19);
+        // 0019's fifteen, 0022's two, and the one scrobble link.
+        assert_eq!(schema.links.len(), 18);
     }
 
     #[test]

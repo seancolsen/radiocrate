@@ -2441,7 +2441,6 @@ export const STORIES: Record<string, Story> = {
           summary: {
             table: "album",
             found: 1,
-            kept: 0,
             items: [
               planItem("referencing", "track.album", "album", 9),
               planItem(
@@ -2475,7 +2474,8 @@ export const STORIES: Record<string, Story> = {
   },
 
   // "Delete album…" with "Ignore this album in the future" checked, and a
-  // reason given: the album stays, and only what's tied to it goes.
+  // reason given: the option comes after the lines, being about the album
+  // itself.
   "record-delete/album-ignored": {
     setup: (stores) => {
       stores.app.store.setState((s) => {
@@ -2496,7 +2496,6 @@ export const STORIES: Record<string, Story> = {
           summary: {
             table: "album",
             found: 1,
-            kept: 1,
             items: [
               planItem("referencing", "track.album", "album", 9),
               planItem(
@@ -2511,8 +2510,8 @@ export const STORIES: Record<string, Story> = {
               planItem("orphans", "track.file", "file", 9, false, TRACKS),
             ],
             blocked: [],
-            deleteCount: 613,
-            deletedByTable: { track: 9, credit: 10, play: 594 },
+            deleteCount: 614,
+            deletedByTable: { album: 1, track: 9, credit: 10, play: 594 },
             updateCount: 0,
           },
           status: "ready",
@@ -2558,7 +2557,6 @@ export const STORIES: Record<string, Story> = {
           summary: {
             table: "album",
             found: 1,
-            kept: 0,
             items: [
               planItem("referencing", "track.album", "album", 12, true),
               planItem(
@@ -2594,6 +2592,54 @@ export const STORIES: Record<string, Story> = {
     render: () => <RecordDeleteModal />,
   },
 
+  // "Delete 9 tracks…", all of an album's, with its files and the album left
+  // behind chosen to go too: the audio files' option sits under the line
+  // deleting the file records, and the ignore option, checked with a reason,
+  // under the line deleting the album.
+  "record-delete/tracks-leaving-album": {
+    setup: (stores) => {
+      stores.app.store.setState((s) => {
+        s.recordDelete = {
+          tabId: LEMONADE.id,
+          table: "track",
+          count: 9,
+          choices: {
+            referencing: {},
+            orphans: { "track.file>file": true, "track.album>album": true },
+          },
+          deleteAudioFiles: true,
+          deleteFolders: false,
+          leftoverFolders: [],
+          canIgnore: true,
+          ignore: true,
+          ignoreReason: "Not for me.",
+          summary: {
+            table: "track",
+            found: 9,
+            items: [
+              planItem("referencing", "credit.track", "track", 10, true),
+              {
+                ...planItem("orphans", "track.file", "file", 9),
+                checked: true,
+              },
+              {
+                ...planItem("orphans", "track.album", "album", 1),
+                checked: true,
+              },
+            ],
+            blocked: [],
+            deleteCount: 29,
+            deletedByTable: { track: 9, credit: 10, file: 9, album: 1 },
+            updateCount: 0,
+          },
+          status: "ready",
+          error: null,
+        };
+      });
+    },
+    render: () => <RecordDeleteModal />,
+  },
+
   // "Delete track…" with its file chosen to go too, so the dialog offers to
   // delete the audio file from disk, checked as it is to begin with.
   "record-delete/track-with-file": {
@@ -2610,13 +2656,12 @@ export const STORIES: Record<string, Story> = {
           deleteAudioFiles: true,
           deleteFolders: false,
           leftoverFolders: [],
-          canIgnore: false,
+          canIgnore: true,
           ignore: false,
           ignoreReason: "",
           summary: {
             table: "track",
             found: 1,
-            kept: 0,
             items: [
               planItem("referencing", "credit.track", "track", 2, true),
               planItem("referencing", "play.track", "track", 12, true),

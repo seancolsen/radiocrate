@@ -323,7 +323,7 @@ test.describe("with a collection of its own", () => {
   });
 });
 
-test("deleting every track of two albums offers both albums as one choice", async ({
+test("deleting every track of two albums offers both albums as one choice, and to ignore them", async ({
   app,
   page,
   api,
@@ -381,14 +381,43 @@ test("deleting every track of two albums offers both albums as one choice", asyn
     await look(page, "three-tracks");
   });
 
-  await test.step("choosing them deletes the albums with the tracks", async () => {
+  await test.step("choosing them offers to ignore them, and deletes them", async () => {
+    const ignore = "Ignore these 2 albums in the future";
+    await expect(choice(page, ignore)).toHaveCount(0);
     await choose(page, "Delete 2 albums");
+    // Nested under the line that deletes them.
+    const albums = dialog(page)
+      .getByRole("listitem")
+      .filter({
+        has: page.getByRole("checkbox", {
+          name: "Delete 2 albums",
+          exact: true,
+        }),
+      });
+    await expect(albums.getByRole("checkbox", { name: ignore })).toBeVisible();
+    await choose(page, ignore);
+    await dialog(page)
+      .getByRole("textbox", { name: "Reason" })
+      .fill("Bootlegs");
+    await look(page, "ignoring-two");
     await confirmDelete(app, page);
-    await expect(page.getByText("Deleted 3 tracks")).toBeVisible();
+    await expect(
+      page.getByText("Deleted 3 tracks and ignored 2 albums"),
+    ).toBeVisible();
     await expect.poll(() => app.grid.rowCount()).toBe(60);
     await openRows(app, "Albums", 6);
     expect(await app.grid.find("Side A")).toBeNull();
     expect(await app.grid.find("Side B")).toBeNull();
+    expect(
+      await db.query(
+        `select i.title, i.reason, a.name from ignored_album i ` +
+          `join artist_ignored_album x on x.ignored_album = i.id ` +
+          `join artist a on a.id = x.artist order by i.title`,
+      ),
+    ).toEqual([
+      { title: "Side A", reason: "Bootlegs", name: "The Beatles" },
+      { title: "Side B", reason: "Bootlegs", name: "The Beatles" },
+    ]);
   });
 });
 
@@ -442,72 +471,81 @@ test("deleting an album keeps its tracks, or deletes them when that's chosen", a
   });
 });
 
-test("ignoring an album keeps it on record, with its artists and the reason", async ({
+test("ignoring an album records it, with its main artists and the reason", async ({
   app,
   page,
   db,
 }) => {
   const ignore = "Ignore this album in the future";
-  const thriller = String(
-    await db.value("select id::text from album where title = 'Thriller'"),
-  );
-  const artists = await count(db, "artist");
   await openRows(app, "Albums", 6);
 
-  await test.step("checking it asks why", async () => {
+  await test.step("checking it asks why, and spares its main artist", async () => {
     await openDelete(app, page, "Thriller", "Delete album…");
+    await choose(page, "Delete 9 tracks");
     await expect(choice(page, ignore)).not.toBeChecked();
     await expect(dialog(page).getByRole("textbox")).toHaveCount(0);
+    // Michael Jackson and Paul McCartney are credited only on its tracks.
+    await expect(choice(page, "Delete 2 artists")).not.toBeChecked();
     await choose(page, ignore);
     const reason = dialog(page).getByRole("textbox", { name: "Reason" });
     await expect(reason).toBeFocused();
     await reason.fill("Heard it too many times");
-    await choose(page, "Delete 9 tracks");
-    // Its artists are kept for it, so none is offered as left with nothing.
-    await expect(choice(page, "Delete 10 credits")).toBeDisabled();
-    await expect(choice(page, /^Delete \d+ artists?$/)).toHaveCount(0);
+    // Michael Jackson, its main artist, is kept for it; Paul McCartney,
+    // credited on one track of nine, isn't.
+    await choose(page, "Delete 1 artist");
     await expect(dialog(page)).toContainText(
-      "In all, 645 records will be deleted.",
+      "In all, 647 records will be deleted.",
     );
     await look(page, "ignoring");
   });
 
-  await test.step("confirming deletes its tracks and keeps the album", async () => {
+  await test.step("confirming deletes the album and records it", async () => {
     await confirmDelete(app, page);
-    await expect(page.getByText("Ignored 1 album")).toBeVisible();
+    await expect(page.getByText("Deleted and ignored 1 album")).toBeVisible();
+    await expect.poll(() => app.grid.rowCount()).toBe(5);
     expect(await count(db, "track")).toBe(54);
-    expect(await count(db, `album where id = '${thriller}'`)).toBe(1);
-    await expect.poll(() => app.grid.rowCount()).toBe(6);
+    expect(await count(db, "album where title = 'Thriller'")).toBe(0);
     expect(
       await db.query(
-        `select reason, timestamp::text as timestamp from ignored_album ` +
-          `where album = '${thriller}'`,
+        `select title, year::int as year, reason, timestamp::text as timestamp ` +
+          `from ignored_album`,
       ),
     ).toEqual([
-      { reason: "Heard it too many times", timestamp: "2026-01-15 12:00:00" },
+      {
+        title: "Thriller",
+        year: 1982,
+        reason: "Heard it too many times",
+        timestamp: "2026-01-15 12:00:00",
+      },
     ]);
     expect(
       await db.query(
         `select a.name from artist_ignored_album x ` +
-          `join artist a on a.id = x.artist ` +
-          `join ignored_album i on i.id = x.ignored_album ` +
-          `where i.album = '${thriller}' order by a.name`,
+          `join artist a on a.id = x.artist order by a.name`,
       ),
-    ).toEqual([{ name: "Michael Jackson" }, { name: "Paul McCartney" }]);
+    ).toEqual([{ name: "Michael Jackson" }]);
+    expect(await count(db, "artist where name = 'Paul McCartney'")).toBe(0);
   });
+});
 
-  await test.step("deleting it for good takes its ignore record too", async () => {
-    await openDelete(app, page, "Thriller", "Delete album…");
-    await expect(choice(page, ignore)).not.toBeChecked();
-    await expect(choice(page, "Delete 1 ignored album")).toBeDisabled();
-    await expect(choice(page, "Delete 2 artist ignored albums")).toBeChecked();
-    await confirmDelete(app, page);
-    await expect.poll(() => app.grid.rowCount()).toBe(5);
-    expect(await count(db, "ignored_album")).toBe(0);
-    expect(await count(db, "artist_ignored_album")).toBe(0);
-    // The artists it held stay: leaving them is the default.
-    expect(await count(db, "artist")).toBe(artists);
-  });
+test("the record editor's actions menu deletes the record it's on", async ({
+  app,
+  page,
+  db,
+}) => {
+  await openRows(app, "Tracks", 63);
+  await (await app.grid.row("Lovely Rita")).openMenu();
+  await page.getByRole("menuitem", { name: "Edit track" }).click();
+  const editor = page.getByRole("complementary", { name: "Edit track" });
+  await expect(editor.getByText("Lovely Rita", { exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Record actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete track…" }).click();
+  await expect(deleteButton(page)).toBeEnabled();
+  await confirmDelete(app, page);
+  await expect(page.getByText("Deleted 1 track")).toBeVisible();
+  await expect.poll(() => app.grid.rowCount()).toBe(62);
+  expect(await count(db, "track where title = 'Lovely Rita'")).toBe(0);
+  await expect(editor).toBeHidden();
 });
 
 test("deleting a rating clears it from every track that had it", async ({

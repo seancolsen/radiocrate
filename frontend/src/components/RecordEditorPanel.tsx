@@ -9,6 +9,7 @@ import {
 } from "../stores/app";
 import { contextKeyColumn } from "../query/contextualQuery";
 import { entityNames } from "../query/entityNames";
+import { deleteTitle } from "../record/deleteText";
 import { recordIdentity, selectFormFor } from "../stores/forms";
 import {
   createRecordForm,
@@ -28,7 +29,7 @@ import { Icons, type IconComponent } from "../icons";
 import RecordForm from "./record/RecordForm";
 import { CHANGED_ELSEWHERE } from "./ui/ChangedDot";
 import IconButton from "./ui/IconButton";
-import { Menu, MenuItem } from "./ui/Menu";
+import { Menu, MenuItem, MenuSeparator } from "./ui/Menu";
 import ScrollArea from "./ui/ScrollArea";
 import SidebarResizeHandle from "./ui/SidebarResizeHandle";
 import { cx } from "./ui/cx";
@@ -89,21 +90,25 @@ function ToolbarButton(props: {
 /** The form's actions menu (⋮): Collapse all, shown only while something is
  * expanded; Copy id, when the record has a UUID `id`; the way to show or hide again the fields the user has hidden, shown
  * only while the form has any; Add computed column; Add contextual query, on a
- * table whose records can have them; and Refresh, which reloads the record from the
- * database. Refresh is off while there are unsaved changes or a save is in
+ * table whose records can have them; Refresh, which reloads the record from the
+ * database; and "Delete album…", which raises the "Delete records" dialog on
+ * the records the form is on, as a result row's menu does. Refresh is off while there are unsaved changes or a save is in
  * flight, since it would throw the changes away — Reset is the deliberate way to
  * do that. When something the form shows was changed on another device, both
  * Refresh and the menu's button wear a dot.
  *
  * A record the form is `creating` has no computed columns or contextual
- * queries until it exists, no id to copy and nothing to reload, so it gets only
- * the first two — and no menu at all when neither applies. */
+ * queries until it exists, no id to copy and nothing to reload or delete, so it
+ * gets only the first two — and no menu at all when neither applies. */
 function FormActionsMenu(props: {
+  tabId: string;
   model: RecordFormModel;
   table: string;
+  records: readonly RecordRef[];
   creating: boolean;
 }): JSX.Element | null {
   const { model, creating } = props;
+  const { requestRecordDelete } = useAppActions();
   const canQuery = useApp(
     (s) => contextKeyColumn(s.schema.tables, props.table) !== undefined,
   );
@@ -188,6 +193,19 @@ function FormActionsMenu(props: {
           disabled={modified || saving}
           onClick={() => model.reset()}
         />
+      )}
+      {!creating && (
+        <>
+          <MenuSeparator />
+          <MenuItem
+            icon={Icons.Delete}
+            label={`${deleteTitle(props.table, props.records.length)}…`}
+            danger
+            onClick={() =>
+              requestRecordDelete(props.tabId, props.table, props.records)
+            }
+          />
+        </>
       )}
     </Menu>
   );
@@ -445,8 +463,10 @@ function PanelForm(props: {
         onBack={props.onBack}
         menu={
           <FormActionsMenu
+            tabId={props.tabId}
             model={model}
             table={props.table}
+            records={props.records}
             creating={props.creating}
           />
         }

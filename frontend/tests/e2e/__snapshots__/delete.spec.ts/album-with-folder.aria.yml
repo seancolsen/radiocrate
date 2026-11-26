@@ -29,12 +29,14 @@
                 - listitem:
                     - text: /Delete \d+ file records They would be left with no tracks\./
                     - checkbox /Delete \d+ file records/ [checked]
-    - text: /Delete the \d+ audio files from disk Otherwise they stay, and the next scan adds them back\./
-    - checkbox /Delete the \d+ audio files from disk/ [checked]
-    - text: Delete the rest of the folder No audio would be left in it, only 3 other files.
-    - checkbox "Delete the rest of the folder" [checked]
-    - list "Folders":
-        - listitem "Fleetwood Mac - Rumours/ Rumours.log Scans/back.jpg cover.jpg": Fleetwood Mac - Rumours/ Rumours.log, Scans/back.jpg, cover.jpg
+                    - text: /Delete the \d+ audio files from disk Otherwise they stay, and the next scan adds them back\./
+                    - checkbox /Delete the \d+ audio files from disk/ [checked]
+                    - text: Delete the rest of the folder No audio would be left in it, only 3 other files.
+                    - checkbox "Delete the rest of the folder" [checked]
+                    - list "Folders":
+                        - listitem "Fleetwood Mac - Rumours/ Rumours.log Scans/back.jpg cover.jpg": Fleetwood Mac - Rumours/ Rumours.log, Scans/back.jpg, cover.jpg
+    - text: Ignore this album in the future Its title and artists stay on record, so you know not to download it again.
+    - checkbox "Ignore this album in the future"
     - paragraph: /In all, \d+ records will be deleted\./
     - button "Cancel"
     - button "Delete"

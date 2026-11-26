@@ -319,7 +319,8 @@ out any whose column or target table isn't there.
 ## Deleting records
 
 A result row's menu has "Delete track…" (one entry per table the row carries a
-key for, as with "Edit"). Nothing in the database cascades, and the DML API
+key for, as with "Edit"), and so does the record editor's actions menu, for the
+records it's on. Nothing in the database cascades, and the DML API
 refuses a delete that would leave a link dangling, so the frontend works out the
 whole deletion before it writes anything, and sends it as one `dml` request.
 
@@ -352,7 +353,9 @@ whole deletion before it writes anything, and sends it as one `dml` request.
   statement (`leading_run` in `backend/src/dml.rs`).
 
 - **Audio files.** When the deletion takes `file` records, the dialog has one
-  more checkbox, "Delete the audio file from disk", checked unless the user
+  more checkbox, "Delete the audio file from disk", nested under the line that
+  deletes the file records (after the lines, when they're what was asked for),
+  checked unless the user
   unchecked it the last time (`localStorage` `deleteKeepsAudioFiles`). Checked,
   the request carries `deleteAudioFiles: true`, and the server
   (`backend/src/audio_removal.rs`) removes the audio of every `file` record the
@@ -376,22 +379,18 @@ whole deletion before it writes anything, and sends it as one `dml` request.
   with the audio, after checking again that it would hold no audio. Unchecked, the audio stays, and the
   next scan finds it and adds it again.
 - **Ignoring albums** (`frontend/src/record/ignoreAlbum.ts`, migration 0022).
-  Deleting albums, the dialog's first checkbox is "Ignore this album in the
-  future", off every time it opens, with a field for the reason once checked.
-  Checked, the plan keeps the records asked for (`PlanOptions.keep`): what
-  refers to them through a nullable column is dealt with as their deletion
-  would have it, what refers to them through a `NOT NULL` one stays with them,
-  and the album itself stays, with its title and year. The request then
-  inserts an `ignored_album` for each album not ignored already, and an
-  `artist_ignored_album` for each of its artists: those credited on its tracks
-  without a role, or every one when they all have one. They're read before
-  planning and passed as `PlanOptions.spare`, so they're never deleted as
-  orphans. Deleting an ignored album with the box unchecked takes its
-  `ignored_album` and artist links along, as required referrers.
-  The new links tie an album to its artists two ways, through credits and
-  through ignored albums, so `#artist` from an album and `#album` from an
-  artist are ambiguous in Querydown. The app's own definitions say
-  `#credit{artist.…}` and `#credit{track.album.…}` instead.
+  Whenever the plan deletes albums, asked for or as orphans of their tracks,
+  the dialog offers "Ignore this album in the future", off every time it
+  opens, with a field for the reason once checked. It sits under the line that
+  deletes the albums, or after the lines when the albums are what was asked
+  for. Checked, the albums are deleted as usual, and the request goes on to
+  insert an `ignored_album` for each (its own `title` and `year`, copied from
+  the album; nothing links it to `album`), and an `artist_ignored_album` for
+  each of its main artists: those with the most credits on its tracks, every
+  one on a tie, as the album's `main_artists` computed column has it
+  (`#credit.artist.name%top(\\%count \d)`). Those are read before the
+  deletion and passed to a second plan as `PlanOptions.spare`, so they're never
+  deleted as orphans.
 
 ## Live updates: what a change on one device does on another
 

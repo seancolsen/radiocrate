@@ -408,12 +408,13 @@ export interface RecordDelete {
    * which looks at what else is in them. Empty when the plan takes no audio
    * files, or leaves no such folder. */
   leftoverFolders: readonly LeftoverFolder[];
-  /** Whether the dialog offers to ignore the records rather than delete them:
-   * for albums, in a library with the tables for it (`record/ignoreAlbum.ts`). */
+  /** Whether the dialog can offer to ignore the albums the deletion takes: in
+   * a library with the tables for it (`record/ignoreAlbum.ts`). It offers to
+   * only when the plan takes any. */
   canIgnore: boolean;
-  /** Whether the albums are ignored: kept on record, with their title, year
-   * and artists, and the user's reason, while their tracks and the rest go as
-   * the choices say. Off whenever the dialog opens. */
+  /** Whether the albums the deletion takes, asked for or not, are ignored:
+   * recorded with their title, year and main artists, and the user's reason,
+   * as they're deleted. Off whenever the dialog opens. */
   ignore: boolean;
   /** Why the user is ignoring them, the same for every album. Blank for no
    * reason. */

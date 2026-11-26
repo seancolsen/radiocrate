@@ -75,10 +75,12 @@ import {
 } from "../../record/deletePlan";
 import { audioFileCount, audioFileIds } from "../../record/audioFiles";
 import {
+  albumsToIgnore,
   canIgnore,
   ignoreOperations,
   ignoreSpare,
   loadIgnoreInfo,
+  type AlbumToIgnore,
   type IgnoreInfo,
 } from "../../record/ignoreAlbum";
 import { nowUtcText } from "../../query/timestamps";
@@ -220,6 +222,7 @@ import {
   type Rating,
 } from "../../query/ratings";
 import { nounFor } from "../../query/entityNames";
+import { deletedToast } from "../../record/deleteText";
 import {
   artistAlbumsFilter,
   artistTracksFilter,
@@ -1079,9 +1082,9 @@ export interface AppActions {
     records: readonly RecordRef[],
   ) => void;
   /** The dialog's "Ignore this album in the future" choice: whether the albums
-   * are kept on record as ignored, rather than deleted, while what's tied to
-   * them goes as the other choices say. The plan is worked out again. Not
-   * remembered: each deletion starts with it off. */
+   * the deletion takes, asked for or not, are recorded as ignored as they go.
+   * The plan is worked out again, sparing their artists. Not remembered: each
+   * deletion starts with it off. */
   setRecordDeleteIgnore: (checked: boolean) => void;
   /** The reason the dialog records for every album it ignores. */
   setRecordDeleteIgnoreReason: (reason: string) => void;
@@ -2849,10 +2852,12 @@ export function createAppActions(
         /** The last folders asked for, by the files they were asked for:
          * most choices don't change which files go. */
         foldersFor?: { files: string; folders: Promise<LeftoverFolder[]> };
-        /** What ignoring the albums needs, read once when it's first chosen. */
-        ignoreInfo?: Promise<IgnoreInfo>;
-        /** What the plan in force was made with, when it ignores them. */
-        ignoring?: IgnoreInfo;
+        /** What ignoring an album needs, by album id, read the first time a
+         * plan that ignores it takes it. */
+        ignoreInfo: Map<string, AlbumToIgnore>;
+        /** The albums the plan in force ignores, and what's recorded of
+         * them. */
+        ignoring?: { albums: readonly string[]; info: IgnoreInfo };
       }
     | undefined;
   let deletionToken = 0;
@@ -2884,29 +2889,36 @@ export function createAppActions(
       s.recordDelete.status = "planning";
       s.recordDelete.error = error;
     });
-    /** What ignoring the albums needs, when they're to be ignored. */
-    const ignoreInfo = async (): Promise<IgnoreInfo | undefined> => {
-      if (!pending.ignore) return undefined;
-      session.ignoreInfo ??= loadIgnoreInfo(session.keys, loadSqlRows);
-      const asked = session.ignoreInfo;
-      try {
-        return await asked;
-      } catch (err) {
-        // Asked again next time, rather than failing for good.
-        if (session.ignoreInfo === asked) session.ignoreInfo = undefined;
-        throw err;
+    /** What ignoring `albums` needs, read for those not read before. */
+    const ignoreInfo = async (albums: readonly string[]) => {
+      const known = session.ignoreInfo;
+      const missing = albums.filter((album) => !known.has(album));
+      if (missing.length > 0) {
+        for (const [album, info] of await loadIgnoreInfo(missing, loadSqlRows))
+          known.set(album, info);
       }
+      return known;
     };
-    let ignoring: IgnoreInfo | undefined;
-    void ignoreInfo()
-      .then((info) => {
-        ignoring = info;
-        return session.planner.plan(
+    let ignoring: { albums: readonly string[]; info: IgnoreInfo } | undefined;
+    void session.planner
+      .plan(session.table, session.keys, pending.choices)
+      .then(async (plan) => {
+        // Ignoring the albums the deletion takes: their artists, which the
+        // new records refer to, aren't orphans after all, so the plan is
+        // worked out again sparing them. (The planner has loaded what it
+        // needs by now, so that asks the database little or nothing.)
+        if (!pending.canIgnore || !pending.ignore) return plan;
+        const albums = albumsToIgnore(plan);
+        if (albums.length === 0) return plan;
+        const spared = await session.planner.plan(
           session.table,
           session.keys,
           pending.choices,
-          info && { keep: true, spare: ignoreSpare(info) },
+          { spare: ignoreSpare(await ignoreInfo(albums)) },
         );
+        const ignored = albumsToIgnore(spared);
+        ignoring = { albums: ignored, info: await ignoreInfo(ignored) };
+        return spared;
       })
       .then(async (plan) => {
         const files = audioFileIds(plan);
@@ -2951,15 +2963,16 @@ export function createAppActions(
       );
   };
 
-  /** What follows a deletion made from page `tabId`: the page reloads, and
-   * what the app holds of the deleted records goes. */
-  const afterRecordDelete = (tabId: string, plan: DeletePlan) => {
+  /** What follows a deletion made from page `tabId`, which ignored `ignored`
+   * albums: the page reloads, and what the app holds of the deleted records
+   * goes. */
+  const afterRecordDelete = (
+    tabId: string,
+    plan: DeletePlan,
+    ignored: number,
+  ) => {
     const s = get();
-    const count = plan.summary.found;
-    const noun = nounFor(plan.summary.table, count) ?? plan.summary.table;
-    // Records kept are kept as ignored.
-    const verb = plan.summary.kept > 0 ? "Ignored" : "Deleted";
-    showToast(`${verb} ${count.toLocaleString("en-US")} ${noun}`);
+    showToast(deletedToast(plan.summary.table, plan.summary.found, ignored));
 
     // A deleted track can't be played: its stream is gone with its record,
     // and a play of it would be logged against nothing.
@@ -6257,6 +6270,7 @@ export function createAppActions(
         planner: deletePlanner(),
         plan: undefined,
         folders: [],
+        ignoreInfo: new Map(),
       };
       set((d) => {
         d.recordDelete = {
@@ -6267,7 +6281,7 @@ export function createAppActions(
           deleteAudioFiles: storedDeleteAudioFiles(env),
           deleteFolders: storedDeleteFolders(env),
           leftoverFolders: [],
-          canIgnore: canIgnore(table, s.schema.allTables),
+          canIgnore: canIgnore(s.schema.allTables),
           ignore: false,
           ignoreReason: "",
           summary: null,
@@ -6335,17 +6349,15 @@ export function createAppActions(
           s.recordDelete = null;
         });
       };
-      const operations = session.ignoring
-        ? [
-            ...plan.operations,
-            ...ignoreOperations(
-              plan.kept,
-              session.ignoring,
-              pending.ignoreReason,
-              nowUtcText(),
-            ),
-          ]
-        : plan.operations;
+      const ignored = session.ignoring
+        ? ignoreOperations(
+            session.ignoring.albums,
+            session.ignoring.info,
+            pending.ignoreReason,
+            nowUtcText(),
+          )
+        : [];
+      const operations = [...plan.operations, ...ignored];
       if (operations.length === 0) {
         // The records were already gone.
         close();
@@ -6374,7 +6386,11 @@ export function createAppActions(
       }).then(
         () => {
           close();
-          afterRecordDelete(pending.tabId, plan);
+          afterRecordDelete(
+            pending.tabId,
+            plan,
+            ignored.filter((op) => op.table === "ignored_album").length,
+          );
         },
         (err: unknown) => {
           if (deletion !== session) return;
@@ -6383,7 +6399,7 @@ export function createAppActions(
           // nothing, and leave the reason on show beside the new plan.
           session.planner = deletePlanner();
           session.foldersFor = undefined;
-          session.ignoreInfo = undefined;
+          session.ignoreInfo.clear();
           planDeletion(describeError(err));
         },
       );

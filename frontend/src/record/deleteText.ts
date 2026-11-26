@@ -10,6 +10,7 @@ import type { LeftoverFolder } from "api-client";
 import { nounFor } from "../query/entityNames";
 import { tableLabel } from "../query/schema";
 import { AUDIO_FILE_TABLE } from "./audioFiles";
+import { IGNORABLE_TABLE } from "./ignoreAlbum";
 import type { BlockedItem, DeleteSummary, PlanItem } from "./deletePlan";
 
 const number = (n: number): string => n.toLocaleString("en-US");
@@ -131,11 +132,10 @@ export function blockedNote(item: BlockedItem): string {
 
 /** The whole deletion in a line, when it goes beyond the records asked for:
  * "In all, 14 records will be deleted and 12 will be modified." `undefined`
- * when it doesn't. Records asked for that are kept (ignored albums) count as
- * going beyond them: then the line says what's deleted at all. */
+ * when it doesn't. */
 export function totalsNote(summary: DeleteSummary): string | undefined {
-  const { deleteCount, updateCount, found, kept } = summary;
-  if (deleteCount <= found - kept && updateCount === 0) return undefined;
+  const { deleteCount, updateCount, found } = summary;
+  if (deleteCount <= found && updateCount === 0) return undefined;
   const deleted = `${number(deleteCount)} ${
     deleteCount === 1 ? "record" : "records"
   } will be deleted`;
@@ -175,4 +175,20 @@ export function ignoreNote(count: number): string {
   return count === 1
     ? "Its title and artists stay on record, so you know not to download it again."
     : "Their titles and artists stay on record, so you know not to download them again.";
+}
+
+/** What the toast says once the deletion is done: "Deleted 3 tracks", and
+ * the albums it ignored, "Deleted 3 tracks and ignored 1 album", or "Deleted
+ * and ignored 2 albums" when those are the records asked for. */
+export function deletedToast(
+  table: string,
+  count: number,
+  ignored: number,
+): string {
+  const deleted = `${number(count)} ${nounFor(table, count) ?? table}`;
+  if (ignored === 0) return `Deleted ${deleted}`;
+  if (table === IGNORABLE_TABLE && ignored === count) {
+    return `Deleted and ignored ${deleted}`;
+  }
+  return `Deleted ${deleted} and ignored ${recordCount(IGNORABLE_TABLE, ignored)}`;
 }
