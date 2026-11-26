@@ -133,7 +133,7 @@ the same list as a TypeScript union.
 | `custom-comparisons` | `metadata.custom_comparison.*` |
 | `contextual-queries` | DML on `contextual_query` |
 | `ratings` | DML on `rating` |
-| `schema` | Nothing in the app changes the schema while it runs. Only outside writers (§3.4) and a restart (§3.3) do. |
+| `schema` | `ddl` (every operation), DML on `metadata.relationship`, outside writers (§3.4) and a restart (§3.3). A `ddl` rename or drop also announces the topics of the lists it rewrites: `field-metadata` for a column; `field-metadata`, `table-settings`, `computed-columns`, `custom-comparisons` and `contextual-queries` for a table, plus `presets` when it's renamed. |
 
 Two writes deliberately announce nothing:
 
@@ -200,7 +200,7 @@ When the DuckDB server is enabled, and at least one device is listening, the
 server takes a cheap fingerprint every few seconds: a hash of the catalog
 (tables, columns, constraints) and of each live topic's tables, which are all
 small. A changed fingerprint bumps the topic, with `origin: null`. This is the
-only way the `schema` topic ever changes while the app is running. Without
+only way a change made outside the app reaches the `schema` topic. Without
 `--duckdb-server` there's nothing to watch, and the check doesn't run.
 
 ---

@@ -4,6 +4,7 @@
 
 export * from "./types";
 export * from "./client";
+export * from "./locked";
 export type { ApiRequest, RpcError, RpcFailure } from "./rpc";
 export {
   AuthRedirectError,

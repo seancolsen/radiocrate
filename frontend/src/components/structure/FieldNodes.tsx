@@ -13,6 +13,7 @@ import {
   queryEditorSections,
   type QueryEditorField,
 } from "../../query/fieldQuery";
+import { isColumnLocked, LOCKED_COLUMN_NOTE } from "../../query/locks";
 import { fieldRef, type FormField } from "../../query/recordForm";
 import { isCurrentSchemaTable } from "../../query/schema";
 import {
@@ -42,6 +43,7 @@ import ProvisionalQueryRow from "../record/ProvisionalQueryRow";
 import { ContextMenu } from "../ui/ContextMenu";
 import IconButton from "../ui/IconButton";
 import { Menu, MenuItem } from "../ui/Menu";
+import LockMark from "./LockMark";
 import {
   TreeCount,
   TreeEmpty,
@@ -145,6 +147,8 @@ function FieldNode(props: {
   field: FormField;
   /** Whether the user has hidden the field from the record editor. */
   hidden: boolean;
+  /** Whether the field is a column the app relies on, which wears a lock. */
+  locked: boolean;
   /** A column's type. */
   type: string | undefined;
   /** A column's statistics, once they're read, and the rows they're of. */
@@ -163,11 +167,13 @@ function FieldNode(props: {
     <TreeNode
       id={id}
       expandable={expandable}
+      description={props.locked ? LOCKED_COLUMN_NOTE : undefined}
       dimmed={props.hidden}
       onContextMenu={props.onContextMenu}
       label={
         <>
           <FieldPill field={field} rename={props.rename} />
+          {props.locked && <LockMark note={LOCKED_COLUMN_NOTE} />}
           <span className="text-ink-weak shrink-0 text-[10px] font-semibold tracking-wider uppercase">
             {FIELD_KIND_LABELS[kind]}
           </span>
@@ -200,12 +206,13 @@ function FieldNode(props: {
   );
 }
 
-/** A table's "Fields": how many are listed, the "+" that adds one — a computed
- * column or a contextual query — the toggle that lists the hidden ones too
- * (while the table has any, and the list is open), and the fields. A field's
- * context menu hides it from the record editor, or brings it back; a contextual
- * query's renames and removes it too, and so does that of a computed column of
- * the user's own. */
+/** A table's "Fields": how many are listed, the "+" that adds one — a column, a
+ * computed column or a contextual query — the toggle that lists the hidden ones
+ * too (while the table has any, and the list is open), and the fields. A
+ * field's context menu hides it from the record editor, or brings it back; a
+ * contextual query's renames and removes it too, and so does that of a computed
+ * column of the user's own; a column's edits and deletes it, unless the app
+ * relies on it, when it wears a lock. */
 export function FieldsNode(props: { table: string }): JSX.Element {
   const { table } = props;
   // The record editor's tables are the current schema's: a table of another
@@ -226,6 +233,7 @@ export function FieldsNode(props: { table: string }): JSX.Element {
   const {
     addComputedColumn,
     addContextualQuery,
+    openSchemaDialog,
     renameComputedColumn,
     renameContextualQuery,
     revealStructureItem,
@@ -267,6 +275,11 @@ export function FieldsNode(props: { table: string }): JSX.Element {
     y: number;
   } | null>(null);
   const menuField = fields.find((field) => field.key === menu?.fieldKey);
+  // The column the menu's field stands for, when it stands for one.
+  const menuColumn =
+    menuField?.kind === "primitive" || menuField?.kind === "scalarLink"
+      ? menuField.column
+      : undefined;
   // A computed column being added: its name being typed.
   const [addingComputed, setAddingComputed] = useState(false);
   // The contextual query or computed column whose name is being typed, by its
@@ -337,6 +350,14 @@ export function FieldsNode(props: { table: string }): JSX.Element {
               )}
             >
               <MenuItem
+                icon={Icons.Column}
+                label="Column…"
+                onClick={() => {
+                  setStructureExpanded([id], true);
+                  openSchemaDialog({ kind: "addColumn", table });
+                }}
+              />
+              <MenuItem
                 icon={Icons.FieldComputed}
                 label="Computed column"
                 onClick={() => {
@@ -389,6 +410,7 @@ export function FieldsNode(props: { table: string }): JSX.Element {
               table={table}
               field={field}
               hidden={isFieldHidden(metadata, fieldRef(field))}
+              locked={column !== undefined && isColumnLocked(table, column)}
               type={columns?.find((c) => c.name === column)?.type}
               stats={summary?.columns.find((c) => c.name === column)}
               rowCount={summary?.rowCount ?? 0}
@@ -466,6 +488,38 @@ export function FieldsNode(props: { table: string }): JSX.Element {
               label="Hide field"
               onClick={() => setFieldHidden(table, fieldRef(menuField), true)}
             />
+          )}
+          {/* A column can be edited and deleted, unless the app relies on it:
+              then the two are there, grayed out, as its lock says they would
+              be. */}
+          {menuColumn !== undefined && (
+            <>
+              <MenuItem
+                icon={Icons.Edit}
+                label="Edit column…"
+                disabled={isColumnLocked(table, menuColumn)}
+                onClick={() =>
+                  openSchemaDialog({
+                    kind: "editColumn",
+                    table,
+                    column: menuColumn,
+                  })
+                }
+              />
+              <MenuItem
+                icon={Icons.Delete}
+                label="Delete column…"
+                danger
+                disabled={isColumnLocked(table, menuColumn)}
+                onClick={() =>
+                  openSchemaDialog({
+                    kind: "dropColumn",
+                    table,
+                    column: menuColumn,
+                  })
+                }
+              />
+            </>
           )}
           {menuField.kind === "contextQuery" && (
             <MenuItem

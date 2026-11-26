@@ -132,7 +132,7 @@ test("a new library opens to its default sources, presets and tables, with no tr
     await expect(page.getByRole("tree", { name: "Data structure" }))
       .toMatchAriaSnapshot(`
       - tree "Data structure":
-        - treeitem "Tables 27 tables Refresh" [expanded] [level=1]:
+        - treeitem "Tables 27 tables New table Refresh" [expanded] [level=1]:
           - group:
             - treeitem "track 0 rows × 9 columns Open all tracks in new tab" [level=2]
             - treeitem "artist 0 rows × 2 columns Open all artists in new tab" [level=2]

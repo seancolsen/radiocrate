@@ -316,6 +316,41 @@ The introspection query (`introspection/resources/duckdb.sql`, copied into
 `frontend/src/query/schema.ts`) reads the rows into its `links` array, leaving
 out any whose column or target table isn't there.
 
+## Changing the schema from the app, and what's locked
+
+The Data structure page and the record editor change the database's structure
+through one RPC method, `ddl` (`backend/src/ddl.rs`): a list of operations, run
+in one transaction. Tables are made, renamed and dropped; columns added,
+renamed, retyped, given a default, made required and dropped; primary keys and
+unique constraints added and dropped; links declared. The dialogs are
+`frontend/src/components/SchemaDialogs.tsx`, raised with `openSchemaDialog`
+and sent with `runDdl`.
+
+The user's own tables and columns sit beside the app's, and only the app's are
+out of reach. That's decided by one list, `LOCKED_TABLES` in
+`api-schema/src/locked.rs`: every table the migrations create, each with the
+columns the migrations give it. What's on it is **locked**, and `ddl` refuses
+to rename, alter or drop it. What isn't on it is the user's, including
+anything made from a DuckDB client, so nothing has to be registered anywhere.
+A locked table still takes new columns, which are the user's to change. A
+constraint is locked when it covers a locked column, and so is a locked
+table's primary key.
+
+- **A migration that adds, renames or drops a table or column updates
+  `LOCKED_TABLES` in the same change**, followed by `cargo xtask gen-api`,
+  which writes the list into `api-client/src/locked.ts` for the frontend. A
+  backend test compares the list with a freshly migrated database.
+- The frontend draws the locks (`LockMark`, the `--lock` color) and grays out
+  what would be refused (`query/locks.ts`). The server is what enforces it.
+- It's a guard against mistakes, not a security boundary: `POST /api/query`
+  and `--duckdb-server` run any SQL.
+- New names have to be Querydown identifiers (letters, digits, underscores),
+  so a query can say them. The dialogs convert what's typed.
+- Renaming or dropping a table or column rewrites the app's records that name
+  it (relationships, field and table settings, computed columns, custom
+  comparisons, contextual queries, a preset's base table). Querydown text that
+  names it is left as written, and will stop compiling.
+
 ## Deleting records
 
 A result row's menu has "Delete track…" (one entry per table the row carries a

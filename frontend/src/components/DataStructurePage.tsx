@@ -20,7 +20,8 @@ import {
   tableSummary,
 } from "../query/structure";
 import { pluralOrRaw } from "../query/entityNames";
-import { tableLabel } from "../query/schema";
+import { isAppSchema, isTableLocked, LOCKED_TABLE_NOTE } from "../query/locks";
+import { CURRENT_SCHEMA, tableLabel } from "../query/schema";
 import {
   groupBySchema,
   isTableHidden,
@@ -28,6 +29,7 @@ import {
 } from "../query/tableSettings";
 import { useApp, useAppActions } from "../stores/react";
 import PresetDeleteModal from "./PresetDeleteModal";
+import { ConstraintsNode } from "./structure/ConstraintNodes";
 import { FieldsNode } from "./structure/FieldNodes";
 import TableChip from "./structure/TableChip";
 import { PreludeNode } from "./structure/PreludeNode";
@@ -52,6 +54,7 @@ import { COUNT_BUBBLE_CLASS } from "./ui/cx";
 //                          of another table that refer to it, a computed
 //                          column, or a contextual query — all but the first
 //                          opening into their Querydown
+//       Constraints        its primary key and its unique constraints
 //       Query settings
 //         Filter presets   the table's saved presets, a list for each section
 //         Sorting presets  of a query, each opening into its editor
@@ -75,6 +78,13 @@ import { COUNT_BUBBLE_CLASS } from "./ui/cx";
 // they're scrolled, under the rows of the items it's within, so what's on
 // screen always says where in the tree it is. The keyboard moves between rows
 // as it does in any tree (see `structure/Tree.tsx`).
+//
+// The page is also where the database's structure is changed: a table made
+// (the "+" beside "Tables", or beside a schema), renamed or deleted (its
+// context menu); a column added (the "+" beside "Fields"), edited or deleted
+// (its context menu); a constraint added or removed. The app's own tables,
+// columns and constraints wear a small yellow lock, and can't be: see
+// `query/locks.ts`. What has no lock is the user's.
 //
 // The numbers come from `table.summarize`, read as the page opens and again on
 // Refresh: DuckDB's `SUMMARIZE` of every table of every schema, in one call.
@@ -104,6 +114,7 @@ function TableNode(props: {
     <TreeNode
       id={tableItemId(table)}
       expandable
+      description={isTableLocked(table) ? LOCKED_TABLE_NOTE : undefined}
       dimmed={props.hidden}
       dragging={props.dragging}
       onPointerDown={props.onPointerDown}
@@ -140,6 +151,7 @@ function TableNode(props: {
       }
     >
       {columns !== undefined && <FieldsNode table={table} />}
+      {columns !== undefined && <ConstraintsNode table={table} />}
       <QuerySettingsNode
         table={table}
         sections={sections}
@@ -218,7 +230,8 @@ function TableList(props: {
 }
 
 /** A schema other than the app's own, as a folder among the tables, after
- * them: how many of its tables are listed, and the tables. */
+ * them: how many of its tables are listed, the "+" that makes a table in it
+ * (in a schema of the user's own), and the tables. */
 function SchemaNode(props: {
   schema: string;
   shown: readonly PresetTableGroup[];
@@ -227,6 +240,7 @@ function SchemaNode(props: {
 }): JSX.Element {
   const id = schemaItemId(props.schema);
   const open = useApp((s) => s.structure.expanded[id] === true);
+  const { openSchemaDialog } = useAppActions();
   const FolderIcon = open ? Icons.FolderOpen : Icons.Folder;
   return (
     <TreeNode
@@ -238,6 +252,20 @@ function SchemaNode(props: {
           <TreeName>{props.schema}</TreeName>
           <TreeCount n={props.shown.length} one="table" many="tables" />
         </>
+      }
+      actions={
+        // A schema of the user's own takes new tables; the ones the app keeps
+        // its own records in aren't a place for the user's.
+        !isAppSchema(props.schema) && (
+          <IconButton
+            icon={Icons.Add}
+            size="sm"
+            label={`New table in ${props.schema}`}
+            onClick={() =>
+              openSchemaDialog({ kind: "createTable", schema: props.schema })
+            }
+          />
+        )
       }
     >
       <TableList shown={props.shown} all={props.all} onMenu={props.onMenu} />
@@ -275,8 +303,12 @@ function TablesNode(): JSX.Element {
     (s) =>
       s.tableSummaries.status === "loading" || s.schema.status === "loading",
   );
-  const { refreshStructure, setTableHidden, setShowHiddenTables } =
-    useAppActions();
+  const {
+    refreshStructure,
+    setTableHidden,
+    setShowHiddenTables,
+    openSchemaDialog,
+  } = useAppActions();
 
   const groups = useMemo(() => {
     // An unsaved preset is here as long as it's being written, here or in a
@@ -354,6 +386,17 @@ function TablesNode(): JSX.Element {
         actions={
           <>
             <IconButton
+              icon={Icons.Add}
+              size="sm"
+              label="New table"
+              onClick={() =>
+                openSchemaDialog({
+                  kind: "createTable",
+                  schema: CURRENT_SCHEMA,
+                })
+              }
+            />
+            <IconButton
               icon={Icons.Refresh}
               size="sm"
               label="Refresh"
@@ -409,6 +452,31 @@ function TablesNode(): JSX.Element {
               label="Hide table"
               onClick={() => setTableHidden(menu.table, true)}
             />
+          )}
+          {/* A table the database has can be renamed and deleted, unless the
+              app relies on it: then the two are there, grayed out, as its lock
+              says they would be. One listed for its presets alone has
+              neither. */}
+          {tables.some((t) => t.name === menu.table) && (
+            <>
+              <MenuItem
+                icon={Icons.Rename}
+                label="Rename table…"
+                disabled={isTableLocked(menu.table)}
+                onClick={() =>
+                  openSchemaDialog({ kind: "renameTable", table: menu.table })
+                }
+              />
+              <MenuItem
+                icon={Icons.Delete}
+                label="Delete table…"
+                danger
+                disabled={isTableLocked(menu.table)}
+                onClick={() =>
+                  openSchemaDialog({ kind: "dropTable", table: menu.table })
+                }
+              />
+            </>
           )}
         </ContextMenu>
       )}

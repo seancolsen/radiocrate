@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use api_schema::locked::LOCKED_TABLES;
 use api_schema::{METHODS, type_decls};
 
 const BANNER: &str = "\
@@ -27,6 +28,7 @@ pub(crate) fn generate(root: &Path) -> Result<(), String> {
     write(&out, "types.ts", &types_ts())?;
     write(&out, "rpc.ts", &rpc_ts())?;
     write(&out, "client.ts", &client_ts())?;
+    write(&out, "locked.ts", &locked_ts())?;
     write(&out, "index.ts", &index_ts())?;
 
     println!("Generated TypeScript client in {}", out.display());
@@ -400,10 +402,50 @@ export function trackStreamUrl(
     )
 }
 
+/// The locked entities (`api_schema::locked`), as data: the frontend draws a
+/// lock on each, and offers no way to change it.
+fn locked_ts() -> String {
+    let mut rows = String::new();
+    for table in LOCKED_TABLES {
+        let columns = table
+            .columns
+            .iter()
+            .map(|column| format!("{column:?}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(
+            rows,
+            "  {{ schema: {:?}, table: {:?}, columns: [{columns}] }},",
+            table.schema, table.table,
+        );
+    }
+    format!(
+        "{BANNER}
+/** One locked table, and the columns of it that are locked. */
+export interface LockedTable {{
+  /** The schema the table is in, by name: `main` for the app's own tables. */
+  schema: string;
+  table: string;
+  columns: readonly string[];
+}}
+
+/**
+ * The tables and columns RadioCrate relies on, which it won't rename, alter or
+ * drop: everything its migrations create. What isn't here is the user's own,
+ * to change as they like. A locked table doesn't lock the columns the user
+ * adds to it.
+ */
+export const LOCKED_TABLES: readonly LockedTable[] = [
+{rows}];
+"
+    )
+}
+
 fn index_ts() -> String {
     let body = "\
 export * from \"./types\";
 export * from \"./client\";
+export * from \"./locked\";
 export type { ApiRequest, RpcError, RpcFailure } from \"./rpc\";
 export {
   AuthRedirectError,

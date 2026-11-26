@@ -7,6 +7,7 @@ mod audio_removal;
 pub mod changes;
 pub mod clock;
 pub mod db;
+mod ddl;
 pub mod dml;
 pub mod duckdb_server;
 pub mod log;

@@ -164,6 +164,7 @@ pub(crate) fn dispatch(
 ) -> Result<Value, RpcErr> {
     match method {
         "dml" => crate::dml::handle(state, origin, params),
+        "ddl" => crate::ddl::handle(state, origin, params).map_err(RpcErr::from),
         _ => dispatch_legacy(state, origin, method, params).map_err(RpcErr::from),
     }
 }
@@ -3258,6 +3259,22 @@ mod tests {
                     "values": { "value": 9.0, "symbol": "!", "description": "Wow" }
                 }] }),
                 vec![Topic::Ratings],
+            ),
+            (
+                "ddl",
+                json!({ "operations": [
+                    { "op": "createTable", "schemaName": "main", "tableName": "concert" },
+                    {
+                        "op": "addColumn", "schemaName": "main", "tableName": "concert",
+                        "columnName": "venue", "dataType": "text", "notNull": false,
+                        "default": null, "link": null
+                    },
+                    {
+                        "op": "renameColumn", "schemaName": "main", "tableName": "concert",
+                        "columnName": "venue", "newName": "place"
+                    },
+                ] }),
+                vec![Topic::Schema, FieldMetadata],
             ),
         ];
 

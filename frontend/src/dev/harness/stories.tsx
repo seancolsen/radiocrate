@@ -32,6 +32,7 @@ import { failDml, STUB_VERSION } from "./mockApi";
 import { useApp } from "../../stores/react";
 import { emptyCountResult, lemonadeGridResult } from "../gridFixture";
 import {
+  FIXTURE_OWN_SCHEMA_JSON,
   FIXTURE_SCHEMA_JSON,
   FIXTURE_SCHEMAS_JSON,
   fixtureQuery,
@@ -46,6 +47,7 @@ import {
 import {
   comparisonItemId,
   comparisonPath,
+  constraintsItemId,
   fieldsItemId,
   PRELUDE_ITEM,
   presetSectionItemId,
@@ -82,6 +84,8 @@ import PresetDeleteModal from "../../components/PresetDeleteModal";
 import RecordDeleteModal from "../../components/RecordDeleteModal";
 import type { PlanItem } from "../../record/deletePlan";
 import DataStructurePage from "../../components/DataStructurePage";
+import SchemaDialogs from "../../components/SchemaDialogs";
+import type { SchemaDialog } from "../../stores/app";
 import LogPage from "../../components/LogPage";
 import type { LogEntry } from "../../log/log";
 import {
@@ -372,7 +376,25 @@ function dataStructure(
       stores.app.actions.setStructureExpanded(open, true);
       setup?.(stores);
     },
-    render: () => <DataStructurePage />,
+    // With the dialogs the page raises, which the app draws at its root.
+    render: () => (
+      <>
+        <DataStructurePage />
+        <SchemaDialogs />
+      </>
+    ),
+  };
+}
+
+/** A story of one of the dialogs that change the database's structure, over
+ * the schema with the user's own table and column in it. */
+function schemaDialog(dialog: SchemaDialog): Story {
+  return {
+    setup: (stores) => {
+      stores.app.actions.setSchemaJson(FIXTURE_OWN_SCHEMA_JSON);
+      stores.app.actions.openSchemaDialog(dialog);
+    },
+    render: () => <SchemaDialogs />,
   };
 }
 
@@ -2147,6 +2169,66 @@ export const STORIES: Record<string, Story> = {
       stores.app.actions.editPrelude(BROKEN_PRELUDE);
     },
   ),
+  // What's the app's and what's the user's: `concert`, a table of the user's
+  // own, wears no lock, and nor do its columns or its constraints; `artist`,
+  // above it, wears one, and so do both of its constraints.
+  "data-structure/own-table": dataStructure(
+    { height: 520 },
+    [
+      tableItemId("artist"),
+      constraintsItemId("artist"),
+      tableItemId("concert"),
+      fieldsItemId("concert"),
+      constraintsItemId("concert"),
+    ],
+    undefined,
+    FIXTURE_OWN_SCHEMA_JSON,
+  ),
+  // A column the user added to one of the app's tables: `mood`, the one field
+  // of `track` without a lock.
+  "data-structure/own-column": dataStructure(
+    { height: 400 },
+    TRACK_FIELDS,
+    undefined,
+    FIXTURE_OWN_SCHEMA_JSON,
+  ),
+  // The dialogs that change the structure. A new table needs only a name.
+  "schema-dialog/new-table": schemaDialog({
+    kind: "createTable",
+    schema: "main",
+  }),
+  // A new column: its name, what it links to, its type, its default and
+  // whether every record needs one.
+  "schema-dialog/new-column": schemaDialog({
+    kind: "addColumn",
+    table: "concert",
+  }),
+  // A column that links to another table: its type is the key's, not its own
+  // to choose.
+  "schema-dialog/edit-column": schemaDialog({
+    kind: "editColumn",
+    table: "concert",
+    column: "headliner",
+  }),
+  // A new constraint on one of the app's tables: only the user's own column
+  // can be chosen, and the table's key isn't theirs to set.
+  "schema-dialog/new-constraint": schemaDialog({
+    kind: "addConstraint",
+    table: "track",
+  }),
+  // Deleting a table, which says what goes with it.
+  "schema-dialog/delete-table": {
+    ...schemaDialog({ kind: "dropTable", table: "concert" }),
+    setup: (stores) => {
+      stores.app.actions.setSchemaJson(FIXTURE_OWN_SCHEMA_JSON);
+      void stores.app.actions.loadTableSummaries();
+      stores.app.actions.openSchemaDialog({
+        kind: "dropTable",
+        table: "concert",
+      });
+    },
+  },
+
   // Deleting "vetted", which a saved query and an open playlist both use.
   "data-structure/preset-delete": {
     setup: (stores) => {

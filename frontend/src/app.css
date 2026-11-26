@@ -132,6 +132,7 @@
   --color-field-query: var(--field-query);
   --color-field-computed: var(--field-computed);
   --color-find-match: var(--find-match);
+  --color-lock: var(--lock);
 }
 
 /* The app's standard control height, 26px: a 20px line of text-sm, 2px of
@@ -245,6 +246,11 @@
        a highlighter yellow, and in dark a deep gold the white ink still reads
        on. */
     --find-match: light-dark(#ffe45c, #7a6200);
+    /* The lock beside a table, column or constraint the app relies on (the
+       Data structure page): yellow, drawn as a glyph straight on the panel
+       rather than as a fill under ink. So in light it's a deep amber, which a
+       true yellow would vanish against, and in dark a bright gold. */
+    --lock: light-dark(#b98300, #f2c230);
   }
   :root[data-theme="light"] {
     color-scheme: light;

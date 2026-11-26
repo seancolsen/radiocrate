@@ -1572,12 +1572,19 @@ test("a primitive field's menu edits, clears and copies it", async ({
 
   await rightClick(formItem(editor, "r:title"));
   const menu = page.getByRole("menu");
+  // The last two are about the column itself, and `title` is one the app
+  // relies on: they're there, grayed out.
   await expect(menu.getByRole("menuitem")).toHaveText([
     "Edit",
     "Clear",
     "Copy",
     "Hide field",
+    "Edit column…",
+    "Delete column…",
   ]);
+  await expect(
+    menu.getByRole("menuitem", { name: "Delete column…" }),
+  ).toBeDisabled();
   // The label says what the menu is about to act on, as if it were focused: it
   // wears the same blue border a focused label would, instead of its usual
   // transparent one.
@@ -1605,8 +1612,10 @@ test("a primitive field's menu edits, clears and copies it", async ({
     "Clear",
     "Copy",
     "Hide field",
+    "Edit column…",
+    "Delete column…",
   ]);
-  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(valueEditor(editor)).toBeFocused();
 });
 
@@ -1620,7 +1629,14 @@ test("a field menu traps focus and Up/Down/Enter drive it, not the form undernea
   await rightClick(formItem(editor, "r:title"));
   const menu = page.getByRole("menu");
   const items = menu.getByRole("menuitem");
-  await expect(items).toHaveText(["Edit", "Clear", "Copy", "Hide field"]);
+  await expect(items).toHaveText([
+    "Edit",
+    "Clear",
+    "Copy",
+    "Hide field",
+    "Edit column…",
+    "Delete column…",
+  ]);
 
   // Opening moves real focus into the menu — off the label it was raised on,
   // even though the label keeps its focus-styled border (spec: the label says
@@ -1634,10 +1650,11 @@ test("a field menu traps focus and Up/Down/Enter drive it, not the form undernea
   await expect(items.nth(1)).toBeFocused();
   await expect(formItem(editor, "r:album")).not.toBeFocused();
 
-  // Up from the top wraps to the bottom.
+  // Up from the top wraps to the bottom: the last row that can be picked,
+  // since the two after it are grayed out.
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
-  await expect(items.last()).toBeFocused();
+  await expect(items.nth(3)).toBeFocused();
 
   // The focus trap: Tab cycles within the menu instead of leaving it.
   await page.keyboard.press("Tab");
@@ -1664,9 +1681,13 @@ test("a primary key's menu only offers to copy it, never to edit or clear it", a
 
   // `id` is `track`'s primary key — issued by the database, not the user.
   await rightClick(formItem(editor, "r:id"));
+  // (What's offered for the column itself is grayed out: the app relies on
+  // it.)
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
     "Copy",
     "Hide field",
+    "Edit column…",
+    "Delete column…",
   ]);
   await page.keyboard.press("Escape");
 
@@ -1736,6 +1757,8 @@ test("a scalar linked record field's menu enters a new record", async ({
     "Edit query",
     "Clear",
     "Hide field",
+    "Edit column…",
+    "Delete column…",
   ]);
   await menu.getByRole("menuitem", { name: "Enter a new record" }).click();
 

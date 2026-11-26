@@ -209,6 +209,9 @@ export function TreeNode(props: {
   /** Whether the item has anything under it. */
   expandable: boolean;
   label: ReactNode;
+  /** What a screen reader says about the item after its name: why it's
+   * locked, for one that wears a lock. */
+  description?: string;
   actions?: ReactNode;
   dimmed?: boolean;
   onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
@@ -247,6 +250,7 @@ export function TreeNode(props: {
         aria-level={depth + 1}
         aria-expanded={expandable ? expanded : undefined}
         aria-owns={expanded ? groupId : undefined}
+        aria-description={props.description}
         tabIndex={0}
         data-tree-item=""
         // The row is opaque, and square: what scrolls under it while it's stuck

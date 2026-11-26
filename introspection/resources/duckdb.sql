@@ -7,8 +7,9 @@
 -- (`compiler/resources/introspection/duckdb.sql`) and was then extended with the extra metadata the
 -- DML API needs. It is kept in this repo — rather than pulled from Querydown at runtime — so that a
 -- single query and post-processing serve both consumers. The `tables[]` and top-level `links` shape
--- must stay compatible with Querydown's `PrimitiveSchema`; extra keys (`nullable`,
--- `unique_constraints`) are ignored by that (non-`deny_unknown_fields`) deserializer.
+-- must stay compatible with Querydown's `PrimitiveSchema`; extra keys (`nullable`, `default`,
+-- `unique_constraints`, `primary_key`) are ignored by that (non-`deny_unknown_fields`)
+-- deserializer.
 --
 -- Notes on what it captures:
 --
@@ -25,8 +26,12 @@
 --   * Tables are ordered with the current schema's first, then by schema, then by name.
 --   * Column types are emitted as DuckDB's type names (e.g. `INTEGER`, `TIMESTAMP`, `VARCHAR[]`).
 --   * `nullable` records whether each column permits NULL (`is_nullable = 'YES'`).
+--   * `default` is each column's default, as the SQL expression the catalog keeps (`0`,
+--     `'querydown'`, `now()`), or null for a column with none.
 --   * `unique_constraints` lists every UNIQUE / PRIMARY KEY constraint on the table as an array of
 --     the column-name arrays it covers (so multi-column constraints are represented faithfully).
+--   * `primary_key` lists the columns of the table's PRIMARY KEY, in the key's order, or none for a
+--     table without one. The key is among `unique_constraints` too; this says which of them it is.
 --   * `links` lists the relationships declared in `metadata.relationship` (migration 0019), each from
 --     a column to the primary key of the table it names. RadioCrate declares no foreign keys (DuckDB
 --     can't update rows referenced by an FK constraint), so this table stands in for them. A row is
@@ -63,7 +68,8 @@ WITH
         struct_pack(
           name := c.column_name,
           "type" := c.data_type,
-          nullable := (c.is_nullable = 'YES')
+          nullable := (c.is_nullable = 'YES'),
+          "default" := c.column_default
         )
         ORDER BY c.ordinal_position
       ) AS cols
@@ -82,15 +88,21 @@ WITH
     WHERE constraint_type IN ('UNIQUE', 'PRIMARY KEY')
     GROUP BY ALL
   ),
-  -- The column each table with a single-column primary key is keyed by: what a link points at.
-  primary_keys AS (
+  -- Each table's primary key: the columns it covers.
+  keys AS (
     SELECT
       database_name AS table_catalog,
       schema_name AS table_schema,
       table_name,
-      constraint_column_names[1] AS column_name
+      constraint_column_names AS pk
     FROM duckdb_constraints()
-    WHERE constraint_type = 'PRIMARY KEY' AND len(constraint_column_names) = 1
+    WHERE constraint_type = 'PRIMARY KEY'
+  ),
+  -- The column each table with a single-column primary key is keyed by: what a link points at.
+  primary_keys AS (
+    SELECT table_catalog, table_schema, table_name, pk[1] AS column_name
+    FROM keys
+    WHERE len(pk) = 1
   ),
   -- Each declared relationship whose column and target are there, with both ends' schema paths.
   links AS (
@@ -124,19 +136,22 @@ SELECT (json_object(
         WHEN len(t.path) = 0 THEN json_object(
           'name', t.table_name,
           'columns', t.cols,
-          'unique_constraints', COALESCE(u.ucs, [])
+          'unique_constraints', COALESCE(u.ucs, []),
+          'primary_key', COALESCE(k.pk, [])
         )
         ELSE json_object(
           'name', t.table_name,
           'schema', t.path,
           'columns', t.cols,
-          'unique_constraints', COALESCE(u.ucs, [])
+          'unique_constraints', COALESCE(u.ucs, []),
+          'primary_key', COALESCE(k.pk, [])
         )
       END
       ORDER BY len(t.path) > 0, t.path, t.table_name
     ))
     FROM tables t
     LEFT JOIN uniques u USING (table_catalog, table_schema, table_name)
+    LEFT JOIN keys k USING (table_catalog, table_schema, table_name)
   ), '[]'),
   'links', COALESCE((
     SELECT to_json(list(

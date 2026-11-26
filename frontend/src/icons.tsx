@@ -121,6 +121,11 @@ import LinkedComparison from "~icons/material-symbols/compare-arrows";
 import RecordPicker from "~icons/material-symbols/ads-click";
 import CustomComparisons from "~icons/material-symbols/rule";
 import CustomComparison from "~icons/material-symbols/equal";
+import Lock from "~icons/material-symbols/lock";
+import Column from "~icons/material-symbols/view-column";
+import Constraints from "~icons/material-symbols/rule-settings";
+import PrimaryKey from "~icons/material-symbols/key";
+import Unique from "~icons/material-symbols/fact-check";
 
 /** What every icon in {@link Icons} is: a component taking ordinary SVG props
  * (`className` chief among them — every call site sizes and colors an icon
@@ -261,4 +266,9 @@ export const Icons = {
   LowerBandwidth, // Settings footer: Lower bandwidth streaming option
   AudioFile, // Settings footer: "Re-scan collection"
   Spinner, // an action in flight (the re-scan, while it runs)
+  Lock, // Data structure page: a table, column or constraint the app relies on
+  Column, // "Add field" menus: a new column
+  Constraints, // Data structure page: a table's constraints
+  PrimaryKey, // Data structure page: a table's primary key
+  Unique, // Data structure page: a unique constraint
 } satisfies Record<string, IconComponent>;

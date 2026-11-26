@@ -59,6 +59,16 @@ const WRITE_TOPICS: Record<string, readonly Topic[]> = {
   "metadata.custom_comparison.rename": ["custom-comparisons"],
   "metadata.custom_comparison.delete": ["custom-comparisons"],
   dml: ["sources", "presets", "contextual-queries", "ratings"],
+  // A rename or a drop rewrites every list that names a table or a column.
+  ddl: [
+    "schema",
+    "field-metadata",
+    "table-settings",
+    "computed-columns",
+    "custom-comparisons",
+    "contextual-queries",
+    "presets",
+  ],
 };
 
 /**

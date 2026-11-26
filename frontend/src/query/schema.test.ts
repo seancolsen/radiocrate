@@ -311,3 +311,54 @@ describe("parseOtherSchemaTables", () => {
     ]);
   });
 });
+
+describe("primary keys and defaults", () => {
+  const KEYED = `{
+    "tables": [
+      { "name": "credit", "unique_constraints": [["badge"], ["track", "artist"]],
+        "primary_key": ["track", "artist"], "columns": [
+        { "name": "track", "type": "UUID", "nullable": false, "default": null },
+        { "name": "artist", "type": "UUID", "nullable": false, "default": null },
+        { "name": "badge", "type": "INTEGER", "nullable": false, "default": "0" }
+      ] },
+      { "name": "rating", "unique_constraints": [["id"], ["value"]],
+        "primary_key": ["id"], "columns": [
+        { "name": "id", "type": "UUID", "nullable": false },
+        { "name": "value", "type": "FLOAT", "nullable": false }
+      ] },
+      { "name": "loose", "unique_constraints": [["code"]], "primary_key": [],
+        "columns": [
+        { "name": "code", "type": "INTEGER", "nullable": false }
+      ] }
+    ]
+  }`;
+  const [credit, rating, loose] = parseSchemaTables(KEYED);
+
+  it("reads each table's primary key, and each column's default", () => {
+    expect(credit.primaryKeyColumns).toEqual(["track", "artist"]);
+    expect(rating.primaryKeyColumns).toEqual(["id"]);
+    expect(loose.primaryKeyColumns).toBeUndefined();
+    expect(credit.columns.map((c) => c.default)).toEqual([
+      undefined,
+      undefined,
+      "0",
+    ]);
+  });
+
+  // A unique column the user adds to one of the app's tables mustn't change
+  // what the app tells its records apart by.
+  it("goes by a composite key whatever unique columns the table has", () => {
+    expect(primaryKey(credit)).toBeUndefined();
+    expect(identifyingColumns(credit)).toEqual(["track", "artist"]);
+  });
+
+  it("goes by a single-column key over another unique column", () => {
+    expect(primaryKey(rating)).toBe("id");
+    expect(identifyingColumns(rating)).toEqual(["id"]);
+  });
+
+  it("falls back on a unique column for a table with no key", () => {
+    expect(primaryKey(loose)).toBe("code");
+    expect(identifyingColumns(loose)).toEqual(["code"]);
+  });
+});

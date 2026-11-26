@@ -23,6 +23,7 @@ import type { ContextualQuery } from "../../query/contextualQuery";
 import type { MetadataByTable } from "../../query/fieldMetadata";
 import type { TableSettingsByTable } from "../../query/tableSettings";
 import type { SchemaTable } from "../../query/schema";
+import type { TableConstraint } from "../../query/ddl";
 import type {
   SearchHit,
   SearchKind,
@@ -506,6 +507,20 @@ export interface SchemaState {
   allTables: readonly SchemaTable[];
 }
 
+/** A dialog about the database's structure, while one is open: which change
+ * it's asking about, and of what. A table is named as the app names it
+ * (`qualifiedTableName`). Raised from the Data structure page and from the
+ * record editor, and drawn once, at the app's root (`SchemaDialogs`). */
+export type SchemaDialog =
+  | { kind: "createTable"; schema: string }
+  | { kind: "renameTable"; table: string }
+  | { kind: "dropTable"; table: string }
+  | { kind: "addColumn"; table: string }
+  | { kind: "editColumn"; table: string; column: string }
+  | { kind: "dropColumn"; table: string; column: string }
+  | { kind: "addConstraint"; table: string }
+  | { kind: "dropConstraint"; table: string; constraint: TableConstraint };
+
 /** A failed RPC call, as the error bar shows it: which method failed, with what
  * message, and how many times in a row that same failure has happened. */
 export interface RpcErrorNotice {
@@ -677,6 +692,8 @@ export interface AppState {
   presetSave: PresetSave | null;
   /** The Data structure page's tree state. */
   structure: StructureState;
+  /** The dialog about the database's structure, when one is open. */
+  schemaDialog: SchemaDialog | null;
   /** Every table's statistics, for the Data structure page. */
   tableSummaries: TableSummariesState;
   /** The preset pending delete confirmation (modal), by id, when open. */
@@ -949,6 +966,7 @@ export function initialState(env: AppEnv): AppState {
     unsavedPresets,
     presetSave: null,
     structure: initialStructure(env),
+    schemaDialog: null,
     tableSummaries: { status: "idle", data: [] },
     pendingPresetDelete: null,
     viewSql: null,

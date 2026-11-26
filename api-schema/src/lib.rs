@@ -25,6 +25,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::{Config, TS};
 
+pub mod locked;
+
 /// Which kind of row a [`Source`] wraps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -564,6 +566,135 @@ pub struct TableSummary {
     pub columns: Vec<ColumnSummary>,
 }
 
+/// The table a column links to: a row of `metadata.relationship`, which says
+/// the column holds the primary key of a record there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkTarget {
+    /// The schema of the table, by name: `main` for the app's own tables.
+    pub schema_name: String,
+    pub table_name: String,
+}
+
+/// Which kind of constraint a [`DdlOperation`] adds or drops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ConstraintKind {
+    PrimaryKey,
+    Unique,
+}
+
+/// One change to the database's structure, as the `ddl` method takes it. Every
+/// one names its table by `schema_name` (`main` for the app's own) and
+/// `table_name`.
+///
+/// What's locked can't be changed (see [`locked`]): a locked table can't be
+/// renamed or dropped, a locked column can't be renamed, altered or dropped,
+/// and a constraint that covers a locked column can't be added or dropped. A
+/// column can be added to any table.
+///
+/// The app's records about a table or column follow it: a rename carries its
+/// relationships, its field and table settings, its computed columns, custom
+/// comparisons, contextual queries and presets along, and a drop takes them
+/// with it (but for presets, which stay to be read). Querydown that names what
+/// was renamed or dropped is left as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum DdlOperation {
+    /// A new table, with one column: `id`, a `UUID` primary key, as the app's
+    /// own tables have.
+    CreateTable {
+        schema_name: String,
+        table_name: String,
+    },
+    RenameTable {
+        schema_name: String,
+        table_name: String,
+        new_name: String,
+    },
+    DropTable {
+        schema_name: String,
+        table_name: String,
+    },
+    AddColumn {
+        schema_name: String,
+        table_name: String,
+        column_name: String,
+        /// The column's type, as SQL spells it: `TEXT`, `DECIMAL(10, 2)`,
+        /// `INTEGER[]`. Left out for a column with a `link`, which takes the
+        /// type of the key it holds.
+        data_type: Option<String>,
+        /// Whether the column refuses NULL. Records already in the table get
+        /// the `default`, so a table with any needs one.
+        not_null: bool,
+        /// A SQL expression: `0`, `'unknown'`, `now()`.
+        default: Option<String>,
+        link: Option<LinkTarget>,
+    },
+    RenameColumn {
+        schema_name: String,
+        table_name: String,
+        column_name: String,
+        new_name: String,
+    },
+    DropColumn {
+        schema_name: String,
+        table_name: String,
+        column_name: String,
+    },
+    /// Changes a column's type, casting what's in it. A value that can't be
+    /// cast fails the request.
+    SetColumnType {
+        schema_name: String,
+        table_name: String,
+        column_name: String,
+        data_type: String,
+    },
+    SetColumnNotNull {
+        schema_name: String,
+        table_name: String,
+        column_name: String,
+        not_null: bool,
+    },
+    /// Sets a column's default to a SQL expression, or with `None` takes it
+    /// away.
+    SetColumnDefault {
+        schema_name: String,
+        table_name: String,
+        column_name: String,
+        default: Option<String>,
+    },
+    /// Declares that a column links to a table, or with `None` that it links
+    /// nowhere. Its type has to be that of the table's primary key already.
+    SetColumnLink {
+        schema_name: String,
+        table_name: String,
+        column_name: String,
+        link: Option<LinkTarget>,
+    },
+    AddConstraint {
+        schema_name: String,
+        table_name: String,
+        kind: ConstraintKind,
+        columns: Vec<String>,
+    },
+    /// Drops the constraint of this `kind` over exactly these `columns`.
+    DropConstraint {
+        schema_name: String,
+        table_name: String,
+        kind: ConstraintKind,
+        columns: Vec<String>,
+    },
+}
+
+/// Params for `ddl`: the changes to make, in order, as one transaction. If any
+/// is refused or fails, none of them is made.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DdlParams {
+    pub operations: Vec<DdlOperation>,
+}
+
 /// Params of `collection.leftover_folders`: the `file` records a deletion would
 /// take, by id.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -613,8 +744,9 @@ pub enum Topic {
     ContextualQueries,
     /// The `rating` table, which the app treats as a fixed vocabulary.
     Ratings,
-    /// The database's catalog. Nothing in the app changes it while it runs;
-    /// only an outside writer does.
+    /// The database's catalog: its tables, their columns and constraints, and
+    /// the relationships declared between them. `ddl` changes it, and so does
+    /// an outside writer.
     Schema,
 }
 
@@ -939,6 +1071,12 @@ pub const METHODS: &[Method] = &[
         result: "DmlResult",
     },
     Method {
+        wire: "ddl",
+        func: "ddl",
+        params: Some("DdlParams"),
+        result: "null",
+    },
+    Method {
         wire: "app.version",
         func: "appVersion",
         params: None,
@@ -1007,6 +1145,10 @@ pub fn type_decls() -> Vec<String> {
         ),
         format!("export {}", ColumnSummary::decl(&cfg)),
         format!("export {}", TableSummary::decl(&cfg)),
+        format!("export {}", LinkTarget::decl(&cfg)),
+        format!("export {}", ConstraintKind::decl(&cfg)),
+        format!("export {}", DdlOperation::decl(&cfg)),
+        format!("export {}", DdlParams::decl(&cfg)),
         format!("export {}", CollectionLeftoverFoldersParams::decl(&cfg)),
         format!("export {}", LeftoverFolder::decl(&cfg)),
         format!("export {}", Topic::decl(&cfg)),

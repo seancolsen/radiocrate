@@ -18,6 +18,7 @@ import { selectTableMetadata, type RecordRef } from "../../stores/app";
 import { useApp, useAppActions, useFormState } from "../../stores/react";
 import { isFieldHidden } from "../../query/fieldMetadata";
 import { hasQueryEditor } from "../../query/fieldQuery";
+import { isColumnLocked } from "../../query/locks";
 import { fieldRef, type FormField } from "../../query/recordForm";
 import { LOCAL_TIME_CODEC } from "../../query/timestamps";
 
@@ -28,9 +29,10 @@ import { LOCAL_TIME_CODEC } from "../../query/timestamps";
 // what its *kind* can do, an embedded record offers what can be done to the
 // record it previews. Every action here is ephemeral, like every other form
 // modification — nothing reaches the database until the form is saved. The one
-// exceptions are hiding a field, editing the query behind it, and everything a
-// computed column's field offers, which are about the form and not about any
-// record's data: they apply at once, for every record of the table.
+// exceptions are hiding a field, editing the query behind it, everything a
+// computed column's field offers, and editing or deleting a column, which are
+// about the form and not about any record's data: they apply at once, for every
+// record of the table.
 //
 // An entry the form can't carry out across several records at once is shown
 // grayed rather than dropped, so the menu says the same things wherever it's
@@ -300,6 +302,36 @@ export default function RecordContextMenu(props: {
               actions.setFieldHidden(table, ref, true);
             },
           },
+    );
+  }
+  // A column's field also offers what can be done to the column itself, for
+  // every record of the table at once: editing it (its name, type, default,
+  // link and whether it's required) and deleting it. A column the app relies
+  // on is locked: the two are there, grayed out.
+  if (
+    open.target.kind === "field" &&
+    field &&
+    table !== undefined &&
+    (field.kind === "primitive" || field.kind === "scalarLink")
+  ) {
+    const column = field.column;
+    const locked = isColumnLocked(table, column);
+    entries.push(
+      {
+        icon: Icons.Column,
+        label: "Edit column…",
+        disabled: locked,
+        run: () =>
+          actions.openSchemaDialog({ kind: "editColumn", table, column }),
+      },
+      {
+        icon: Icons.Delete,
+        danger: true,
+        label: "Delete column…",
+        disabled: locked,
+        run: () =>
+          actions.openSchemaDialog({ kind: "dropColumn", table, column }),
+      },
     );
   }
   const edit = open.records?.edit;

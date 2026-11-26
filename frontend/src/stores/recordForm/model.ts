@@ -174,6 +174,7 @@ import {
   selectFieldExpandable,
   selectCanAutocomplete,
   selectFieldOf,
+  selectFormModified,
   selectFormSummary,
   selectRunsContextQuery,
   selectSharedValue,
@@ -305,6 +306,18 @@ export interface RecordFormActions {
    * what it had open. Their values are read again once the columns have
    * stopped changing. */
   syncComputedColumns: (opts?: RemoteChange) => void;
+  /** Tells the form the database's structure has changed — a column added,
+   * renamed or dropped, a link declared — so the fields it shows are no longer
+   * the ones its records have. A form with nothing unsaved in it starts over,
+   * reading its records again under the new structure. One with unsaved
+   * changes keeps them, and what it shows, and marks itself changed
+   * (`changedElsewhere`): its Refresh, or its next save, brings it up to date.
+   * So does a change from another device, whatever the form holds. */
+  syncSchema: (
+    tables: readonly SchemaTable[],
+    schemaJson: string,
+    opts?: RemoteChange,
+  ) => void;
   /** Expands a computed column's field onto the editor of its expression, with
    * the caret in it. (Collapsing the field, as any other, closes it.) */
   openExpressionEditor: (recordId: string, fieldKey: string) => void;
@@ -704,16 +717,20 @@ function cellText(value: unknown): string | null {
 }
 
 export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
+  /** The database's structure as the form reads it: what it was made with,
+   * until a change to it reaches the form (`syncSchema`). */
+  const schema = { tables: opts.tables, json: opts.schemaJson };
+
   /** The contextual query fields of a record of `table` the database holds. */
   const contextFieldsOf = (table: string): ContextQueryField[] =>
     opts.contextualQueries
-      ? contextFields(opts.tables, table, opts.contextualQueries.list())
+      ? contextFields(schema.tables, table, opts.contextualQueries.list())
       : [];
 
   /** The computed column fields of a record of `table` the database holds. */
   const computedFieldsOf = (table: string): ComputedField[] =>
     opts.computedColumns
-      ? computedFields(opts.tables, table, opts.computedColumns.list())
+      ? computedFields(schema.tables, table, opts.computedColumns.list())
       : [];
 
   /** A record node the form knows exists, before anything is loaded into it. */
@@ -727,7 +744,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     keys,
     hidden,
     fields: [
-      ...buildFormFields(opts.tables, table, hidden),
+      ...buildFormFields(schema.tables, table, hidden),
       ...computedFieldsOf(table),
       ...contextFieldsOf(table),
     ],
@@ -757,7 +774,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     hidden: readonly string[],
     records = 1,
   ): RecordNode => {
-    const fields = buildFormFields(opts.tables, table, hidden);
+    const fields = buildFormFields(schema.tables, table, hidden);
     const values: Record<string, ColumnValues> = {};
     const blank: Record<string, ColumnValues> = {};
     const counts: Record<string, readonly number[]> = {};
@@ -870,7 +887,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     const cacheKey = `${table} ${contextColumn ?? ""}`;
     let spec = specs.get(cacheKey);
     if (!spec) {
-      spec = embedSpec(opts.tables, table, contextColumn);
+      spec = embedSpec(schema.tables, table, contextColumn);
       specs.set(cacheKey, spec);
     }
     return spec;
@@ -1026,7 +1043,8 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
   /** Every column of a table, as introspection gives them — what a child list's
    * query carries so its records can be compared with each other. */
   const columnsOf = (table: string): string[] =>
-    opts.tables.find((t) => t.name === table)?.columns.map((c) => c.name) ?? [];
+    schema.tables.find((t) => t.name === table)?.columns.map((c) => c.name) ??
+    [];
 
   /** Brings a multi-record field's counts back in line with the rows its list
    * holds — one count per record the node stands for, which is what the field's
@@ -1093,7 +1111,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
   ): FormField | undefined => {
     const node = get().records[recordId];
     if (!node) return undefined;
-    const table = opts.tables.find((t) => t.name === node.table);
+    const table = schema.tables.find((t) => t.name === node.table);
     const pk = table ? primaryKey(table) : undefined;
     const editable = node.fields.filter(
       (field) => field.kind === "primitive" && field.column !== pk,
@@ -1176,8 +1194,8 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     setEmbed(id, { status: "loading", cells: [] });
     try {
       const { rows, columns } = await runDisplayQuery(
-        underPrelude(embeddedRecordQuery(opts.tables, table, key, spec)),
-        opts.schemaJson,
+        underPrelude(embeddedRecordQuery(schema.tables, table, key, spec)),
+        schema.json,
       );
       if (embedTokens.get(id) !== token) return;
       setEmbed(id, {
@@ -1244,8 +1262,8 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     patchRecord(id, { status: "loading", error: null });
     try {
       const rows = await runRecordQuery(
-        recordDataQuery(opts.tables, node.table, data, keys),
-        opts.schemaJson,
+        recordDataQuery(schema.tables, node.table, data, keys),
+        schema.json,
       );
       if (tokens.get(id) !== token) return;
       const byKey = new Map(
@@ -1341,7 +1359,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
       const { rows, columns: shown } = await runDisplayQuery(
         {
           base: node.table,
-          filter: keyConditions(opts.tables, node.table, keys),
+          filter: keyConditions(schema.tables, node.table, keys),
           sort: "",
           display: computedDisplay(
             keyColumns,
@@ -1349,7 +1367,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
           ),
           definitions,
         },
-        opts.schemaJson,
+        schema.json,
       );
       const byKey = new Map(
         rows.map((row) => [keySignature(row.slice(0, keyColumns.length)), row]),
@@ -1458,12 +1476,12 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     const query = (s: EmbedSpec) =>
       childRecordsQuery(field, parents, s, columns);
     try {
-      return await runDisplayQuery(underPrelude(query(spec)), opts.schemaJson);
+      return await runDisplayQuery(underPrelude(query(spec)), schema.json);
     } catch (err) {
       const generated = generatedSpec(field);
       if (spec === generated && prelude().trim() === "") throw err;
       console.error("customized child records failed", errorMessage(err));
-      return runDisplayQuery(query(generated), opts.schemaJson);
+      return runDisplayQuery(query(generated), schema.json);
     }
   };
 
@@ -1620,7 +1638,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
       underPrelude(
         childRecordsQuery(field, parents, fieldSpec(recordId, field), columns),
       ),
-      opts.schemaJson,
+      schema.json,
     );
     if (tokens.get(id) !== token) return;
     const { rows } = result;
@@ -1718,8 +1736,8 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     }
     try {
       const { rows, columns } = await runDisplayQuery(
-        underPrelude(embeddedRecordQuery(opts.tables, table, key, spec)),
-        opts.schemaJson,
+        underPrelude(embeddedRecordQuery(schema.tables, table, key, spec)),
+        schema.json,
       );
       if (embedTokens.get(id) !== token) return;
       setEmbed(id, {
@@ -1871,7 +1889,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
   const contextValue = (recordId: string): string | undefined => {
     const node = get().records[recordId];
     if (!node || !selectRunsContextQuery(get(), recordId)) return undefined;
-    const column = contextKeyColumn(opts.tables, node.table);
+    const column = contextKeyColumn(schema.tables, node.table);
     const value = column === undefined ? null : node.values[column]?.[0];
     return value == null || value === "" ? undefined : value;
   };
@@ -1925,13 +1943,13 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
       let width = field.keyColumns.length;
       let result: RecordResult;
       try {
-        result = await runDisplayQuery(keyed, opts.schemaJson);
+        result = await runDisplayQuery(keyed, schema.json);
       } catch (err) {
         if (width === 0 || !isDisplayCompileError(err)) throw err;
         // The display won't take the key. If it compiles without, its rows
         // aren't records; if it doesn't, the problem is the user's own, and
         // this failure says where in what they wrote.
-        result = await runDisplayQuery(asWritten, opts.schemaJson);
+        result = await runDisplayQuery(asWritten, schema.json);
         width = 0;
       }
       if (tokens.get(id) !== token) return;
@@ -2079,7 +2097,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
       const columns = columnsOf(field.table);
       const rows = await runRecordQuery(
         childRecordsQuery(field, parents, spec, columns),
-        opts.schemaJson,
+        schema.json,
       );
       set((s) => {
         const groups = groupChildRows(rows, {
@@ -2161,7 +2179,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
   /** The key of a record the database has just issued one for: the `index`th of
    * however many records the node stands for. */
   const keyOf = (node: RecordNode, index: number): RecordKey => {
-    const table = opts.tables.find((t) => t.name === node.table);
+    const table = schema.tables.find((t) => t.name === node.table);
     const columns = table ? identifyingColumns(table) : [];
     return columns.map((column) => ({
       column,
@@ -2714,6 +2732,18 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
         reloadComputed();
       }, EMBED_REFRESH_DEBOUNCE_MS);
     },
+    syncSchema: (tables, schemaJson, change) => {
+      if (schemaJson === schema.json) return;
+      schema.tables = tables;
+      schema.json = schemaJson;
+      if (!started) return;
+      const state = get();
+      if (change?.remote || state.saving || selectFormModified(state)) {
+        markChangedElsewhere();
+      } else {
+        model.reset();
+      }
+    },
     openExpressionEditor: (recordId, fieldKey) => {
       const field = selectFieldOf(get(), recordId, fieldKey);
       if (field?.kind !== "computed") return;
@@ -2931,7 +2961,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
       if (table === undefined) return [];
       const rows = await runRecordQuery(
         suggestionsQuery(table, field, search),
-        opts.schemaJson,
+        schema.json,
       );
       return parseSuggestions(rows, field, search);
     },

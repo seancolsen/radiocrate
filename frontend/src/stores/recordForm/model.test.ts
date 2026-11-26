@@ -2929,6 +2929,68 @@ describe("computed columns", () => {
     model.dispose();
   });
 
+  describe("as the database's structure changes", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+    const settle = () => vi.advanceTimersByTimeAsync(1);
+    /** The tables once a column has been added to `disc`. */
+    const WITH_NOTE: SchemaTable[] = DISC_TABLES.map((table) =>
+      table.name === "disc"
+        ? {
+            ...table,
+            columns: [...table.columns, col("note", "VARCHAR", true)],
+          }
+        : table,
+    );
+    const loaded = async () => {
+      serveDiscs(
+        { a1: "Lemonade" },
+        { decade: { a1: "201" }, era: { a1: "201" } },
+      );
+      const model = discForm();
+      model.start();
+      await settle();
+      await settle();
+      return model;
+    };
+
+    it("starts over on the new structure when nothing is unsaved", async () => {
+      const model = await loaded();
+      const reads = runner.mock.calls.length;
+      model.syncSchema(WITH_NOTE, '{"changed":1}');
+      expect(keysOf(model)).toContain("note");
+      await settle();
+      expect(runner.mock.calls.length).toBeGreaterThan(reads);
+      expect(model.store.getState().changedElsewhere).toBe(false);
+    });
+
+    it("keeps unsaved changes, and says the form is behind", async () => {
+      const model = await loaded();
+      model.commitEdit(ROOT_ID, "title", "Lemonade (Deluxe)");
+      model.syncSchema(WITH_NOTE, '{"changed":1}');
+      expect(keysOf(model)).not.toContain("note");
+      expect(model.store.getState().changedElsewhere).toBe(true);
+      // Resetting brings it up to date.
+      model.reset();
+      expect(keysOf(model)).toContain("note");
+    });
+
+    it("only marks the form for another device's change", async () => {
+      const model = await loaded();
+      model.syncSchema(WITH_NOTE, '{"changed":1}', { remote: true });
+      expect(keysOf(model)).not.toContain("note");
+      expect(model.store.getState().changedElsewhere).toBe(true);
+    });
+
+    it("leaves the form alone while the structure is the one it has", async () => {
+      const model = await loaded();
+      const reads = runner.mock.calls.length;
+      model.syncSchema(DISC_TABLES, "{}");
+      await settle();
+      expect(runner.mock.calls.length).toBe(reads);
+    });
+  });
+
   describe("as the columns change", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());

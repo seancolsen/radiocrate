@@ -130,7 +130,7 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // The "Add field" menu: a computed column, or a contextual query.
+  // The "Add field" menu: a column, a computed column, or a contextual query.
   test(`data-structure/add-field - ${colorScheme}`, async ({ page }) => {
     const stage = await openStory(
       page,
@@ -142,6 +142,7 @@ for (const colorScheme of SCHEMES) {
       .getByRole("button", { name: "Add field" })
       .click();
     await expect(page.getByRole("menuitem")).toHaveText([
+      "Column…",
       "Computed column",
       "Contextual query",
     ]);
@@ -630,7 +631,7 @@ test("a preset is a row of the tree, and Escape leaves an editor for its row", a
   const featured = row(stage, "featured Query");
   await featured.focus();
   await page.keyboard.press("ArrowDown");
-  await expect(row(stage, "Query settings")).toBeFocused();
+  await expect(row(stage, "Constraints")).toBeFocused();
 
   // Into an editor with the pointer, and out of it with Escape.
   const filter = stage.getByLabel("Filter of featured");
@@ -678,7 +679,9 @@ test("a row with others under it sticks while they're scrolled", async ({
   await expect(row(stage, /^album \d/)).not.toBeInViewport();
 
   // Moving up with the keyboard brings a row out from under the stack.
+  // Past "Query settings" and "Constraints", to the last of the fields.
   await filters.focus();
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   const lastField = row(stage, "featured Query");
@@ -753,8 +756,15 @@ test("a field's context menu hides it, and brings it back", async ({
 
   const title = row(stage, "title Column");
   await title.click({ button: "right" });
-  // Hiding is all the menu offers a column.
-  await expect(page.getByRole("menuitem")).toHaveCount(1);
+  // Hiding is all the menu offers a column the app relies on: it's locked, so
+  // editing and deleting it are there, grayed out.
+  await expect(page.getByRole("menuitem")).toHaveCount(3);
+  await expect(
+    page.getByRole("menuitem", { name: "Edit column…" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("menuitem", { name: "Delete column…" }),
+  ).toBeDisabled();
   await page.getByRole("menuitem", { name: "Hide field" }).click();
   await expect
     .poll(() => calls(page, "metadata.field.set_visible"))
@@ -1414,6 +1424,260 @@ async function mockRpc(page: Page): Promise<string[]> {
   );
   return methods;
 }
+
+// ── Changing the structure ─────────────────────────────────────────────────
+
+for (const colorScheme of SCHEMES) {
+  // What's the app's wears a lock; the user's own table, its columns and its
+  // constraints wear none.
+  test(`data-structure/own-table - ${colorScheme}`, async ({ page }) => {
+    const stage = await openStory(
+      page,
+      "data-structure/own-table",
+      colorScheme,
+    );
+    const artist = row(stage, /^artist \d/);
+    const concert = row(stage, /^concert \d/);
+    await expect(artist.getByTestId("lock")).toHaveCount(1);
+    await expect(artist).toHaveAttribute(
+      "aria-description",
+      "RadioCrate relies on this table, so it can't be renamed or deleted",
+    );
+    await expect(concert.getByTestId("lock")).toHaveCount(0);
+    await expect(concert).not.toHaveAttribute("aria-description");
+    // Both of `artist`'s constraints are the app's, and neither of `concert`'s.
+    await expect(row(stage, "Primary key id").getByTestId("lock")).toHaveCount(
+      1,
+    );
+    await expect(row(stage, "Unique name").getByTestId("lock")).toHaveCount(1);
+    await expect(
+      row(stage, "Unique venue, seats").getByTestId("lock"),
+    ).toHaveCount(0);
+    await expect(row(stage, "headliner Column")).toBeVisible();
+    await expect(stage).toHaveScreenshot(
+      snapshot("data-structure/own-table", colorScheme),
+    );
+  });
+
+  // A column the user added to one of the app's tables is the one field of it
+  // with no lock.
+  test(`data-structure/own-column - ${colorScheme}`, async ({ page }) => {
+    const stage = await openStory(
+      page,
+      "data-structure/own-column",
+      colorScheme,
+    );
+    await expect(row(stage, "title Column").getByTestId("lock")).toHaveCount(1);
+    const mood = row(stage, "mood Column");
+    await mood.scrollIntoViewIfNeeded();
+    await expect(mood.getByTestId("lock")).toHaveCount(0);
+    await expect(stage).toHaveScreenshot(
+      snapshot("data-structure/own-column", colorScheme),
+    );
+  });
+
+  test(`schema-dialog/new-table - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "schema-dialog/new-table", colorScheme);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading")).toHaveText("New table");
+    await expect(dialog.getByLabel("Name")).toBeFocused();
+    await expect(
+      dialog.getByRole("button", { name: "Create table" }),
+    ).toBeDisabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("schema-dialog/new-table", colorScheme),
+    );
+  });
+
+  test(`schema-dialog/new-column - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "schema-dialog/new-column", colorScheme);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading")).toHaveText("New column");
+    await expect(dialog.getByLabel("Type")).toHaveValue("VARCHAR");
+    await expect(dialog).toHaveScreenshot(
+      snapshot("schema-dialog/new-column", colorScheme),
+    );
+  });
+
+  test(`schema-dialog/edit-column - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "schema-dialog/edit-column", colorScheme);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Links to")).toHaveValue("artist");
+    // A link holds a key: the type is the key's.
+    await expect(dialog.getByLabel("Type")).toBeDisabled();
+    await expect(dialog.getByLabel("Type")).toHaveValue("UUID");
+    // Nothing has changed yet, so there's nothing to save.
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("schema-dialog/edit-column", colorScheme),
+    );
+  });
+
+  test(`schema-dialog/new-constraint - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "schema-dialog/new-constraint", colorScheme);
+    const dialog = page.getByRole("dialog");
+    // The app's columns can't be constrained; the user's own can.
+    await expect(
+      dialog.getByRole("checkbox", { name: "title (locked)" }),
+    ).toBeDisabled();
+    await dialog.getByText("mood", { exact: true }).click();
+    await expect(dialog.getByRole("checkbox", { name: "mood" })).toBeChecked();
+    await expect(
+      dialog.getByRole("option", { name: "Primary key" }),
+    ).toBeDisabled();
+    await expect(
+      dialog.getByRole("button", { name: "Add constraint" }),
+    ).toBeEnabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("schema-dialog/new-constraint", colorScheme),
+    );
+  });
+
+  test(`schema-dialog/delete-table - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "schema-dialog/delete-table", colorScheme);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(
+      "Delete the table concert and its 42 records?",
+    );
+    await expect(dialog).toHaveScreenshot(
+      snapshot("schema-dialog/delete-table", colorScheme),
+    );
+  });
+}
+
+test("a table's menu renames and deletes it, unless it's locked", async ({
+  page,
+}) => {
+  const stage = await openStory(page, "data-structure/own-table", "light");
+  await row(stage, /^artist \d/).click({ button: "right" });
+  await expect(
+    page.getByRole("menuitem", { name: "Rename table…" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("menuitem", { name: "Delete table…" }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await row(stage, /^concert \d/).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename table…" }).click();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByLabel("Name");
+  await expect(name).toHaveValue("concert");
+  // A name another table has is refused before it's asked for.
+  await name.fill("artist");
+  await expect(dialog).toContainText("There's a table named artist already.");
+  await expect(dialog.getByRole("button", { name: "Rename" })).toBeDisabled();
+  // What's typed is made a name a query can say.
+  await name.fill("live show");
+  await expect(dialog).toContainText("Saved as live_show");
+  await dialog.getByRole("button", { name: "Rename" }).click();
+  await expect
+    .poll(() => calls(page, "ddl"))
+    .toEqual([
+      {
+        method: "ddl",
+        params: {
+          operations: [
+            {
+              op: "renameTable",
+              schemaName: "main",
+              tableName: "concert",
+              newName: "live_show",
+            },
+          ],
+        },
+      },
+    ]);
+  await expect(dialog).toHaveCount(0);
+});
+
+test("a column's menu edits and deletes it, and the + adds one", async ({
+  page,
+}) => {
+  const stage = await openStory(page, "data-structure/own-table", "light");
+  await row(stage, "seats Column").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit column…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Default")).toHaveValue("0");
+  await expect(
+    dialog.getByRole("checkbox", { name: "Required" }),
+  ).toBeChecked();
+  // No longer required, with no default, and renamed: each its own change, in
+  // an order the server can make them in.
+  await dialog.getByText("Required", { exact: true }).click();
+  await dialog.getByLabel("Default").fill("");
+  await dialog.getByLabel("Name").fill("capacity");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  const at = { schemaName: "main", tableName: "concert", columnName: "seats" };
+  await expect
+    .poll(async () => (await calls(page, "ddl")).map((c) => c.params))
+    .toEqual([
+      {
+        operations: [
+          { op: "setColumnNotNull", ...at, notNull: false },
+          { op: "setColumnDefault", ...at, default: null },
+          { op: "renameColumn", ...at, newName: "capacity" },
+        ],
+      },
+    ]);
+
+  // The "+" beside "Fields" adds a column, linked to another table.
+  await row(stage, "Fields 4 fields")
+    .getByRole("button", { name: "Add field" })
+    .click();
+  await page.getByRole("menuitem", { name: "Column…" }).click();
+  await dialog.getByLabel("Name").fill("support act");
+  await dialog.getByLabel("Links to").selectOption("artist");
+  await dialog.getByRole("button", { name: "Add column" }).click();
+  await expect
+    .poll(async () => (await calls(page, "ddl")).map((c) => c.params).at(-1))
+    .toEqual({
+      operations: [
+        {
+          op: "addColumn",
+          schemaName: "main",
+          tableName: "concert",
+          columnName: "support_act",
+          dataType: null,
+          notNull: false,
+          default: null,
+          link: { schemaName: "main", tableName: "artist" },
+        },
+      ],
+    });
+});
+
+test("a constraint's menu removes it, unless it's locked", async ({ page }) => {
+  const stage = await openStory(page, "data-structure/own-table", "light");
+  await row(stage, "Unique name").click({ button: "right" });
+  await expect(
+    page.getByRole("menuitem", { name: "Remove constraint…" }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await row(stage, "Unique venue, seats").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Remove constraint…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(
+    "Remove the unique constraint on venue, seats from concert?",
+  );
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect
+    .poll(async () => (await calls(page, "ddl")).map((c) => c.params))
+    .toEqual([
+      {
+        operations: [
+          {
+            op: "dropConstraint",
+            schemaName: "main",
+            tableName: "concert",
+            kind: "unique",
+            columns: ["venue", "seats"],
+          },
+        ],
+      },
+    ]);
+});
 
 test("Settings opens the page, which reads the statistics once and again on Refresh", async ({
   page,

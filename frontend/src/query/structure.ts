@@ -12,6 +12,8 @@
 //         <field>               table:<name>/fields/<fieldRefKey>
 //                               (a computed column's is keyed by its name, so
 //                               renaming one moves what's open with it)
+//       Constraints             table:<name>/constraints
+//         <constraint>          table:<name>/constraints/<kind>:<columns>
 //       Query settings          table:<name>/query
 //         Filter presets        table:<name>/query/filter
 //           <preset>            preset:<id>
@@ -71,6 +73,10 @@ export function tablePath(table: string): string[] {
 
 export const fieldsItemId = (table: string): string =>
   `${tableItemId(table)}/fields`;
+
+/** A table's "Constraints": its primary key and its unique constraints. */
+export const constraintsItemId = (table: string): string =>
+  `${tableItemId(table)}/constraints`;
 
 export const structureFieldId = (table: string, field: FieldRef): string =>
   `${fieldsItemId(table)}/${fieldRefKey(field)}`;

@@ -2,6 +2,7 @@ import * as arrow from "apache-arrow";
 import { castDraft, current as snapshot, produce, type Draft } from "immer";
 import { shallow } from "zustand/vanilla/shallow";
 import {
+  ddl,
   dml,
   folderAdd,
   folderDelete,
@@ -43,6 +44,7 @@ import {
   metadataTableSetVisible,
   type ComputedColumnRow,
   type CustomComparisonRow,
+  type DdlOperation,
   type FieldMetadataRow,
   type FieldRef,
   type LeftoverFolder,
@@ -110,6 +112,7 @@ import {
   INTROSPECTION_SQL,
   parseRelationships,
   parseSchemaTables,
+  qualifiedTableName,
   readSchemaTables,
   rowTable,
   tableRef,
@@ -406,8 +409,10 @@ import {
   type RecordEditorEntry,
   type RecordRef,
   type RenamePlace,
+  type SchemaDialog,
   type ThemePref,
 } from "./state";
+import { renameExpandedTable } from "../../query/ddl";
 import {
   allRows,
   clearedSelection,
@@ -498,8 +503,10 @@ const AUTOSAVE_IDLE_MS = 5000;
 
 /** RPC methods whose failures never reach the error bar. `app.version` is the
  * update controller's background poll, which handles its own failures: a server
- * that's briefly unreachable shouldn't raise a bar. */
-const UNREPORTED_METHODS: ReadonlySet<string> = new Set(["app.version"]);
+ * that's briefly unreachable shouldn't raise a bar. `ddl` is refused for
+ * reasons the user can act on, which the dialog that asked for the change shows
+ * beside what they'd change (`runDdl`). */
+const UNREPORTED_METHODS: ReadonlySet<string> = new Set(["app.version", "ddl"]);
 
 /** Every write method the app store exposes. Reads live in `selectors.ts`
  * instead (state management rule 1): actions are stable references, so a
@@ -1339,6 +1346,20 @@ export interface AppActions {
   loadTableSummaries: () => Promise<void>;
   /** Read the tables again, and their statistics: the page's Refresh. */
   refreshStructure: () => void;
+  /** Raises a dialog about the database's structure, in place of any that's
+   * up. */
+  openSchemaDialog: (dialog: SchemaDialog) => void;
+  closeSchemaDialog: () => void;
+  /** Changes the database's structure: `operations`, in order, as one
+   * transaction (the `ddl` method). Resolves `null` once they're made and what
+   * they changed has been read again — the schema, and every list that names a
+   * table or a column — or the reason they were refused, when none of them is
+   * made. A refusal is the caller's to show: it doesn't reach the error bar.
+   *
+   * Whatever is waiting to be written goes out first, since it names tables
+   * and columns as they are now. Open pages run again afterwards, their rows
+   * having been read under the structure before. */
+  runDdl: (operations: readonly DdlOperation[]) => Promise<string | null>;
   /** Open preset `id`'s inline editor on the page, or close it if it's
    * open. */
   toggleManagedPreset: (id: string) => void;
@@ -6929,6 +6950,80 @@ export function createAppActions(
       void actions.loadSchema();
       void actions.loadTableSettings();
       void actions.loadTableSummaries();
+    },
+    openSchemaDialog: (dialog) =>
+      set((s) => {
+        s.schemaDialog = castDraft(dialog);
+      }),
+    closeSchemaDialog: () =>
+      set((s) => {
+        s.schemaDialog = null;
+      }),
+    runDdl: async (operations) => {
+      if (operations.length === 0) return null;
+      saves.flushAll();
+      try {
+        await ddl({ operations: [...operations] });
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+      // What was open under a table's old name stays open under its new one.
+      const renames = operations.flatMap((operation) =>
+        operation.op === "renameTable"
+          ? [
+              {
+                from: qualifiedTableName(
+                  operation.schemaName,
+                  operation.tableName,
+                ),
+                to: qualifiedTableName(operation.schemaName, operation.newName),
+              },
+            ]
+          : [],
+      );
+      if (renames.length > 0) {
+        set((s) => {
+          for (const { from, to } of renames) {
+            s.structure.expanded = renameExpandedTable(
+              s.structure.expanded,
+              from,
+              to,
+            );
+          }
+        });
+      }
+      // This device's own change isn't echoed back to it by the change
+      // stream, so everything the server rewrote is read again here.
+      const reads: Promise<void>[] = [actions.loadSchema()];
+      const touches = (...ops: DdlOperation["op"][]) =>
+        operations.some((operation) => ops.includes(operation.op));
+      if (
+        touches(
+          "renameTable",
+          "dropTable",
+          "renameColumn",
+          "dropColumn",
+          "setColumnLink",
+        )
+      ) {
+        reads.push(actions.loadFieldMetadata());
+      }
+      if (touches("renameTable", "dropTable")) {
+        reads.push(
+          actions.loadTableSettings(),
+          actions.loadComputedColumns(),
+          actions.loadCustomComparisons(),
+          actions.loadContextualQueries(),
+        );
+      }
+      if (touches("renameTable")) reads.push(actions.loadPresets());
+      await Promise.all(reads);
+      // The page's statistics are of the tables as they were.
+      if (get().tableSummaries.status !== "idle") {
+        void actions.loadTableSummaries();
+      }
+      rerunOpenPages();
+      return null;
     },
     toggleManagedPreset: (id) =>
       set((s) => {

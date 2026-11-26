@@ -494,6 +494,8 @@ test.describe("customizing embedded records", () => {
       "Edit query",
       "Clear",
       "Hide field",
+      "Edit column…",
+      "Delete column…",
     ]);
     await page.keyboard.press("Escape");
 

@@ -56,7 +56,8 @@ export const INTROSPECTION_SQL = `WITH
         struct_pack(
           name := c.column_name,
           "type" := c.data_type,
-          nullable := (c.is_nullable = 'YES')
+          nullable := (c.is_nullable = 'YES'),
+          "default" := c.column_default
         )
         ORDER BY c.ordinal_position
       ) AS cols
@@ -75,15 +76,21 @@ export const INTROSPECTION_SQL = `WITH
     WHERE constraint_type IN ('UNIQUE', 'PRIMARY KEY')
     GROUP BY ALL
   ),
-  -- The column each table with a single-column primary key is keyed by: what a link points at.
-  primary_keys AS (
+  -- Each table's primary key: the columns it covers.
+  keys AS (
     SELECT
       database_name AS table_catalog,
       schema_name AS table_schema,
       table_name,
-      constraint_column_names[1] AS column_name
+      constraint_column_names AS pk
     FROM duckdb_constraints()
-    WHERE constraint_type = 'PRIMARY KEY' AND len(constraint_column_names) = 1
+    WHERE constraint_type = 'PRIMARY KEY'
+  ),
+  -- The column each table with a single-column primary key is keyed by: what a link points at.
+  primary_keys AS (
+    SELECT table_catalog, table_schema, table_name, pk[1] AS column_name
+    FROM keys
+    WHERE len(pk) = 1
   ),
   -- Each declared relationship whose column and target are there, with both ends' schema paths.
   links AS (
@@ -117,19 +124,22 @@ SELECT (json_object(
         WHEN len(t.path) = 0 THEN json_object(
           'name', t.table_name,
           'columns', t.cols,
-          'unique_constraints', COALESCE(u.ucs, [])
+          'unique_constraints', COALESCE(u.ucs, []),
+          'primary_key', COALESCE(k.pk, [])
         )
         ELSE json_object(
           'name', t.table_name,
           'schema', t.path,
           'columns', t.cols,
-          'unique_constraints', COALESCE(u.ucs, [])
+          'unique_constraints', COALESCE(u.ucs, []),
+          'primary_key', COALESCE(k.pk, [])
         )
       END
       ORDER BY len(t.path) > 0, t.path, t.table_name
     ))
     FROM tables t
     LEFT JOIN uniques u USING (table_catalog, table_schema, table_name)
+    LEFT JOIN keys k USING (table_catalog, table_schema, table_name)
   ), '[]'),
   'links', COALESCE((
     SELECT to_json(list(
@@ -156,6 +166,7 @@ interface RawColumn {
   name: string;
   type?: string;
   nullable?: boolean;
+  default?: string | null;
 }
 interface RawTable {
   name: string;
@@ -163,6 +174,7 @@ interface RawTable {
   schema?: string[];
   columns: RawColumn[];
   unique_constraints?: string[][];
+  primary_key?: string[];
 }
 interface RawLinkEnd {
   table: string;
@@ -180,6 +192,9 @@ export interface SchemaColumn {
   name: string;
   type: string | undefined;
   nullable: boolean;
+  /** The column's default, as the SQL expression the catalog keeps (`0`,
+   * `'querydown'`, `now()`). Absent for a column with none. */
+  default?: string;
   /** The table this column links to (a row of `metadata.relationship`), named
    * as the app names tables: the column holds the primary key of a record
    * there. Absent for a column that links nowhere. */
@@ -193,7 +208,11 @@ export interface SchemaTable {
    * (`qualifiedTableName`). */
   name: string;
   columns: SchemaColumn[];
+  /** Every UNIQUE and PRIMARY KEY constraint, the key among them. */
   uniqueConstraints: string[][];
+  /** The columns of the table's PRIMARY KEY: which of `uniqueConstraints` is
+   * the key. Absent, or empty, for a table without one. */
+  primaryKeyColumns?: string[];
 }
 
 // ── Naming tables across schemas ────────────────────────────────────────────
@@ -316,10 +335,14 @@ function namedTables(json: string): { raw: RawTable; table: SchemaTable }[] {
           name: c.name,
           type: c.type,
           nullable: c.nullable ?? true,
+          ...(c.default == null ? {} : { default: c.default }),
           ...(link === undefined ? {} : { link }),
         };
       }),
       uniqueConstraints: raw.unique_constraints ?? [],
+      ...(raw.primary_key && raw.primary_key.length > 0
+        ? { primaryKeyColumns: raw.primary_key }
+        : {}),
     };
     return [{ raw, table }];
   });
@@ -361,11 +384,18 @@ export function readSchemaTables(json: string): {
   return { tables, otherTables, allTables: [...tables, ...otherTables] };
 }
 
-/** The column that identifies a single record in `table`, by RadioCrate's
- * convention: a non-null, single-column UNIQUE / PRIMARY KEY constraint,
+/** The column that identifies a single record in `table`: its PRIMARY KEY's,
+ * when that's one column. A table that declares no primary key goes by
+ * RadioCrate's convention instead: a non-null, single-column UNIQUE constraint,
  * preferring one named `id` when a table has several. `undefined` for a table
- * keyed only by a composite constraint (e.g. `credit (track, artist)`). */
+ * keyed by a composite constraint (e.g. `credit (track, artist)`) — whatever
+ * other unique columns it has, so a unique column the user adds to one of the
+ * app's tables never changes what its records are told apart by. */
 export function primaryKey(table: SchemaTable): string | undefined {
+  const declared = table.primaryKeyColumns;
+  if (declared !== undefined && declared.length > 0) {
+    return declared.length === 1 ? declared[0] : undefined;
+  }
   const singles = table.uniqueConstraints
     .filter((cols) => cols.length === 1)
     .map((cols) => cols[0])
@@ -375,11 +405,14 @@ export function primaryKey(table: SchemaTable): string | undefined {
   return singles.find((name) => name === "id") ?? singles[0];
 }
 
-/** The columns that identify one record in `table`: the single primary key when
- * there is one, otherwise the first unique constraint (e.g. the composite
- * `(track, artist)` of `credit`). Empty when the table has no unique constraint
- * at all — such a table has no editable record identity. */
+/** The columns that identify one record in `table`: its primary key's (e.g. the
+ * composite `(track, artist)` of `credit`), and for a table that declares none,
+ * the single column {@link primaryKey} settles on, or else its first unique
+ * constraint. Empty when the table has no unique constraint at all — such a
+ * table has no editable record identity. */
 export function identifyingColumns(table: SchemaTable): string[] {
+  const declared = table.primaryKeyColumns;
+  if (declared !== undefined && declared.length > 0) return declared;
   const pk = primaryKey(table);
   if (pk !== undefined) return [pk];
   return table.uniqueConstraints[0] ?? [];

@@ -253,6 +253,33 @@ export type TableSummary = {
  */
 schema: string, name: string, rowCount: number, columns: Array<ColumnSummary>, };
 
+export type LinkTarget = { 
+/**
+ * The schema of the table, by name: `main` for the app's own tables.
+ */
+schemaName: string, tableName: string, };
+
+export type ConstraintKind = "primaryKey" | "unique";
+
+export type DdlOperation = { "op": "createTable", schemaName: string, tableName: string, } | { "op": "renameTable", schemaName: string, tableName: string, newName: string, } | { "op": "dropTable", schemaName: string, tableName: string, } | { "op": "addColumn", schemaName: string, tableName: string, columnName: string, 
+/**
+ * The column's type, as SQL spells it: `TEXT`, `DECIMAL(10, 2)`,
+ * `INTEGER[]`. Left out for a column with a `link`, which takes the
+ * type of the key it holds.
+ */
+dataType: string | null, 
+/**
+ * Whether the column refuses NULL. Records already in the table get
+ * the `default`, so a table with any needs one.
+ */
+notNull: boolean, 
+/**
+ * A SQL expression: `0`, `'unknown'`, `now()`.
+ */
+default: string | null, link: LinkTarget | null, } | { "op": "renameColumn", schemaName: string, tableName: string, columnName: string, newName: string, } | { "op": "dropColumn", schemaName: string, tableName: string, columnName: string, } | { "op": "setColumnType", schemaName: string, tableName: string, columnName: string, dataType: string, } | { "op": "setColumnNotNull", schemaName: string, tableName: string, columnName: string, notNull: boolean, } | { "op": "setColumnDefault", schemaName: string, tableName: string, columnName: string, default: string | null, } | { "op": "setColumnLink", schemaName: string, tableName: string, columnName: string, link: LinkTarget | null, } | { "op": "addConstraint", schemaName: string, tableName: string, kind: ConstraintKind, columns: Array<string>, } | { "op": "dropConstraint", schemaName: string, tableName: string, kind: ConstraintKind, columns: Array<string>, };
+
+export type DdlParams = { operations: Array<DdlOperation>, };
+
 export type CollectionLeftoverFoldersParams = { fileIds: Array<string>, };
 
 export type LeftoverFolder = { 

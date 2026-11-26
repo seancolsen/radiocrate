@@ -210,6 +210,13 @@ export const TABLE_SUMMARIES_FIXTURE: TableSummary[] = [
     ["track", 2764, 0],
     ["tag", 37, 0],
   ]),
+  // The user's own table, of `FIXTURE_OWN_SCHEMA_JSON`.
+  summary("concert", 42, [
+    ["id", 42, 0],
+    ["venue", 17, 4.76],
+    ["seats", 15, 0],
+    ["headliner", 30, 9.52],
+  ]),
   // The other schemas of `FIXTURE_SCHEMAS_JSON`.
   summary("/lastfm/artist", 812, [
     ["mbid", 812, 0],

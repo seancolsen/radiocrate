@@ -13,6 +13,7 @@ import type { FormField, ValueType } from "../../query/recordForm";
 import type { QueryDiagnostic } from "../../query/diagnostics";
 import FieldLabel from "../../components/record/FieldLabel";
 import TableChip from "../../components/structure/TableChip";
+import LockMark from "../../components/structure/LockMark";
 import ModifiedStar from "../../components/record/ModifiedStar";
 import EmbeddedRecord from "../../components/record/EmbeddedRecord";
 import {
@@ -87,6 +88,7 @@ const TOKENS: readonly string[] = [
   "field-query",
   "field-computed",
   "find-match",
+  "lock",
 ];
 
 /** Re-reads on every hot update, so a swatch shows the value app.css holds
@@ -297,8 +299,17 @@ function FieldLabels(): JSX.Element {
           ))}
         </Row>
         <Row>
-          <Specimen caption="table (Data structure)">
-            <TableChip table="track" />
+          {/* One of the app's tables wears the lock; the user's own doesn't. */}
+          <Specimen caption="table (Data structure), locked">
+            <span className="flex items-center gap-1.5">
+              <TableChip table="track" />
+            </span>
+          </Specimen>
+          <Specimen caption="table, the user's own">
+            <TableChip table="concert" />
+          </Specimen>
+          <Specimen caption="locked column or constraint">
+            <LockMark note="RadioCrate relies on this column" />
           </Specimen>
           <Specimen caption="modified">
             <span className="relative">

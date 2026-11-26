@@ -35,6 +35,8 @@ const T = (
     nullable: nullable ?? false,
   })),
   unique_constraints: uniques,
+  // Each table's key is the first of its unique constraints.
+  primary_key: uniques[0] ?? [],
 });
 
 /** The links among the fixture's tables, `[table, column, target]`, as
@@ -245,6 +247,42 @@ export const FIXTURE_SCHEMAS_JSON = JSON.stringify({
   links: [
     ...FIXTURE_SCHEMA.links,
     L(["lastfm", "scrobble", "track"], [undefined, "track"]),
+  ],
+});
+
+/** The fixture's schema once the user has made it their own: a `concert` table
+ * beside the app's, linked to its artists and with a unique constraint over
+ * two of its columns, and a `mood` column added to the app's `track`. For the
+ * stories about what's locked and what isn't. */
+export const FIXTURE_OWN_SCHEMA_JSON = JSON.stringify({
+  tables: [
+    ...(FIXTURE_SCHEMA.tables as { name: string; columns: unknown[] }[]).map(
+      (table) =>
+        table.name === "track"
+          ? {
+              ...table,
+              columns: [
+                ...table.columns,
+                { name: "mood", type: "VARCHAR", nullable: true },
+              ],
+            }
+          : table,
+    ),
+    {
+      name: "concert",
+      columns: [
+        { name: "id", type: "UUID", nullable: false, default: "uuid()" },
+        { name: "venue", type: "VARCHAR", nullable: true },
+        { name: "seats", type: "INTEGER", nullable: false, default: "0" },
+        { name: "headliner", type: "UUID", nullable: true },
+      ],
+      unique_constraints: [["id"], ["venue", "seats"]],
+      primary_key: ["id"],
+    },
+  ],
+  links: [
+    ...FIXTURE_SCHEMA.links,
+    L([undefined, "concert", "headliner"], [undefined, "artist"]),
   ],
 });
 

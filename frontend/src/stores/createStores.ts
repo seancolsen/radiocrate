@@ -190,6 +190,21 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     },
   );
 
+  // A form's fields are its table's columns, and what links to it: when the
+  // database's structure changes (`runDdl`, or another device's), every form
+  // is told, and starts over on the new one unless it holds unsaved work.
+  const unsubscribeSchema = app.store.subscribe(
+    (s) => s.schema.json,
+    (json) => {
+      if (json === undefined) return;
+      const remote = app.isApplyingRemote();
+      const { tables } = app.store.getState().schema;
+      for (const entry of forms.store.getState().entries) {
+        entry.model.syncSchema(tables, json, { remote });
+      }
+    },
+  );
+
   // "Dynamic updates": keep every open record editor pointed at its tab's
   // current selection. `resyncRecordEditors` reads the editor targets
   // through `get()` rather than taking them as a subscription input, so the
@@ -307,6 +322,7 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     unsubscribeEmbeds();
     unsubscribeContextualQueries();
     unsubscribeComputedColumns();
+    unsubscribeSchema();
     unsubscribeResync();
     unsubscribeRpcFailures();
     unsubscribeRequests();

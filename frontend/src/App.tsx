@@ -26,6 +26,7 @@ import RpcErrorBanner from "./components/RpcErrorBanner";
 import UpdateBanner from "./components/UpdateBanner";
 import ToastHost from "./components/Toast";
 import AboutModal from "./components/AboutModal";
+import SchemaDialogs from "./components/SchemaDialogs";
 import AddToPlaylistModal from "./components/AddToPlaylistModal";
 import DeleteConfirmModal from "./components/DeleteConfirmModal";
 import RecordDeleteModal from "./components/RecordDeleteModal";
@@ -269,6 +270,7 @@ export default function App(): JSX.Element {
       <GlobalSearch />
       <TabSwitcher />
       <AboutModal />
+      <SchemaDialogs />
       {/* Raised from a query page's actions menu or from the explorer, whose
           query need not be open. */}
       <DeleteConfirmModal />

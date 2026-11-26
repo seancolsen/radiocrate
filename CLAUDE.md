@@ -215,6 +215,47 @@ table, update that mapping in the same change. Use `entityNames` / `nounFor` /
 `pluralOrRaw` rather than building plurals by hand, and handle a table that
 isn't in the mapping (user-created tables are expected).
 
+## Locked tables and columns
+
+The user can change the database's structure from the Data structure page and
+the record editor (the `ddl` RPC method, `backend/src/ddl.rs`): make, rename
+and drop tables, add, edit and drop columns, add and drop constraints. What
+keeps the app's own schema out of reach is one list in source,
+`LOCKED_TABLES` (`api-schema/src/locked.rs`). An entity on it is **locked**:
+no DDL from the app. Anything that isn't on it is the user's, however it got
+there, including a table or column made from a DuckDB client.
+
+- **A migration that adds, renames or drops a table or a column updates
+  `LOCKED_TABLES` in the same change**, then `cargo xtask gen-api` (the
+  frontend reads the list from `api-client/src/locked.ts`). The backend test
+  `the_locked_list_is_what_the_migrations_create` fails until the list matches
+  a freshly migrated database exactly.
+- **A locked table doesn't lock its columns.** Each locked column is listed.
+  A column the user adds to `track` is theirs to rename and drop.
+- **Constraints aren't listed.** One is locked when it covers a locked column,
+  and so is a locked table's primary key (`is_constraint_locked`).
+- **The app's writes have to survive the user's columns.** Every `INSERT` into
+  one of the app's tables names its columns, and nothing reads one with
+  `SELECT *` by position. Keep it that way. `ddl` holds up its end by
+  refusing a required column with no default on a locked table.
+- **A migration can't rebuild one of the app's tables any more** (the
+  `CREATE TABLE … AS` → drop → create → insert pattern of 0007, 0012, 0017):
+  that would silently drop the columns the user added to it. Use `ALTER`, and
+  if a rebuild can't be avoided, carry every column that isn't in
+  `LOCKED_TABLES` across, which plain SQL can't do, so it needs code.
+- **The server enforces it; the frontend only draws it.** `query/locks.ts`
+  grays out what would be refused and puts the yellow lock (`LockMark`) on the
+  Data structure page. Don't rely on the frontend check.
+- **DuckDB can't alter everything.** It drops no constraint, drops no column
+  under a unique constraint or before a keyed one, and alters no table with a
+  `CREATE INDEX` on it. `ddl.rs` rebuilds the table or sets the index aside for
+  those. Its module docs say which, and a new operation needs the same care.
+- **A rename or drop carries the app's records with it** in the same
+  transaction: `metadata.relationship`, `metadata.field`, `metadata."table"`,
+  computed columns, custom comparisons, contextual queries and a preset's
+  `base_table`. A new table that names tables or columns needs adding there.
+  Querydown text that names what changed is deliberately left alone for now.
+
 ## Writing React
 
 The `frontend/` app is **React 19** under `StrictMode`, with the React Compiler

@@ -118,7 +118,7 @@ function FormActionsMenu(props: {
   const changedElsewhere = useFormState(model, (s) => s.changedElsewhere);
   const metadata = useApp((s) => s.fieldMetadata.data);
   const showHidden = useApp((s) => s.showHiddenFields);
-  const { setShowHiddenFields } = useAppActions();
+  const { setShowHiddenFields, openSchemaDialog } = useAppActions();
   const rootIds = useFormState(model, selectRootIds);
   const anyHidden = useFormState(model, (s) =>
     selectHasHiddenFields(s, metadata),
@@ -160,6 +160,15 @@ function FormActionsMenu(props: {
             onClick={() => setShowHiddenFields(true)}
           />
         ))}
+      {!creating && (
+        <MenuItem
+          icon={Icons.Column}
+          label="Add column…"
+          onClick={() =>
+            openSchemaDialog({ kind: "addColumn", table: props.table })
+          }
+        />
+      )}
       {!creating && (
         <MenuItem
           icon={Icons.FieldComputed}
