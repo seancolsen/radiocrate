@@ -88,6 +88,7 @@ export const BUILT_IN_COMPUTED_COLUMNS: Readonly<
     { name: "avg_rating", expression: "#rating.value%avg" },
   ],
   tag: [{ name: "track_count", expression: "#track" }],
+  ignored_album: [{ name: "artists", expression: "#artist.name%list(\\s)" }],
 };
 
 /** The app's own computed columns of `table`. */

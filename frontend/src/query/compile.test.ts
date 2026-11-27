@@ -629,6 +629,54 @@ describe("checkComparison", () => {
   });
 });
 
+/** The fixture's schema with migration 0022's ignored albums, which the
+ * fixture leaves out (no story has a use for them), for the app's computed
+ * columns of `ignored_album` to compile against. */
+const WITH_IGNORED_ALBUMS_JSON = (() => {
+  const schema = JSON.parse(FIXTURE_SCHEMA_JSON) as {
+    tables: unknown[];
+    links: unknown[];
+  };
+  const column = (name: string, type: string, nullable = false) => ({
+    name,
+    type,
+    nullable,
+  });
+  const link = (table: string, target: string) => ({
+    from: { table, column: target },
+    to: { table: target, column: "id" },
+    unique: false,
+  });
+  return JSON.stringify({
+    tables: [
+      ...schema.tables,
+      {
+        name: "ignored_album",
+        columns: [
+          column("id", "UUID"),
+          column("title", "VARCHAR"),
+          column("year", "USMALLINT", true),
+          column("timestamp", "TIMESTAMP_S"),
+          column("reason", "VARCHAR", true),
+        ],
+        unique_constraints: [["id"]],
+        primary_key: ["id"],
+      },
+      {
+        name: "artist_ignored_album",
+        columns: [column("artist", "UUID"), column("ignored_album", "UUID")],
+        unique_constraints: [["artist", "ignored_album"]],
+        primary_key: ["artist", "ignored_album"],
+      },
+    ],
+    links: [
+      ...schema.links,
+      link("artist_ignored_album", "artist"),
+      link("artist_ignored_album", "ignored_album"),
+    ],
+  });
+})();
+
 describe("checkComputedColumn", () => {
   const tables = parseSchemaTables(FIXTURE_SCHEMA_JSON);
   const check = (expression: string, name = "mine") =>
@@ -653,14 +701,15 @@ describe("checkComputedColumn", () => {
   });
 
   it("passes the app's own expression for each of its columns", () => {
+    const allTables = parseSchemaTables(WITH_IGNORED_ALBUMS_JSON);
     for (const [table, columns] of Object.entries(BUILT_IN_COMPUTED_COLUMNS)) {
       for (const column of columns) {
         const problem = checkComputedColumn(
-          FIXTURE_SCHEMA_JSON,
+          WITH_IGNORED_ALBUMS_JSON,
           table,
           column.name,
           column.expression,
-          generatedPrelude(tables, {}, [], [], {
+          generatedPrelude(allTables, {}, [], [], {
             table,
             computedColumn: column.name,
           }),

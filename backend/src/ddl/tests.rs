@@ -921,16 +921,17 @@ fn a_table_with_an_index_is_altered_around_it() {
         ),
         1
     );
-    // The index still does its job: one default sort to a table.
+    // The index still does its job: one default sort to a table (one the app's
+    // own default presets leave alone).
     conn.execute_batch(
         "INSERT INTO app.preset (id, name, base_table, section, definition, is_default, created_at, modified_at) \
-         VALUES (uuid(), 'a', 'track', 'sort', '', true, now()::timestamp, now()::timestamp);",
+         VALUES (uuid(), 'a', 'mine', 'sort', '', true, now()::timestamp, now()::timestamp);",
     )
     .unwrap();
     assert!(
         conn.execute_batch(
             "INSERT INTO app.preset (id, name, base_table, section, definition, is_default, created_at, modified_at) \
-             VALUES (uuid(), 'b', 'track', 'sort', '', true, now()::timestamp, now()::timestamp);",
+             VALUES (uuid(), 'b', 'mine', 'sort', '', true, now()::timestamp, now()::timestamp);",
         )
         .is_err()
     );

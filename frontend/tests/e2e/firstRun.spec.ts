@@ -98,18 +98,18 @@ test("a new library opens to its default sources, presets and tables, with no tr
     await look(page, "filter-presets");
     await page.keyboard.press("Escape");
 
+    // The saved query wears its table's default sort and display presets.
     await expect(await openOptions(page, "Sort")).toMatchAriaSnapshot(`
       - menu:
-        - menuitemradio "Custom sort" [checked]
+        - menuitemradio "Custom sort"
         - menuitemradio "Shuffle"
         - menuitemradio "Added recently"
-        - menuitemradio "Artist, album, year"
+        - menuitemradio "Artist, album, year" [checked]
         - menuitem "Add new"
         - menuitem "Manage presets"
     `);
     await page.keyboard.press("Escape");
 
-    // The saved query wears its table's default display preset.
     await expect(await openOptions(page, "Display")).toMatchAriaSnapshot(`
       - menu:
         - menuitemradio "Custom display"
@@ -144,8 +144,8 @@ test("a new library opens to its default sources, presets and tables, with no tr
             - treeitem "file 0 rows × 8 columns Open all files in new tab" [level=2]
             - treeitem "play 0 rows × 2 columns Open all plays in new tab" [level=2]
             - treeitem "rating 4 rows × 4 columns Open all ratings in new tab" [level=2]
-            - treeitem "artist_ignored_album 0 rows × 2 columns Open all artist ignored albums in new tab" [level=2]
             - treeitem "ignored_album 0 rows × 5 columns Open all ignored albums in new tab" [level=2]
+            - treeitem "artist_ignored_album 0 rows × 2 columns Open all artist ignored albums in new tab" [level=2]
             - treeitem "app 6 tables" [level=2]
             - treeitem "meta 1 table" [level=2]
             - treeitem "metadata 6 tables" [level=2]
@@ -172,15 +172,10 @@ test("the first re-scan of a new library brings in the collection's tracks", asy
     await refresh(app, page);
     await expect(toolbar(page).getByText("63 tracks")).toBeVisible();
     await expect.poll(() => app.grid.rowCount()).toBe(63);
-    // In a dependable order, through a default preset on rows that just came
-    // in. Ratings and plays come only from the sample library's generator,
-    // which this database has never run.
-    await (
-      await openOptions(page, "Sort")
-    )
-      .getByRole("menuitemradio", { name: "Artist, album, year" })
-      .click();
-    await page.keyboard.press("Escape");
+    // In a dependable order, Tracks' default sort ("Artist, album, year"),
+    // which goes by nothing the scan doesn't bring in: ratings and plays come
+    // only from the sample library's generator, which this database has never
+    // run.
     await expect
       .poll(() => app.grid.text(1))
       .toMatch(/^Fleetwood Mac\tSecond Hand News\t/);

@@ -1362,7 +1362,7 @@ mod tests {
     const F1: &str = "00000000-0000-0000-0000-0000000000f1";
 
     /// A fresh in-memory database with the real migration schema applied, less
-    /// the app's default customizations (migration 0020), so that each test
+    /// the app's default customizations (migrations 0020 and 0023), so that each test
     /// starts from only what it puts there itself.
     fn setup() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
@@ -2865,10 +2865,11 @@ mod tests {
             .unwrap();
         assert_eq!(roles, ["Composer", "Featured", "Remix"]);
 
-        // Migration 0020's customizations, every row of which the RPCs read back.
-        assert_eq!(list_table_metadata(&conn).unwrap().len(), 10);
-        assert_eq!(list_field_metadata(&conn).unwrap().len(), 59);
-        assert_eq!(list_presets(&conn).unwrap().len(), 29);
+        // Migration 0020's customizations, and 0023's for the ignored albums,
+        // every row of which the RPCs read back.
+        assert_eq!(list_table_metadata(&conn).unwrap().len(), 12);
+        assert_eq!(list_field_metadata(&conn).unwrap().len(), 60);
+        assert_eq!(list_presets(&conn).unwrap().len(), 33);
         assert_eq!(
             count(&conn, "SELECT count(*) FROM metadata.contextual_query"),
             3

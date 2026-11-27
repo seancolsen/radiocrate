@@ -29,6 +29,22 @@ async function openSection(page: Page, name: "Filter" | "Sort") {
   await expect(input(page, name)).toBeVisible();
 }
 
+/** Opens the Sort builder on a custom sort. A track query starts on its
+ * table's default sort preset, which the section's options trade for an
+ * empty custom sort. */
+async function openCustomSort(page: Page) {
+  const toggle = toolbar(page).getByRole("button", {
+    name: "Sort",
+    exact: true,
+  });
+  if ((await toggle.getAttribute("aria-pressed")) !== "true")
+    await toggle.click();
+  await expect(page.getByText("Artist, album, year")).toBeVisible();
+  await toolbar(page).getByRole("button", { name: "Sort options" }).click();
+  await page.getByRole("menuitemradio", { name: "Custom sort" }).click();
+  await expect(input(page, "Sort")).toBeVisible();
+}
+
 test("a filter and a sort built in the toolbar pick and order the rows", async ({
   app,
   page,
@@ -45,10 +61,10 @@ test("a filter and a sort built in the toolbar pick and order the rows", async (
   });
 
   await test.step("sort them by plays, most first", async () => {
-    await openSection(page, "Sort");
+    await openCustomSort(page);
     await input(page, "Sort").fill(BY_PLAYS);
-    // The filtered rows came in the library's order; once the sort has run,
-    // the most played track of all leads.
+    // The filtered rows came in the default sort's order, by artist; once the
+    // custom sort has run, the most played track of all leads.
     await expect
       .poll(() => app.grid.text(1))
       .toMatch(/^Michael Jackson\tBillie Jean\t/);
@@ -155,7 +171,7 @@ test("a saved query autosaves its edits and reopens with them after a reload", a
     // No Save click and nothing that flushes the queue: the write goes out
     // only after the app has been idle for its 5 s.
     const updated = rpcAnswered(page, "source.update_definition", 20_000);
-    await openSection(page, "Sort");
+    await openCustomSort(page);
     await input(page, "Sort").fill(BY_PLAYS);
     await expect
       .poll(() => app.grid.text(1))

@@ -216,7 +216,7 @@ $last_play @{width:[80 150] formatter:{type:relativeTime}}', true),
 \\album.year \d
 \\album.title
 \\disc_number
-\\track_number', false),
+\\track_number', true),
   ('34d394c5-7a7b-4ca4-8589-09a7b3a2fc36', 'Basic', 'track_tag', 'display', '$track @{hide:yes}
 $tag @{hide:yes}
 $track.main_artists @{size:small width:[100 200]}
@@ -233,7 +233,7 @@ $tag.name @{width:[150 300]}', true),
 -- as a new query on that table gets them.
 insert into app.query (id, definition)
 values
-  ('bafb2a66-f062-445b-906b-4349e13c107e', '{"base":"track","filter":{"custom":"","presets":[]},"sort":{"custom":""},"display":{"preset":"664c00e4-5d71-4c05-bfda-fe106f0701e5"}}'),
+  ('bafb2a66-f062-445b-906b-4349e13c107e', '{"base":"track","filter":{"custom":"","presets":[]},"sort":{"preset":"a3f60c66-b4b3-4473-b327-ce58fac140f1"},"display":{"preset":"664c00e4-5d71-4c05-bfda-fe106f0701e5"}}'),
   ('598cf1e7-2966-4982-88ef-9030474b83a1', '{"base":"album","filter":{"custom":"","presets":[]},"sort":{"preset":"39265b89-7e0f-4663-b01d-965a87aefbcb"},"display":{"preset":"e6c56c27-1c41-4b26-96a6-3b114ad2ba37"}}'),
   ('8af59b39-e734-4cdc-86e6-6ec3ab01c994', '{"base":"artist","filter":{"custom":"","presets":[]},"sort":{"preset":"4256c6c8-1316-4a05-82c1-394b6e192e9a"},"display":{"preset":"e36ed370-671d-4b9b-af2e-d80cf4d38eac"}}');
 

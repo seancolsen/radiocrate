@@ -38,7 +38,7 @@ const row = (
 const TABLES = [table("role", "id", "title"), table("track", "id", "title")];
 
 describe("the app's own computed columns", () => {
-  it("are the ones the app defines for tracks, artists, albums and tags", () => {
+  it("are the ones the app defines for tracks, artists, albums, tags and ignored albums", () => {
     expect(BUILT_IN_COMPUTED_COLUMNS["track"]?.map((c) => c.name)).toEqual([
       "first_play",
       "last_play",
@@ -72,6 +72,9 @@ describe("the app's own computed columns", () => {
     expect(BUILT_IN_COMPUTED_COLUMNS["tag"]?.map((c) => c.name)).toEqual([
       "track_count",
     ]);
+    expect(
+      BUILT_IN_COMPUTED_COLUMNS["ignored_album"]?.map((c) => c.name),
+    ).toEqual(["artists"]);
     expect(builtInExpression("track", "last_play")).toBe("#play.timestamp%max");
     // Two backslashes ahead of each sort key, as Querydown writes them.
     expect(builtInExpression("track", "artists")).toBe(
