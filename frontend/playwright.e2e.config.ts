@@ -23,6 +23,7 @@ export default defineConfig({
     timeout: 10_000,
     toHaveScreenshot: {
       pathTemplate: "{testDir}/__screenshots__/{testFileName}/{arg}{ext}",
+      stylePath: "./tests/screenshot.css",
     },
     toMatchAriaSnapshot: {
       pathTemplate: "{testDir}/__snapshots__/{testFileName}/{arg}{ext}",

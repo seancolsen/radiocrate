@@ -1,0 +1,11 @@
+/* Applied to every `toHaveScreenshot`, visual and E2E alike.
+
+   The overlay scrollbar (`ScrollArea`) shows for a second after the last scroll
+   or mouse move over it, so whether a snapshot catches it depends on how long
+   the test took between its last click and the shot — the baseline flipped
+   with load. Its coming and going is asserted in `sidebars.spec.ts`; in a
+   picture it's left out. (The results grid draws its own thumb on the canvas,
+   which this doesn't touch.) */
+[data-testid="scroll-thumb"] {
+  visibility: hidden !important;
+}
