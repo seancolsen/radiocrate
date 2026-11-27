@@ -29,9 +29,12 @@ import {
 } from "../commands/registry";
 import type { AppState, AppStoreBundle } from "./app";
 import {
+  deletableGroup,
   selectCanConvertToPlaylist,
   selectIsUnsaved,
   selectPageTab,
+  selectRecordGroupsForRows,
+  selectResultBase,
   selectResultCount,
   selectRowSelection,
 } from "./app";
@@ -564,6 +567,20 @@ export function createCommandsStore(
       case "record.focus":
         if (queryId) app.actions.focusRecordEditor(queryId);
         break;
+      case "records.insert_new":
+        if (queryId) app.actions.openNewRecord(queryId);
+        break;
+      case "records.delete_selected": {
+        if (!tabId) break;
+        const s = app.store.getState();
+        const group = deletableGroup(
+          selectRecordGroupsForRows(s, tabId, selectRowSelection(s, tabId)),
+          selectResultBase(s, tabId),
+        );
+        if (group)
+          app.actions.requestRecordDelete(tabId, group.table, group.records);
+        break;
+      }
       case "rating.playing_most_common":
         app.actions.ratePlayingTrackMostCommon();
         break;

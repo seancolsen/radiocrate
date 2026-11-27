@@ -284,20 +284,11 @@ function RemoveComparisonModal(props: {
   const { removeCustomComparison } = useAppActions();
   if (comparison === null) return null;
   return (
-    <Modal title="Remove custom comparison" onClose={onClose} width="320px">
-      <p className="text-ink text-sm">
-        Remove{" "}
-        <span className="font-medium">&ldquo;{comparison.name}&rdquo;</span>{" "}
-        from {comparison.table}? A query that compares by it will stop working.
-      </p>
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md"
-          onClick={onClose}
-        >
-          Cancel
-        </button>
+    <Modal
+      title="Remove custom comparison"
+      onClose={onClose}
+      width="320px"
+      footer={
         <button
           type="button"
           className="control bg-danger rounded-md text-white"
@@ -308,7 +299,13 @@ function RemoveComparisonModal(props: {
         >
           Remove
         </button>
-      </div>
+      }
+    >
+      <p className="text-ink text-sm">
+        Remove{" "}
+        <span className="font-medium">&ldquo;{comparison.name}&rdquo;</span>{" "}
+        from {comparison.table}? A query that compares by it will stop working.
+      </p>
     </Modal>
   );
 }

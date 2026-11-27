@@ -7,7 +7,7 @@ import { Modal } from "../ui/Modal";
 /** The confirmation before removing one of the user's computed columns, or
  * nothing while there's none to ask about. Removing it takes its field from
  * every record of its table, and its name out from under any query that uses
- * it, so it's asked about first; cancelling (button, scrim, or Esc) leaves it.
+ * it, so it's asked about first; cancelling (×, scrim, or Esc) leaves it.
  * Raised from a computed column's context menu: the record editor's (below)
  * and the Data structure page's. */
 export function RemoveComputedColumnModal(props: {
@@ -21,19 +21,11 @@ export function RemoveComputedColumnModal(props: {
   const noun = nounFor(column.table, 1) ?? column.table;
 
   return (
-    <Modal title="Remove computed column" onClose={onClose} width="320px">
-      <p className="text-ink text-sm">
-        Remove <span className="font-medium">&ldquo;{column.name}&rdquo;</span>{" "}
-        from every {noun}? A query that uses it will stop working.
-      </p>
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md"
-          onClick={onClose}
-        >
-          Cancel
-        </button>
+    <Modal
+      title="Remove computed column"
+      onClose={onClose}
+      width="320px"
+      footer={
         <button
           type="button"
           className="control bg-danger rounded-md text-white"
@@ -44,7 +36,12 @@ export function RemoveComputedColumnModal(props: {
         >
           Remove
         </button>
-      </div>
+      }
+    >
+      <p className="text-ink text-sm">
+        Remove <span className="font-medium">&ldquo;{column.name}&rdquo;</span>{" "}
+        from every {noun}? A query that uses it will stop working.
+      </p>
     </Modal>
   );
 }

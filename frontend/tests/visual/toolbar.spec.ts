@@ -379,7 +379,7 @@ test("a new query waits, filter focused, until it's touched, rebased or asked to
   await page.waitForTimeout(500);
   expect(runs).toHaveLength(1);
 
-  await prompt.getByRole("button", { name: "Show all results" }).click();
+  await prompt.getByRole("button", { name: "Show all tracks" }).click();
   await expect(prompt).toHaveCount(0);
   await expect.poll(() => runs.length).toBe(2);
 

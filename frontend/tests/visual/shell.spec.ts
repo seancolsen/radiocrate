@@ -1,6 +1,9 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { SCHEMES, openStory, snapshot } from "./harness";
 
+/** A window too short for the `modal/overflow` story's dialog. */
+const SHORT_VIEWPORT = { width: 1280, height: 400 };
+
 function tabHandle(page: Page, name: string): Locator {
   return page.locator("[data-tab-id]").filter({ hasText: name });
 }
@@ -242,6 +245,17 @@ for (const colorScheme of SCHEMES) {
   // The About dialog on a mismatched pair of build ids, so the "didn't come
   // from the server that's running" verdict shows. Shot through the dialog: it
   // portals out of the stage.
+  // A dialog too tall for a short viewport: its body scrolls between the
+  // title row and the footer, shaded along the bottom, where there's more.
+  test(`modal/overflow - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "modal/overflow", colorScheme, SHORT_VIEWPORT);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("modal/overflow", colorScheme),
+    );
+  });
+
   test(`about/modal - ${colorScheme}`, async ({ page }) => {
     await openStory(page, "about/modal", colorScheme);
     const dialog = page.getByRole("dialog");
@@ -459,6 +473,37 @@ test.describe("dragging a tab", () => {
 });
 
 test.describe("a modal dialog", () => {
+  test("taller than the viewport, scrolls its body and keeps its title and footer in view", async ({
+    page,
+  }) => {
+    await openStory(page, "modal/overflow", "light", SHORT_VIEWPORT);
+    const dialog = page.getByRole("dialog", { name: "A long dialog" });
+    const box = (await dialog.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(SHORT_VIEWPORT.height);
+    await expect(
+      dialog.getByRole("heading", { name: "A long dialog" }),
+    ).toBeInViewport();
+    await expect(
+      dialog.getByRole("button", { name: "Confirm" }),
+    ).toBeInViewport();
+
+    const body = dialog.getByTestId("modal-body");
+    /** Which edges are shaded: the shade after the body is the top's, then
+     * the bottom's. */
+    const shades = () =>
+      body.evaluate((el) =>
+        [...el.parentElement!.children]
+          .slice(1)
+          .map((shade) => getComputedStyle(shade).opacity),
+      );
+    await expect.poll(shades).toEqual(["0", "1"]);
+    await body.evaluate((el) => el.scrollTo(0, el.scrollHeight / 2));
+    await expect.poll(shades).toEqual(["1", "1"]);
+    await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect.poll(shades).toEqual(["1", "0"]);
+  });
+
   test("names itself, wears a ×, and keeps Tab inside it", async ({ page }) => {
     await openStory(page, "about/modal", "light");
     const dialog = page.getByRole("dialog", { name: "About RadioCrate" });

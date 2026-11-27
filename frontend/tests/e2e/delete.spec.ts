@@ -168,7 +168,7 @@ test("deleting a track takes what can't be kept without it, and remembers what e
   await test.step("a choice is still made after a reload", async () => {
     await openDelete(app, page, "Getting Better", "Delete track…");
     await choose(page, "Delete 1 file record");
-    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    await dialog(page).getByRole("button", { name: "Close" }).click();
     await expect(dialog(page)).toBeHidden();
     await app.reload();
     if ((await app.activeTabName()) !== "Tracks")
@@ -176,7 +176,7 @@ test("deleting a track takes what can't be kept without it, and remembers what e
     await expect.poll(() => app.grid.rowCount()).toBe(62);
     await openDelete(app, page, "Fixing a Hole", "Delete track…");
     await expect(choice(page, "Delete 1 file record")).toBeChecked();
-    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    await dialog(page).getByRole("button", { name: "Close" }).click();
     await expect(dialog(page)).toBeHidden();
     expect(await app.grid.find("Fixing a Hole")).not.toBeNull();
     expect(await count(db, "track")).toBe(62);

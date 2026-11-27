@@ -198,6 +198,7 @@ export default function QueryToolbar(props: { tabId: string }): JSX.Element {
           <IconButton
             icon={Icons.Add}
             label={`New ${nounFor(newRecordTable, 1) ?? `${newRecordTable} record`}`}
+            command="records.insert_new"
             onClick={() => openNewRecord(props.tabId)}
           />
         )}

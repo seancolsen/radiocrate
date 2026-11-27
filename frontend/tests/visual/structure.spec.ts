@@ -834,7 +834,7 @@ test("a contextual query's context menu renames it, and removes it", async ({
   await page.getByRole("menuitem", { name: "Remove" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Remove “guest spots” from every track?");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
   await expect(renamed).toBeVisible();
 
   await renamed.click({ button: "right" });

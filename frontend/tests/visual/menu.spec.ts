@@ -89,6 +89,35 @@ test.describe("submenus under the pointer", () => {
     await expect(row(page, "Red")).toBeHidden();
   });
 
+  test("a submenu's row keeps the highlight while the pointer is in its submenu, and no longer", async ({
+    page,
+  }) => {
+    const colors = row(page, "Colors");
+    /** The row's fill, and whether its submenu is (still) open. */
+    const state = () =>
+      colors.evaluate((el) => ({
+        fill: getComputedStyle(el).backgroundColor,
+        open: el.getAttribute("aria-expanded") === "true",
+      }));
+    await hoverOpen(page, "Colors", "Red");
+    const highlighted = (await state()).fill;
+
+    // In the submenu, the row it came from stays lit: the way back.
+    const red = await centerOf(row(page, "Red"));
+    await page.mouse.move(red.x, red.y);
+    await expect(row(page, "Red")).toBeFocused();
+    expect((await state()).fill).toBe(highlighted);
+
+    // On another row of the root, that row alone is lit, though the submenu
+    // lingers for its close delay.
+    const alpha = await centerOf(row(page, "Alpha"));
+    await page.mouse.move(alpha.x, alpha.y);
+    await expect(row(page, "Alpha")).toBeFocused();
+    const after = await state();
+    expect(after.open).toBe(true);
+    expect(after.fill).not.toBe(highlighted);
+  });
+
   test("coming back within the close delay keeps the submenu open", async ({
     page,
   }) => {

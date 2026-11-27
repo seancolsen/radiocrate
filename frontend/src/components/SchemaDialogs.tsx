@@ -98,8 +98,9 @@ function useDdl(): {
   };
 }
 
-/** A dialog's frame: its fields, why the change was refused, and its two
- * buttons. Enter in a field confirms, as the button does. */
+/** A dialog's frame: its fields, why the change was refused, and the button
+ * that confirms (the × backs out). Enter in a field confirms, as the button
+ * does. */
 function DialogForm(props: {
   title: string;
   width?: string;
@@ -114,6 +115,7 @@ function DialogForm(props: {
   children: ReactNode;
 }): JSX.Element {
   const { closeSchemaDialog } = useAppActions();
+  const formId = useId();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!props.blocked && !props.busy) props.onSubmit();
@@ -123,33 +125,29 @@ function DialogForm(props: {
       title={props.title}
       onClose={() => closeSchemaDialog()}
       width={props.width ?? "340px"}
+      footer={
+        // Outside the form, which scrolls, and joined to it by `form`: it's
+        // still the form's submit button, the one Enter in a field presses.
+        <button
+          type="submit"
+          form={formId}
+          disabled={props.blocked === true || props.busy}
+          className={cx(
+            "control rounded-md disabled:opacity-40",
+            props.danger ? "bg-danger text-white" : "bg-accent text-panel",
+          )}
+        >
+          {props.confirm}
+        </button>
+      }
     >
-      <form onSubmit={submit} className="flex flex-col gap-3">
+      <form id={formId} onSubmit={submit} className="flex flex-col gap-3">
         {props.children}
         {props.error !== null && (
           <p role="alert" className="text-danger text-sm break-words">
             {props.error}
           </p>
         )}
-        <div className="mt-1 flex justify-end gap-2">
-          <button
-            type="button"
-            className="control text-ink hover:bg-hover rounded-md"
-            onClick={() => closeSchemaDialog()}
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={props.blocked === true || props.busy}
-            className={cx(
-              "control rounded-md disabled:opacity-40",
-              props.danger ? "bg-danger text-white" : "bg-accent text-panel",
-            )}
-          >
-            {props.confirm}
-          </button>
-        </div>
       </form>
     </Modal>
   );

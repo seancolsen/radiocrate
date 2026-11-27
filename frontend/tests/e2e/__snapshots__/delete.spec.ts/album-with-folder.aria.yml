@@ -38,5 +38,4 @@
     - text: Ignore this album in the future Its title and artists stay on record, so you know not to download it again.
     - checkbox "Ignore this album in the future"
     - paragraph: /In all, \d+ records will be deleted\./
-    - button "Cancel"
     - button "Delete"

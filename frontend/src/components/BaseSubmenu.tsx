@@ -84,7 +84,7 @@ export function BaseTableItems(props: {
         ) : (
           <MenuSubmenu
             key={group.schema}
-            icon={Icons.Tables}
+            icon={Icons.Schema}
             label={group.schema}
           >
             {group.items.map(item)}

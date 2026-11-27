@@ -474,6 +474,18 @@ export function selectRecordGroupsForRows(
   );
 }
 
+/** Which of `groups` (a row selection's, from {@link recordGroupsForRows}) the
+ * `records.delete_selected` command deletes: the records of `base`, the table
+ * the rows are drawn from, or — when the rows carry none of its keys — the
+ * first table's. A track row joined to its album deletes the track. Undefined
+ * when the rows identify nothing. */
+export function deletableGroup(
+  groups: readonly RecordGroup[],
+  base: string,
+): RecordGroup | undefined {
+  return groups.find((group) => group.table === base) ?? groups[0];
+}
+
 /** The Querydown the user has written for a part of a field's embedded records,
  * or null when it goes by what the form generates. */
 export const selectFieldQuerydown = (

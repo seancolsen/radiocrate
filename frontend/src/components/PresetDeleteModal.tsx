@@ -25,6 +25,15 @@ function PresetDeleteModalBody(props: { preset: Preset }): JSX.Element {
       title="Delete preset"
       onClose={() => cancelPresetDelete()}
       width="340px"
+      footer={
+        <button
+          type="button"
+          className="control bg-danger rounded-md text-white"
+          onClick={() => confirmPresetDelete()}
+        >
+          Delete
+        </button>
+      }
     >
       <p className="text-ink text-sm">
         Delete the {sectionNoun(asSection(preset.section)).toLowerCase()} preset{" "}
@@ -50,29 +59,13 @@ function PresetDeleteModalBody(props: { preset: Preset }): JSX.Element {
           </ul>
         </div>
       )}
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md"
-          onClick={() => cancelPresetDelete()}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="control bg-danger rounded-md text-white"
-          onClick={() => confirmPresetDelete()}
-        >
-          Delete
-        </button>
-      </div>
     </Modal>
   );
 }
 
 /** The delete-preset confirmation dialog. It names each query and playlist
  * that uses the preset, since deleting it leaves them referring to nothing.
- * Confirming deletes it; cancelling (button, ×, scrim, or Esc) dismisses. */
+ * Confirming deletes it; cancelling (×, scrim, or Esc) dismisses. */
 export default function PresetDeleteModal(): JSX.Element | null {
   const preset = useApp((s) =>
     s.pendingPresetDelete === null

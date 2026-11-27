@@ -60,7 +60,8 @@ const QuerydownEditor = forwardRef<
     /** Room at the right for a control laid over the editor (the ⋮). */
     trailingSpace?: boolean;
     /** The text isn't Querydown just now (a filter's basic text): it's neither
-     * highlighted nor completed as Querydown. */
+     * highlighted nor completed as Querydown, and it's set in the app's
+     * proportional face rather than the code's monospace. */
     plain?: boolean;
     diagnostic?: QueryDiagnostic | null;
     onKeyDown?: (event: KeyboardEvent) => void;
@@ -206,7 +207,9 @@ const QuerydownEditor = forwardRef<
     <div
       ref={hostRef}
       className={cx(
-        "text-ink block w-full min-w-0 rounded-md border font-mono",
+        // Basic text is words, not code: it's set in the app's own face.
+        "text-ink block w-full min-w-0 rounded-md border",
+        plain ? "font-sans" : "font-mono",
         invalid ? "border-danger" : "border-edge focus-within:border-accent",
         props.look === "sheet"
           ? "bg-sheet h-64 max-h-[60vh] resize-y overflow-hidden text-xs leading-5 [--qd-pad:12px]"

@@ -140,11 +140,11 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // A new query, untouched: "Show all results", where the rows would be.
+  // A new query, untouched: "Show all tracks", where the rows would be.
   test(`query-page/new - ${colorScheme}`, async ({ page }) => {
     const stage = await openStory(page, "query-page/new", colorScheme);
     await expect(
-      stage.getByRole("button", { name: "Show all results" }),
+      stage.getByRole("button", { name: "Show all tracks" }),
     ).toBeVisible();
     await expect(stage).toHaveScreenshot(
       snapshot("query-page/new", colorScheme),

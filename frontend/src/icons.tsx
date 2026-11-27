@@ -202,6 +202,11 @@ export const Icons = {
   UncheckAll, // export dialog: "Uncheck all" columns
   Base, // Change-base menu entry
   Table, // a table row in the base submenu
+  // A schema, wherever one is shown: the base submenu's submenu of another
+  // schema's tables, and a schema on the Data structure page (open while its
+  // tables are listed under it).
+  Schema: Folder,
+  SchemaOpen: FolderOpen,
   Querydown, // full-querydown mode: its Base-submenu entry and toolbar toggle
   QuerydownFilter: QuerydownLogo, // a filter read as Querydown (its strategy toggle)
   BasicTextFilter: BasicText, // a filter read as basic text (its strategy toggle)

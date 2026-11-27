@@ -60,6 +60,8 @@ export type CommandId =
   | "rating.playing_decrease"
   | "rating.playing_increase"
   | "record.focus"
+  | "records.insert_new"
+  | "records.delete_selected"
   | "record.save"
   | "record.autocomplete"
   | "selection.expand_nested"
@@ -378,6 +380,25 @@ export const ALL_COMMANDS: readonly CommandDef[] = [
     id: "record.focus",
     title: "Record editor: Focus record editor",
     when: "queryTab",
+    defaultChord: null,
+  },
+  // The two below ship unbound. They're the toolbar's "New …" button and a
+  // result row menu's "Delete …" entry, for the base table's records.
+  {
+    // A new record of the active query's base table, in the record editor —
+    // nothing on a page with no table to add to (`selectNewRecordTable`).
+    id: "records.insert_new",
+    title: "Records: Insert new record",
+    when: "queryTab",
+    defaultChord: null,
+  },
+  {
+    // Raises the "Delete records" dialog on the selected rows' records of the
+    // base table (`deletableGroup`). The dialog deletes nothing until it's
+    // confirmed.
+    id: "records.delete_selected",
+    title: "Records: Delete selected records",
+    when: "results",
     defaultChord: null,
   },
   // The rating commands ship unbound: they're for a user who wants to bind

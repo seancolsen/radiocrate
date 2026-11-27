@@ -8,7 +8,9 @@ import {
   type CreditedArtist,
 } from "../query/relatedRecords";
 import {
+  deletableGroup,
   selectRatings,
+  selectResultBase,
   selectRatingsLoading,
   trackIdsOfRows,
   type RecordGroup,
@@ -157,12 +159,15 @@ function RecordActions(props: {
  * one record, "Delete 3 tracks…" on several. Each raises the "Delete records"
  * dialog, which deletes nothing until it's confirmed. They're the rows' own
  * entries only: the submenus leading to other records (a track's artists)
- * don't offer to delete those. */
+ * don't offer to delete those. The rows are the selection, so the entry for
+ * the table `records.delete_selected` deletes from names that command. */
 function DeleteActions(props: {
   tabId: string;
   groups: readonly RecordGroup[];
 }): JSX.Element {
   const { requestRecordDelete } = useAppActions();
+  const base = useApp((s) => selectResultBase(s, props.tabId));
+  const commanded = deletableGroup(props.groups, base);
   return (
     <>
       {props.groups.map((group) => (
@@ -170,6 +175,7 @@ function DeleteActions(props: {
           key={group.table}
           icon={Icons.Delete}
           label={`${deleteTitle(group.table, group.records.length)}…`}
+          command={group === commanded ? "records.delete_selected" : undefined}
           danger
           onClick={() =>
             requestRecordDelete(props.tabId, group.table, group.records)

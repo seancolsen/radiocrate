@@ -161,7 +161,7 @@ const theme = EditorView.theme({
     color: "var(--color-ink)",
     border: "1px solid var(--color-edge)",
     borderRadius: "6px",
-    boxShadow: "var(--shadow-lg)",
+    boxShadow: "var(--shadow-menu)",
     fontSize: "var(--text-xs)",
     lineHeight: "20px",
   },

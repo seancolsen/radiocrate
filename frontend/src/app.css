@@ -133,6 +133,21 @@
   --color-field-computed: var(--field-computed);
   --color-find-match: var(--find-match);
   --color-lock: var(--lock);
+  --color-menu-shadow: var(--menu-shadow);
+  --color-scroll-shadow: var(--scroll-shadow);
+}
+
+/* Not `inline`, so the variable itself is emitted too: the Querydown editor's
+   completion popup, styled from script, reads it as `var(--shadow-menu)`. */
+@theme {
+  /* A popup's lift off the page: menus, context menus and the popups that
+     look like them. A tight layer close under the edge, and a wide, spread
+     one that reaches out over what's behind. Both are --menu-shadow, which is
+     black in either theme: in dark it's deep enough to darken lighter UI
+     behind the panel, so the panel never reads as part of it. */
+  --shadow-menu:
+    0 2px 6px color-mix(in srgb, var(--menu-shadow) 60%, transparent),
+    0 12px 32px 2px var(--menu-shadow);
 }
 
 /* The app's standard control height, 26px: a 20px line of text-sm, 2px of
@@ -251,6 +266,13 @@
        rather than as a fill under ink. So in light it's a deep amber, which a
        true yellow would vanish against, and in dark a bright gold. */
     --lock: light-dark(#b98300, #f2c230);
+    /* The shadow under a popup (--shadow-menu): a dark shadow in both themes,
+       and much denser in dark, where a faint one vanishes against the dark
+       page. */
+    --menu-shadow: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.72));
+    /* The shade at the edge of a dialog's scrolling body where more of it is
+       scrolled out of view (Modal.tsx). */
+    --scroll-shadow: light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.6));
   }
   :root[data-theme="light"] {
     color-scheme: light;

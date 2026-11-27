@@ -89,6 +89,8 @@ const TOKENS: readonly string[] = [
   "field-computed",
   "find-match",
   "lock",
+  "menu-shadow",
+  "scroll-shadow",
 ];
 
 /** Re-reads on every hot update, so a swatch shows the value app.css holds
@@ -573,7 +575,7 @@ function Menus(): JSX.Element {
   return (
     <Section title="Menus">
       <div
-        className={`bg-panel border-edge ${MENU_COLUMNS_CLASS} w-56 rounded-md border p-1 shadow-lg`}
+        className={`bg-panel border-edge ${MENU_COLUMNS_CLASS} shadow-menu w-56 rounded-md border p-1`}
       >
         <MenuItem icon={Icons.Rename} label="Rename" />
         <MenuItem icon={Icons.Duplicate} label="Duplicate" disabled />

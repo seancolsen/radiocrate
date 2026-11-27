@@ -149,6 +149,24 @@ function RecordDeleteModalBody(props: { pending: RecordDelete }): JSX.Element {
       title={deleteTitle(pending.table, pending.count)}
       onClose={() => cancelRecordDelete()}
       width="400px"
+      footer={
+        <>
+          {summary !== null && (planning || deleting) && (
+            <span className="text-ink-weak mr-auto flex items-center gap-2 text-sm">
+              <Icons.Spinner className="size-4" />
+              {deleting ? "Deleting…" : "Working it out…"}
+            </span>
+          )}
+          <button
+            type="button"
+            className="control bg-danger rounded-md text-white disabled:opacity-40"
+            disabled={!canDelete || nothingLeft}
+            onClick={() => confirmRecordDelete()}
+          >
+            Delete
+          </button>
+        </>
+      }
     >
       <p className="text-ink text-sm">
         {nothingLeft ? missing : <>This can&rsquo;t be undone.</>}
@@ -212,31 +230,6 @@ function RecordDeleteModalBody(props: { pending: RecordDelete }): JSX.Element {
           {pending.error}
         </p>
       )}
-
-      <div className="mt-4 flex items-center justify-end gap-2">
-        {summary !== null && (planning || deleting) && (
-          <span className="text-ink-weak mr-auto flex items-center gap-2 text-sm">
-            <Icons.Spinner className="size-4" />
-            {deleting ? "Deleting…" : "Working it out…"}
-          </span>
-        )}
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md disabled:opacity-40"
-          disabled={deleting}
-          onClick={() => cancelRecordDelete()}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="control bg-danger rounded-md text-white disabled:opacity-40"
-          disabled={!canDelete || nothingLeft}
-          onClick={() => confirmRecordDelete()}
-        >
-          Delete
-        </button>
-      </div>
     </Modal>
   );
 }

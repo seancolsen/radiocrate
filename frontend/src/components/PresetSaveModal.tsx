@@ -26,6 +26,16 @@ function PresetSaveModalBody(props: {
       title={`Save ${sectionNoun(props.save.section).toLowerCase()} preset`}
       onClose={() => cancelPresetSave()}
       width="300px"
+      footer={
+        <button
+          type="button"
+          disabled={!nameOk}
+          className="control bg-accent text-panel rounded-md disabled:opacity-40"
+          onClick={() => confirmPresetSave(props.tabId)}
+        >
+          Save
+        </button>
+      }
     >
       <input
         ref={fieldRef}
@@ -43,23 +53,6 @@ function PresetSaveModalBody(props: {
         checked={props.save.isDefault}
         onChange={(checked) => patchPresetSave({ isDefault: checked })}
       />
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md"
-          onClick={() => cancelPresetSave()}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={!nameOk}
-          className="control bg-accent text-panel rounded-md disabled:opacity-40"
-          onClick={() => confirmPresetSave(props.tabId)}
-        >
-          Save
-        </button>
-      </div>
     </Modal>
   );
 }

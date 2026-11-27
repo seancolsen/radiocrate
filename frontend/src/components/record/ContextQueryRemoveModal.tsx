@@ -24,19 +24,11 @@ export function RemoveQueryModal(props: {
   const noun = nounFor(query.tableName, 1) ?? query.tableName;
 
   return (
-    <Modal title="Remove query" onClose={onClose} width="300px">
-      <p className="text-ink text-sm">
-        Remove <span className="font-medium">&ldquo;{query.name}&rdquo;</span>{" "}
-        from every {noun}?
-      </p>
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md"
-          onClick={onClose}
-        >
-          Cancel
-        </button>
+    <Modal
+      title="Remove query"
+      onClose={onClose}
+      width="300px"
+      footer={
         <button
           type="button"
           className="control bg-danger rounded-md text-white"
@@ -47,7 +39,12 @@ export function RemoveQueryModal(props: {
         >
           Remove
         </button>
-      </div>
+      }
+    >
+      <p className="text-ink text-sm">
+        Remove <span className="font-medium">&ldquo;{query.name}&rdquo;</span>{" "}
+        from every {noun}?
+      </p>
     </Modal>
   );
 }

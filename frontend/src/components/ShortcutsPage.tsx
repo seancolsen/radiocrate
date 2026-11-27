@@ -103,6 +103,32 @@ export function CaptureDialog(props: {
       title="Set keyboard shortcut"
       onClose={() => props.onCancel()}
       width="380px"
+      footer={
+        <>
+          <button
+            type="button"
+            className="control text-ink hover:bg-hover rounded-md"
+            onClick={() => props.onReset()}
+          >
+            Reset to default
+          </button>
+          <button
+            type="button"
+            className="control text-ink hover:bg-hover rounded-md"
+            onClick={() => props.onUnbind()}
+          >
+            Unbind
+          </button>
+          <button
+            type="button"
+            disabled={props.pending === null}
+            className="control bg-accent text-panel rounded-md disabled:opacity-40"
+            onClick={() => props.onAssign()}
+          >
+            Assign
+          </button>
+        </>
+      }
     >
       <p className="text-ink mb-3 text-sm">{commandDef(props.cmd).title}</p>
       <RecordBox
@@ -115,37 +141,6 @@ export function CaptureDialog(props: {
           {conflicts.map((id) => `“${commandDef(id).title}”`).join(" and ")}
         </p>
       )}
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md"
-          onClick={() => props.onCancel()}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md"
-          onClick={() => props.onReset()}
-        >
-          Reset to default
-        </button>
-        <button
-          type="button"
-          className="control text-ink hover:bg-hover rounded-md"
-          onClick={() => props.onUnbind()}
-        >
-          Unbind
-        </button>
-        <button
-          type="button"
-          disabled={props.pending === null}
-          className="control bg-accent text-panel rounded-md disabled:opacity-40"
-          onClick={() => props.onAssign()}
-        >
-          Assign
-        </button>
-      </div>
     </Modal>
   );
 }

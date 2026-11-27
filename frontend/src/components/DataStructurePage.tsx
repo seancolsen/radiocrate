@@ -241,14 +241,14 @@ function SchemaNode(props: {
   const id = schemaItemId(props.schema);
   const open = useApp((s) => s.structure.expanded[id] === true);
   const { openSchemaDialog } = useAppActions();
-  const FolderIcon = open ? Icons.FolderOpen : Icons.Folder;
+  const SchemaIcon = open ? Icons.SchemaOpen : Icons.Schema;
   return (
     <TreeNode
       id={id}
       expandable
       label={
         <>
-          <FolderIcon className="text-ink-weak size-4 shrink-0" />
+          <SchemaIcon className="text-ink-weak size-4 shrink-0" />
           <TreeName>{props.schema}</TreeName>
           <TreeCount n={props.shown.length} one="table" many="tables" />
         </>

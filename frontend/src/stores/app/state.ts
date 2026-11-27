@@ -189,9 +189,9 @@ export interface QueryTab {
   folder: string | null;
   /** Whether this is a new query the user hasn't touched yet. Its query isn't
    * run until they do — a new query is of every track, which they almost never
-   * want to load — so the page offers a "Show all results" button where the
+   * want to load — so the page offers a "Show all tracks" button where the
    * rows would be. Any edit of the definition (picking another base among
-   * them), or any run (Refresh, "Show all results"), ends it for good. Absent reads as `false`. Restored after a
+   * them), or any run (Refresh, "Show all tracks"), ends it for good. Absent reads as `false`. Restored after a
    * reload, so a reload doesn't load the rows either. */
   pristine?: boolean;
 }

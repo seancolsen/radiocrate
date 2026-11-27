@@ -5,6 +5,8 @@ import LoadingRegion from "./ui/LoadingRegion";
 import CustomInput from "./builder/CustomInput";
 import FilterStrategyToggle from "./builder/FilterStrategyToggle";
 import { Icons } from "../icons";
+import { chordMatchesEvent, chordOf, chordToAria } from "../commands/chord";
+import { Kbd } from "./ui/Kbd";
 import { CanvasGrid } from "../grid/canvasGrid";
 import type { EmbedPreview } from "../query/embedPreview";
 import { recordPickerQuery } from "../query/embeddedRecord";
@@ -47,6 +49,9 @@ import {
 /** How long typing settles before the query runs. Long enough that a word
  * typed at speed is one query rather than five, short enough to feel live. */
 const DEBOUNCE_MS = 180;
+
+/** "New record", from the search box. */
+const NEW_RECORD_CHORD = chordOf("mod+Enter");
 
 /** What the picker is told by whoever opens it. */
 interface RecordPickerProps {
@@ -195,10 +200,16 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
   };
 
   /** The keys the search box gives up to the list below it, without giving up
-   * the caret: Up/Down move the highlight, Enter takes it. */
+   * the caret: Up/Down move the highlight, Enter takes it. Mod+Enter is "New
+   * record" (the button wears the chord), and so is Enter when there's
+   * nothing to take. */
   const onKeyDown = (e: KeyboardEvent) => {
     const count = results.length;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (props.onCreate && chordMatchesEvent(NEW_RECORD_CHORD, e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      enterNewRecord();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       e.stopPropagation();
       if (count === 0) return;
@@ -209,6 +220,9 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
       e.stopPropagation();
       const row = results[index];
       if (row) choose(row);
+      // Only once the search has answered: "nothing" while it's still
+      // running is the old answer's.
+      else if (!loading && error === null && props.onCreate) enterNewRecord();
     }
   };
 
@@ -308,6 +322,29 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
       closeLabel="Close record picker"
       onClose={props.onCancel}
       width="560px"
+      footer={
+        <>
+          <span className="text-ink-weak mr-auto min-w-0 flex-1 truncate text-xs">
+            {results.length > 0 && (
+              <>
+                {results.length.toLocaleString("en-US")}{" "}
+                {results.length === 1 ? "result" : "results"}
+              </>
+            )}
+          </span>
+          {props.onCreate && (
+            <button
+              type="button"
+              aria-keyshortcuts={chordToAria(NEW_RECORD_CHORD)}
+              className="control text-ink hover:bg-hover border-edge flex items-center gap-2 rounded-md"
+              onClick={enterNewRecord}
+            >
+              New record
+              <Kbd chord={NEW_RECORD_CHORD} className="text-ink-weak" />
+            </button>
+          )}
+        </>
+      }
     >
       <div className="flex items-center gap-1">
         <FilterStrategyToggle strategy={strategy} onChange={changeStrategy} />
@@ -392,26 +429,6 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
           )}
         </div>
       </LoadingRegion>
-
-      <div className="mt-3 flex items-center gap-2">
-        <span className="text-ink-weak min-w-0 flex-1 truncate text-xs">
-          {results.length > 0 && (
-            <>
-              {results.length.toLocaleString("en-US")}{" "}
-              {results.length === 1 ? "result" : "results"}
-            </>
-          )}
-        </span>
-        {props.onCreate && (
-          <button
-            type="button"
-            className="control text-ink hover:bg-hover border-edge rounded-md"
-            onClick={enterNewRecord}
-          >
-            New record
-          </button>
-        )}
-      </div>
     </Modal>
   );
 }

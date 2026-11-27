@@ -5,6 +5,7 @@ import { commandDef } from "../commands/registry";
 import { buildResultFromStringRows } from "../query/result";
 import {
   createAppStore,
+  deletableGroup,
   IDLE_PLAYBACK,
   selectRowSelection,
   type AppStoreBundle,
@@ -153,6 +154,57 @@ describe("commands store", () => {
       commands.actions.run("results.edit_selected");
       expect(close).toHaveBeenCalledWith("t");
       expect(app.store.getState().pages.t?.recordEditor).toBeNull();
+    });
+  });
+
+  describe("records.insert_new", () => {
+    it("starts a new record on a query page, and ships unbound", () => {
+      app.actions.openTab({ id: "t", name: "t", definition: "{}" });
+      app.actions.selectTab("t");
+      const open = vi.spyOn(app.actions, "openNewRecord");
+      commands.actions.run("records.insert_new");
+      expect(open).toHaveBeenCalledWith("t");
+      expect(commandDef("records.insert_new").title).toBe(
+        "Records: Insert new record",
+      );
+      expect(commandDef("records.insert_new").defaultChord).toBeNull();
+    });
+
+    it("stands down on a page that isn't a query's", () => {
+      app.actions.openShortcutsTab();
+      const open = vi.spyOn(app.actions, "openNewRecord");
+      commands.actions.run("records.insert_new");
+      expect(open).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("records.delete_selected", () => {
+    const track = (id: string) => ({
+      table: "track",
+      key: [{ column: "id", value: id }],
+    });
+    const album = { table: "album", key: [{ column: "id", value: "a" }] };
+
+    it("deletes the base table's records, or the first table's", () => {
+      const groups = [
+        { table: "album", records: [album] },
+        { table: "track", records: [track("1"), track("2")] },
+      ];
+      expect(deletableGroup(groups, "track")).toBe(groups[1]);
+      expect(deletableGroup(groups, "artist")).toBe(groups[0]);
+      expect(deletableGroup([], "track")).toBeUndefined();
+    });
+
+    it("asks nothing when the selection identifies no records", () => {
+      app.actions.openTab({ id: "t", name: "t", definition: "{}" });
+      app.actions.selectTab("t");
+      const request = vi.spyOn(app.actions, "requestRecordDelete");
+      commands.actions.run("records.delete_selected");
+      expect(request).not.toHaveBeenCalled();
+      expect(commandDef("records.delete_selected").title).toBe(
+        "Records: Delete selected records",
+      );
+      expect(commandDef("records.delete_selected").defaultChord).toBeNull();
     });
   });
 

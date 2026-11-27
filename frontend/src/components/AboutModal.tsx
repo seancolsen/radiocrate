@@ -83,6 +83,46 @@ export function AboutDialog(props: {
       title="About RadioCrate"
       onClose={() => props.onClose()}
       width="420px"
+      footer={
+        confirming ? (
+          <>
+            {/* Backs out of the reload, not out of the dialog — which the ×
+                is for — so it stands apart, at the far left. */}
+            <button
+              type="button"
+              className="control text-ink hover:bg-hover mr-auto rounded-md"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="control bg-accent text-panel rounded-md"
+              onClick={() => props.onReloadFresh()}
+            >
+              Reload fresh copy
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="control text-ink hover:bg-hover rounded-md"
+              onClick={() => setConfirming(true)}
+            >
+              Reload fresh copy
+            </button>
+            <button
+              type="button"
+              disabled={props.checking ?? false}
+              className="control text-ink hover:bg-hover rounded-md disabled:opacity-40"
+              onClick={() => props.onCheck()}
+            >
+              Check for updates
+            </button>
+          </>
+        )
+      }
     >
       <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1">
         <Row
@@ -97,50 +137,14 @@ export function AboutDialog(props: {
         version={props.version}
         checking={props.checking ?? false}
       />
-      {confirming ? (
-        <>
-          <p className="text-ink mt-4 text-sm">
-            Download the app again from the server?{" "}
-            <span className="text-ink-weak">
-              Nothing on the server changes, and no settings or open tabs are
-              lost — but playback stops and unsaved record edits are discarded.
-            </span>
-          </p>
-          <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              className="control text-ink hover:bg-hover rounded-md"
-              onClick={() => setConfirming(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="control bg-accent text-panel rounded-md"
-              onClick={() => props.onReloadFresh()}
-            >
-              Reload fresh copy
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            className="control text-ink hover:bg-hover rounded-md"
-            onClick={() => setConfirming(true)}
-          >
-            Reload fresh copy
-          </button>
-          <button
-            type="button"
-            disabled={props.checking ?? false}
-            className="control text-ink hover:bg-hover rounded-md disabled:opacity-40"
-            onClick={() => props.onCheck()}
-          >
-            Check for updates
-          </button>
-        </div>
+      {confirming && (
+        <p className="text-ink mt-4 text-sm">
+          Download the app again from the server?{" "}
+          <span className="text-ink-weak">
+            Nothing on the server changes, and no settings or open tabs are lost
+            — but playback stops and unsaved record edits are discarded.
+          </span>
+        </p>
       )}
     </Modal>
   );

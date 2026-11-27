@@ -18,5 +18,4 @@
             - text: Delete 1 file record It would be left with no tracks.
             - checkbox "Delete 1 file record"
     - paragraph: In all, 36 records will be deleted.
-    - button "Cancel"
     - button "Delete"

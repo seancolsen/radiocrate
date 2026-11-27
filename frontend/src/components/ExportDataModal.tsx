@@ -72,7 +72,33 @@ export function ExportDataDialog(props: {
   const included = props.columns.filter((c) => c.included).length;
 
   return (
-    <Modal title="Export data" onClose={() => props.onClose()} width="480px">
+    <Modal
+      title="Export data"
+      onClose={() => props.onClose()}
+      width="480px"
+      footer={
+        <>
+          <button
+            type="button"
+            disabled={!props.canExport}
+            className={BUTTON_CLASS}
+            onClick={() => props.onCopy()}
+          >
+            <Icons.Copy className="size-4" />
+            Copy to clipboard
+          </button>
+          <button
+            type="button"
+            disabled={!props.canExport}
+            className="control bg-accent text-panel flex items-center gap-1.5 rounded-md disabled:opacity-40"
+            onClick={() => props.onDownload()}
+          >
+            <Icons.Download className="size-4" />
+            Download CSV
+          </button>
+        </>
+      }
+    >
       <form
         onSubmit={(e) => e.preventDefault()}
         className="flex flex-col gap-4"
@@ -152,26 +178,6 @@ export function ExportDataDialog(props: {
           {props.error}
         </p>
       )}
-      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-        <button
-          type="button"
-          disabled={!props.canExport}
-          className={BUTTON_CLASS}
-          onClick={() => props.onCopy()}
-        >
-          <Icons.Copy className="size-4" />
-          Copy to clipboard
-        </button>
-        <button
-          type="button"
-          disabled={!props.canExport}
-          className="control bg-accent text-panel flex items-center gap-1.5 rounded-md disabled:opacity-40"
-          onClick={() => props.onDownload()}
-        >
-          <Icons.Download className="size-4" />
-          Download CSV
-        </button>
-      </div>
     </Modal>
   );
 }

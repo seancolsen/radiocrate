@@ -41,7 +41,7 @@ export interface MenuApi {
  * the viewport caps its height. Shared with the one popup that looks like a
  * menu without being one (the record form's value suggestions). */
 export const MENU_SURFACE_CLASS =
-  "bg-panel border-edge fixed z-50 overflow-y-auto rounded-md border p-1 shadow-lg";
+  "bg-panel border-edge fixed z-50 overflow-y-auto rounded-md border p-1 shadow-menu";
 
 /** A menu's column layout. Every row lays its parts out in the same five
  * columns — the checkbox or radio, the icon, the label, the keyboard shortcut
@@ -402,9 +402,15 @@ export function MenuSubmenu(props: {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
+        // Highlighted while it has the focus, as any row is, and while the
+        // focus is in the submenu it opened (the panel is the row's next
+        // sibling): the trail back to where the submenu came from. Not merely
+        // while the submenu is open, which it stays for a moment after the
+        // pointer moves on to another row — that row takes the highlight
+        // alone.
         className={cx(
           ROW_CLASS,
-          "text-ink focus:bg-hover aria-expanded:bg-hover",
+          "text-ink focus:bg-hover [&:has(+[role=menu]:focus-within)]:bg-hover",
         )}
         onPointerDown={(e) => {
           pointerTypeRef.current = e.pointerType;

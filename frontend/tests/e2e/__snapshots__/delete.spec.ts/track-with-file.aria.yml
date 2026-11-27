@@ -20,5 +20,4 @@
             - text: Delete the audio file from disk Otherwise it stays, and the next scan adds it back.
             - checkbox "Delete the audio file from disk" [checked]
     - paragraph: /In all, \d+ records will be deleted\./
-    - button "Cancel"
     - button "Delete"

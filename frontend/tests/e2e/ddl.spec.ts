@@ -162,7 +162,7 @@ test("a table of the user's own is made, given a column, changed and deleted", a
     await expect(dialog.getByRole("alert")).toContainText(
       "place couldn't be changed to UUID",
     );
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.getByRole("button", { name: "Close" }).click();
     expect(await columnsOf(db, "concert")).toContain("place VARCHAR");
   });
 

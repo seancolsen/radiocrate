@@ -120,6 +120,7 @@ import {
   MenuToggleItem,
 } from "../../components/ui/Menu";
 import SettingsMenu from "../../components/SettingsMenu";
+import { Modal } from "../../components/ui/Modal";
 import ScrollArea from "../../components/ui/ScrollArea";
 import SidebarLeft from "../../components/ui/SidebarLeft";
 import NoTabsPage from "../../components/NoTabsPage";
@@ -1464,6 +1465,28 @@ export const STORIES: Record<string, Story> = {
       />
     ),
   },
+  // A dialog with more in it than the viewport has room for (the spec shoots
+  // it in a short one): capped to the viewport, its title row and footer on
+  // screen, its body scrolling between them, shaded where there's more below.
+  "modal/overflow": {
+    render: () => (
+      <Modal
+        title="A long dialog"
+        onClose={() => {}}
+        width="420px"
+        footer={
+          <button
+            type="button"
+            className="control bg-accent text-panel rounded-md"
+          >
+            Confirm
+          </button>
+        }
+      >
+        <Lorem heading="Body" lines={14} />
+      </Modal>
+    ),
+  },
 
   // ── The query toolbar ────────────────────────────────────────────────────
   // Saved query with nothing to undo, redo or save, no builder open: the
@@ -1594,7 +1617,7 @@ export const STORIES: Record<string, Story> = {
     render: () => <ActiveQueryToolbar />,
   },
   // What a new query shows where its rows would be until it's touched: the
-  // "Show all results" button.
+  // "Show all tracks" button.
   "query-page/new": {
     width: 640,
     height: 160,

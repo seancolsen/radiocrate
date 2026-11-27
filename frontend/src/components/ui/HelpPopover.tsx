@@ -118,7 +118,7 @@ function HelpPanel(props: {
       aria-label={props.label}
       tabIndex={-1}
       data-testid="help-popover"
-      className="bg-panel border-edge text-ink fixed top-0 left-0 z-50 w-[min(380px,calc(100vw-16px))] overflow-y-auto rounded-md border px-3.5 py-3 text-sm leading-5 shadow-lg outline-none"
+      className="bg-panel border-edge text-ink shadow-menu fixed top-0 left-0 z-50 w-[min(380px,calc(100vw-16px))] overflow-y-auto rounded-md border px-3.5 py-3 text-sm leading-5 outline-none"
     >
       {props.children}
     </div>,
