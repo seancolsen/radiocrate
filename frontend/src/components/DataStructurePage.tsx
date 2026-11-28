@@ -27,6 +27,7 @@ import {
   isTableHidden,
   orderTables,
 } from "../query/tableSettings";
+import { selectPresetsReady } from "../stores/app";
 import { useApp, useAppActions } from "../stores/react";
 import PresetDeleteModal from "./PresetDeleteModal";
 import { ConstraintsNode } from "./structure/ConstraintNodes";
@@ -109,6 +110,8 @@ function TableNode(props: {
   const rowCount = useApp(
     (s) => tableSummary(s.tableSummaries.data, table)?.rowCount,
   );
+  // The tab opens on the table's default presets, so not before they're in.
+  const presetsReady = useApp(selectPresetsReady);
   const { openTableRecords } = useAppActions();
   return (
     <TreeNode
@@ -145,6 +148,7 @@ function TableNode(props: {
             icon={Icons.OpenInTab}
             size="sm"
             label={`Open all ${pluralOrRaw(table)} in new tab`}
+            disabled={!presetsReady}
             onClick={() => openTableRecords(table)}
           />
         )

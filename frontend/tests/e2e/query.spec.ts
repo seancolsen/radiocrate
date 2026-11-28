@@ -258,3 +258,74 @@ test("a new query opened before the presets load still gets its table's defaults
     .poll(() => app.grid.text())
     .toMatch(/^The Beatles\tLucy in the Sky With Diamonds\t1967\t/m);
 });
+
+// "Full Querydown" inlines the presets a query names into its text, so before
+// the presets are listed it would drop their sort, display and filter without
+// a word, and autosave the loss. Until they land it can't be chosen; after,
+// the full query carries every one of them.
+test("Full Querydown waits for the presets, then inlines every one the query names", async ({
+  page,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/rpc", async (route) => {
+    const body = route.request().postDataJSON() as { method?: string };
+    if (body.method === "preset.list") await held;
+    await route.fallback();
+  });
+  // Not `app.load()` or `app.openSource()`, which wait for the presets (a
+  // query isn't run without them).
+  const app = new App(page);
+  await page.goto("/?expose=1");
+  await page.waitForFunction(
+    () => window.__appStore?.state.sources.status === "ready",
+  );
+  await app.openExplorer();
+  await app.source("Tracks").click();
+  await expect.poll(() => app.activeTabName()).toBe("Tracks");
+
+  const openBase = async () => {
+    await toolbar(page).getByRole("button", { name: "Query actions" }).click();
+    await page.getByRole("menuitem", { name: "Base" }).click();
+  };
+  const fullQuerydown = page.getByRole("menuitemradio", {
+    name: "Full Querydown",
+  });
+  await openBase();
+  await expect(fullQuerydown).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  release();
+  await page.waitForFunction(
+    () => window.__appStore.state.presetsStatus === "ready",
+  );
+  // What the presets Tracks names say, now that they're in.
+  const named = await page.evaluate(() => {
+    const store = window.__appStore;
+    const { live } = store.queryTab(store.activeTabId()!)!;
+    const ids = [
+      ...live.filter.presets,
+      "preset" in live.sort ? live.sort.preset : null,
+      "preset" in live.display ? live.display.preset : null,
+    ];
+    return store.state.presets
+      .filter((p) => ids.includes(p.id))
+      .map((p) => p.definition.trim())
+      .filter((text) => text !== "");
+  });
+  expect(named.length).toBeGreaterThanOrEqual(2);
+
+  await openBase();
+  await fullQuerydown.click();
+  const full = await page.evaluate(() => {
+    const store = window.__appStore;
+    return store.queryTab(store.activeTabId()!)?.live.full ?? null;
+  });
+  expect(full).not.toBeNull();
+  for (const text of named) expect(full).toContain(text);
+  await look(page, "full-querydown");
+});

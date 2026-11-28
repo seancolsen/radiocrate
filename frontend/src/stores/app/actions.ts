@@ -352,6 +352,7 @@ import {
 } from "./persistence";
 import {
   selectEffectivePresets,
+  selectPresetsReady,
   selectPreset,
   selectCanConvertToPlaylist,
   selectExportText,
@@ -1045,7 +1046,8 @@ export interface AppActions extends TimelineActions {
   newQueryTab: () => void;
   /** Open every record of `table` in a new unsaved query tab, beside the
    * active one: the table's default sorting and display, and none of its
-   * default filter presets. */
+   * default filter presets. Does nothing until the presets have loaded
+   * (`presetsStatus`), since the defaults are read from them. */
   openTableRecords: (table: string) => void;
   /** Step `tabId`'s page back by one step of its undo history (see
    * `state/undoHistory.ts`): for the query page, back to the definition it ran
@@ -1263,10 +1265,14 @@ export interface AppActions extends TimelineActions {
 
   /** Move a tab's query onto another base table, keeping the hand-written filter
    * and reseeding everything else from the new table's default presets. Like
-   * any edit, it touches a pristine query, so its rows load. */
+   * any edit, it touches a pristine query, so its rows load. Does nothing until
+   * the presets have loaded (`presetsStatus`), since the defaults are read
+   * from them. */
   setBase: (tabId: string, table: string) => void;
   /** Flatten a tab's sectioned query into one hand-written Querydown query and
-   * open the editor on it. */
+   * open the editor on it. Until the presets have loaded, a sectioned query is
+   * left alone: the presets it names are inlined into the text, and missing
+   * ones would be dropped from it. */
   convertToFull: (tabId: string) => void;
   /** Replace a full-mode query's text. */
   setFullText: (tabId: string, text: string) => void;
@@ -6048,6 +6054,9 @@ export function createAppActions(
     },
     newQueryTab: () => openNewQuery(null),
     openTableRecords: (table) => {
+      // The table's defaults come from the presets: opened from none, the tab
+      // would show every raw column, and nothing fills them in later.
+      if (!selectPresetsReady(get())) return;
       const { presets, tabs, activeTabId } = get();
       const def = definitionForBase(table, presets);
       def.filter = { custom: "", presets: [] };
@@ -6267,6 +6276,9 @@ export function createAppActions(
       // otherwise it would silently throw away the sort and display the user
       // built on it. (In full mode there's always something to do: leave it.)
       if (live.full == null && live.base === table) return;
+      // The new table's defaults come from the presets: rebased onto none, the
+      // query would show every raw column, and nothing fills them in later.
+      if (!selectPresetsReady(get())) return;
       const rebased = rebasedDefinition(live, table, get().presets);
       set((s) => {
         pageDraft(s, tabId).fullEditorOpen = false;
@@ -6276,6 +6288,10 @@ export function createAppActions(
     convertToFull: (tabId) => {
       const t = selectQueryTab(get(), tabId);
       if (!t) return;
+      // The presets the query names are inlined into the text, so converting
+      // before they've loaded would silently drop their sort, display and
+      // filter, and autosave the loss.
+      if (t.live.full == null && !selectPresetsReady(get())) return;
       // Show the editor either way — for an already-full query that's all the
       // menu entry can still do.
       set((s) => {

@@ -31,7 +31,8 @@ import {
 } from "../../query/structure";
 import { FIXTURE_SCHEMA_JSON } from "../../dev/recordFixture";
 import { PLAYLIST_SOURCE } from "../../dev/fixtures";
-import type { QueryDefinition } from "../../query/definition";
+import { castDraft } from "immer";
+import { cloneDefinition, type QueryDefinition } from "../../query/definition";
 
 // `settingSet`/`settingDelete`/`dml`, the query-tree writes and the preset writes are the only
 // api-client calls the tests below exercise directly; every other export is used as-is (its return value
@@ -2674,9 +2675,11 @@ describe("a new query", () => {
   const running = () => bundle.store.getState().pages[id]?.running ?? false;
   const pristine = () => selectIsPristine(bundle.store.getState(), id);
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers();
     bundle = createAppStore(fakeEnv());
+    // `setBase` waits for the presets (none, here).
+    await bundle.actions.loadPresets();
     bundle.actions.newQueryTab();
     id = bundle.store.getState().activeTabId!;
   });
@@ -2872,6 +2875,139 @@ describe("a new query opened before the presets load", () => {
       .mock.calls.map(([p]) => JSON.parse(p.definition) as unknown);
     expect(written).toEqual([DEFAULTS]);
     expect(tab().saved).toEqual(DEFAULTS);
+  });
+});
+
+// The presets arrive with `preset.list`, which nothing waits for at boot. The
+// actions that read a definition out of them, once, do nothing until then:
+// against none, they'd drop or never fill in what the presets say.
+describe("before the presets load", () => {
+  const preset = (
+    id: string,
+    section: "filter" | "sort" | "display",
+    definition: string,
+    baseTable = "track",
+  ) => ({
+    id,
+    name: id,
+    baseTable,
+    section,
+    definition,
+    filterStrategy: "querydown" as const,
+    isDefault: true,
+    createdAt: 0,
+    modifiedAt: 0,
+  });
+  const PRESETS = [
+    preset("f", "filter", "rating:>0"),
+    preset("s", "sort", "\\title"),
+    preset("d", "display", "title artist"),
+    preset("d-album", "display", "title year", "album"),
+  ];
+  const PRESET_QUERY: QueryDefinition = {
+    base: "track",
+    filter: { custom: "jazz", presets: ["f"] },
+    sort: { preset: "s" },
+    display: { preset: "d" },
+  };
+
+  let bundle: AppStoreBundle;
+  let id: string;
+  const state = () => bundle.store.getState();
+  const tab = () => selectQueryTab(state(), id)!;
+  /** `preset.list` answering with `presets`. */
+  const land = async (presets = PRESETS) => {
+    vi.mocked(presetList).mockResolvedValueOnce(presets);
+    await bundle.actions.loadPresets();
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    bundle = createAppStore(fakeEnv());
+    expect(state().presetsStatus).toBe("loading");
+    bundle.actions.newQueryTab();
+    id = state().activeTabId!;
+  });
+  afterEach(() => {
+    bundle.dispose();
+    vi.useRealTimers();
+  });
+
+  /** Puts `def` on the tab, as a saved query that names presets opens. */
+  const holding = (def: QueryDefinition) =>
+    bundle.store.setState((s) => {
+      const t = s.tabs.find((x) => x.id === id);
+      if (t?.kind === "query") {
+        t.live = castDraft(cloneDefinition(def));
+        t.saved = castDraft(cloneDefinition(def));
+        t.pristine = undefined;
+      }
+    });
+
+  describe("Full Querydown", () => {
+    it("leaves a query naming presets as it is", () => {
+      holding(PRESET_QUERY);
+      bundle.actions.convertToFull(id);
+      expect(tab().live).toEqual(PRESET_QUERY);
+      expect(state().pages[id]?.fullEditorOpen).toBe(false);
+    });
+
+    it("inlines the presets once they've landed", async () => {
+      holding(PRESET_QUERY);
+      bundle.actions.convertToFull(id);
+      await land();
+      bundle.actions.convertToFull(id);
+      expect(tab().live.full).toBe(
+        "#track\njazz\nrating:>0\n\\title\ntitle artist",
+      );
+      expect(state().pages[id]?.fullEditorOpen).toBe(true);
+    });
+
+    it("still opens the editor of a query that's already full", () => {
+      holding({ ...PRESET_QUERY, full: "#track" });
+      bundle.actions.convertToFull(id);
+      expect(tab().live.full).toBe("#track");
+      expect(state().pages[id]?.fullEditorOpen).toBe(true);
+    });
+  });
+
+  describe("picking a base", () => {
+    it("leaves the query on its table", () => {
+      bundle.actions.setBase(id, "album");
+      expect(tab().live.base).toBe("track");
+      expect(selectIsPristine(state(), id)).toBe(true);
+    });
+
+    it("gives it the new table's defaults once they've landed", async () => {
+      await land();
+      bundle.actions.setBase(id, "album");
+      expect(tab().live).toEqual({
+        base: "album",
+        filter: { custom: "", presets: [] },
+        sort: { custom: "" },
+        display: { preset: "d-album" },
+      });
+    });
+  });
+
+  describe("opening all of a table's records", () => {
+    it("opens no tab", () => {
+      const tabs = state().tabs.length;
+      bundle.actions.openTableRecords("album");
+      expect(state().tabs).toHaveLength(tabs);
+      expect(state().activeTabId).toBe(id);
+    });
+
+    it("opens it on the table's defaults once they've landed", async () => {
+      await land();
+      bundle.actions.openTableRecords("album");
+      expect(selectQueryTab(state(), state().activeTabId!)?.live).toEqual({
+        base: "album",
+        filter: { custom: "", presets: [] },
+        sort: { custom: "" },
+        display: { preset: "d-album" },
+      });
+    });
   });
 });
 
@@ -6702,8 +6838,9 @@ describe("custom comparisons", () => {
 });
 
 describe("openTableRecords", () => {
-  it("opens every record of the table beside the active tab, with none of its default filters", () => {
+  it("opens every record of the table beside the active tab, with none of its default filters", async () => {
     const bundle = createAppStore(fakeEnv());
+    await bundle.actions.loadPresets();
     bundle.actions.newQueryTab();
     const first = bundle.store.getState().activeTabId;
     bundle.actions.openTableRecords("album");
