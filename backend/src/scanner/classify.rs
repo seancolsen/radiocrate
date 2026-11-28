@@ -46,6 +46,13 @@ fn normalize_path(path: &Path, canonical_root: &Path) -> String {
     )
 }
 
+/// Where a path as `file.path` stores it (`./Album/x.flac`, relative to the collection root, or
+/// absolute when [`normalize_path`] couldn't make it relative) is on disk. Never resolved against
+/// the working directory, which needn't be the collection root.
+fn stored_path_on_disk(stored: &str, canonical_root: &Path) -> PathBuf {
+    canonical_root.join(stored.strip_prefix("./").unwrap_or(stored))
+}
+
 fn hash_file(path: &Path) -> Option<[u8; 32]> {
     let data = fs::read(path).ok()?;
     Some(*blake3::hash(&data).as_bytes())
@@ -107,7 +114,9 @@ fn classify_file(
 
     if let Some(entries) = existing.by_hash.get(&hash) {
         for (id, original_path) in entries {
-            if !Path::new(original_path).exists() {
+            // A known file with this content is gone from where it was: this is it, moved. If
+            // it's still there, this is a copy, and a track of its own.
+            if !stored_path_on_disk(original_path, canonical_root).exists() {
                 return Some(FileClassification::Moved {
                     id: *id,
                     path: path_str,
@@ -215,4 +224,123 @@ pub fn classify_all(collection_path: &Path, existing: &ExistingFiles) -> ScanRes
         .collect();
 
     aggregate(classifications)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// A collection of its own for one test, removed when dropped.
+    struct Collection(PathBuf);
+
+    impl Collection {
+        fn new(name: &str) -> Collection {
+            let dir = std::env::temp_dir()
+                .join(format!("radiocrate-classify-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Collection(fs::canonicalize(dir).unwrap())
+        }
+
+        fn path(&self, relative: &str) -> PathBuf {
+            self.0.join(relative)
+        }
+
+        /// Writes a short, silent WAV at `relative`.
+        fn write_wav(&self, relative: &str) {
+            let path = self.path(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let frames: u32 = 800;
+            let data_len = frames * 2;
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(b"RIFF");
+            bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+            bytes.extend_from_slice(b"WAVEfmt ");
+            bytes.extend_from_slice(&16_u32.to_le_bytes());
+            bytes.extend_from_slice(&1_u16.to_le_bytes()); // PCM
+            bytes.extend_from_slice(&1_u16.to_le_bytes()); // mono
+            bytes.extend_from_slice(&8000_u32.to_le_bytes());
+            bytes.extend_from_slice(&16000_u32.to_le_bytes());
+            bytes.extend_from_slice(&2_u16.to_le_bytes());
+            bytes.extend_from_slice(&16_u16.to_le_bytes());
+            bytes.extend_from_slice(b"data");
+            bytes.extend_from_slice(&data_len.to_le_bytes());
+            bytes.resize(bytes.len() + data_len as usize, 0);
+            fs::write(path, bytes).unwrap();
+        }
+
+        /// What the database would hold after scanning the file at `relative`: its record, as
+        /// the scanner loads one.
+        fn known(&self, relative: &str, id: Uuid) -> ExistingFiles {
+            let path = self.path(relative);
+            let meta = fs::metadata(&path).unwrap();
+            let mtime = meta
+                .modified()
+                .unwrap()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_micros() as i64;
+            let hash = hash_file(&path).unwrap();
+            let stored = format!("./{relative}");
+            ExistingFiles {
+                by_path: HashMap::from([(stored.clone(), (id, hash, meta.len(), mtime))]),
+                by_hash: HashMap::from([(hash, vec![(id, stored)])]),
+            }
+        }
+    }
+
+    impl Drop for Collection {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    // The working directory of a test is the crate's, not the collection's, as a server's
+    // needn't be: a stored path tested against it would never exist.
+
+    #[test]
+    fn a_copy_of_a_known_file_is_new_while_the_original_stays() {
+        let collection = Collection::new("copy");
+        collection.write_wav("Album/01.wav");
+        let id = Uuid::new_v4();
+        let existing = collection.known("Album/01.wav", id);
+        fs::create_dir_all(collection.path("Favorites")).unwrap();
+        fs::copy(
+            collection.path("Album/01.wav"),
+            collection.path("Favorites/01.wav"),
+        )
+        .unwrap();
+
+        let results = classify_all(&collection.0, &existing);
+
+        assert!(results.moved.is_empty(), "the copy was taken for a move");
+        assert_eq!(results.skipped, vec!["./Album/01.wav".to_string()]);
+        let new: Vec<&str> = results.new_files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(new, vec!["./Favorites/01.wav"]);
+    }
+
+    #[test]
+    fn a_known_file_gone_from_its_path_is_moved() {
+        let collection = Collection::new("move");
+        collection.write_wav("Album/01.wav");
+        let id = Uuid::new_v4();
+        let existing = collection.known("Album/01.wav", id);
+        fs::create_dir_all(collection.path("Favorites")).unwrap();
+        fs::rename(
+            collection.path("Album/01.wav"),
+            collection.path("Favorites/01.wav"),
+        )
+        .unwrap();
+
+        let results = classify_all(&collection.0, &existing);
+
+        assert!(results.new_files.is_empty());
+        let moved: Vec<(Uuid, &str)> = results
+            .moved
+            .iter()
+            .map(|m| (m.id, m.path.as_str()))
+            .collect();
+        assert_eq!(moved, vec![(id, "./Favorites/01.wav")]);
+    }
 }

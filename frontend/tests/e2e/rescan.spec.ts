@@ -265,22 +265,17 @@ test("a retagged file keeps the library's title after a re-scan", async ({
   expect(await trackLine(app, "Money (2023 Remaster)")).toBeNull();
 });
 
-// BUG: a byte-for-byte copy of a file steals the original's record instead of
-// becoming a track of its own. `classify_file` (`backend/src/scanner/classify.rs`)
-// treats an unknown path whose hash matches a known file as that file, moved,
-// when `Path::new(original_path).exists()` is false. But since paths are stored
-// relative to the collection (`./Fleetwood Mac - Rumours/02. Dreams.flac`),
-// that check resolves against the server's working directory, not the
-// collection root, so it's false for every file whenever the server wasn't
-// started from the collection. The original's record moves to the copy, the
-// original file is left with none, and the next re-scan moves it back.
+// A byte-for-byte copy of a known file is a track of its own: its content
+// matches a record, but that record's file is still where it was, so the copy
+// isn't the file moved. (`classify_file` once tested the stored path, relative
+// to the collection, against the server's working directory, so every copy
+// counted as a move whenever the server ran from anywhere else.)
 test("a copy of a file is a track of its own after a re-scan", async ({
   app,
   page,
   server,
   db,
 }) => {
-  test.fail();
   await app.openSource("Tracks");
   await expect(toolbar(page).getByText("63 tracks")).toBeVisible();
 
