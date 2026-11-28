@@ -157,6 +157,7 @@ import {
   type UndoStep,
 } from "../../state/undoHistory";
 import { dequeue, enqueue, type QueuePlace } from "../../state/playQueue";
+import { createTimelineActions, type TimelineActions } from "./timeline";
 import {
   addEntriesWrites,
   createPlaylistWrites,
@@ -524,7 +525,7 @@ export interface PreparedStep {
   landed?: () => void;
 }
 
-export interface AppActions {
+export interface AppActions extends TimelineActions {
   // Boot loads. `createStores()` runs these once; unit tests call them
   // directly.
   loadSources: () => Promise<void>;
@@ -3143,6 +3144,21 @@ export function createAppActions(
   // The audio engine, built on the first play so a session that never plays
   // anything creates no <audio> element and claims no OS media session.
   let audio: Player | undefined;
+
+  // The timeline manager, and the stretches of their files that tracks are
+  // (see `./timeline.ts`). What it needs of the playback helpers below is
+  // only called once they exist.
+  const timeline = createTimelineActions({
+    store,
+    player: () => audio,
+    syncTransport: () => syncTransport(),
+    loadMetadata: (id) => loadMetadata(id),
+    refreshPage: (tabId) => {
+      if (selectPageTab(get(), tabId)) runQuery(tabId);
+    },
+    showToast,
+    newId: newUuid,
+  });
   const engine = (): Player =>
     (audio ??= env.createPlayer(
       {
@@ -3154,6 +3170,7 @@ export function createAppActions(
       },
       () => get().audioQuality,
       logger,
+      (id) => timeline.regionOf(id),
     ));
 
   // The play order is the store's, and the engine only follows it: the
@@ -3325,6 +3342,9 @@ export function createAppActions(
         s.currentTrack.artists = meta.artists;
       }
     });
+    // The stretch of its file the track is, as it stands now: what the engine
+    // was going by may be from before an edit made somewhere else.
+    timeline.noteRegion(id, meta.region);
     audio?.setMetadata(
       meta.title,
       meta.artists.length > 0 ? meta.artists.join(", ") : null,
@@ -3391,8 +3411,10 @@ export function createAppActions(
     syncTransport();
   };
 
-  /** Tears down playback and empties the bar. */
+  /** Tears down playback and empties the bar. The timeline manager, which is
+   * the playing track's, goes with it. */
   const clearNowPlaying = () => {
+    timeline.dropTimeline();
     audio?.stop();
     continuation = [];
     set((s) => {
@@ -3404,6 +3426,9 @@ export function createAppActions(
   const playRow = (tabId: string, index: number) => {
     const id = selectTrackIdAt(get(), tabId, index);
     if (id === undefined) return;
+    // The timeline manager is the playing track's, which this replaces.
+    timeline.dropTimeline();
+    void actions.loadTrackRegions();
     // Playing a queued track is its turn come early.
     const queued = get().queuedTracks;
     const rest = dequeue(queued, [id]);
@@ -3425,6 +3450,8 @@ export function createAppActions(
   };
 
   const playTrackAlone = (id: string) => {
+    timeline.dropTimeline();
+    void actions.loadTrackRegions();
     const queued = get().queuedTracks;
     const rest = dequeue(queued, [id]);
     // No rows go on after it.
@@ -4565,6 +4592,7 @@ export function createAppActions(
   };
 
   const actions: AppActions = {
+    ...timeline.actions,
     loadSources: async () => {
       // Sources and folders load together: the explorer builds one tree of
       // both, which one list without the other would scramble.

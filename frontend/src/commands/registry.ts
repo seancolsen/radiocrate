@@ -33,6 +33,7 @@ export type CommandId =
   | "playback.previous_track"
   | "playback.seek_backward"
   | "playback.seek_forward"
+  | "playback.manage_timeline"
   | "queue.add_selected"
   | "queue.add_selected_next"
   | "queue.remove_selected"
@@ -220,6 +221,13 @@ export const ALL_COMMANDS: readonly CommandDef[] = [
     title: "Playback: Seek forward 10 seconds",
     when: "transport",
     defaultChord: chordOf("Right"),
+  },
+  // Unbound: it's a dialog raised now and then, from the bar's own menu.
+  {
+    id: "playback.manage_timeline",
+    title: "Playback: Manage timeline of active track",
+    when: "trackLoaded",
+    defaultChord: null,
   },
   // The queue's commands ship unbound: Alt+click (or a swipe right) is the
   // quick way to queue a row, and the row's context menu names them.

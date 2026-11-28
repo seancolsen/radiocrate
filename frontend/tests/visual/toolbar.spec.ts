@@ -349,15 +349,17 @@ test("a new query has no name and a Save button until it's saved", async ({
 test("a new query waits, filter focused, until it's touched, rebased or asked to show all", async ({
   page,
 }) => {
-  // Query runs, not the schema introspection or the contextual query list,
-  // which the app loads the same way as it starts.
+  // Query runs, not the schema introspection, the contextual query list or
+  // the tracks' stretches of their files, which the app loads the same way as
+  // it starts.
   const runs: string[] = [];
   page.on("request", (r) => {
     const sql = r.postData() ?? "";
     if (
       r.url().endsWith("/api/query") &&
       !sql.includes("'tables'") &&
-      !sql.includes("from metadata.contextual_query")
+      !sql.includes("from metadata.contextual_query") &&
+      !sql.includes("t.start_position is not null")
     ) {
       runs.push(sql);
     }

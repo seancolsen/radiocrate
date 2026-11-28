@@ -29,6 +29,8 @@ import {
   VETTED_PRESET_ID,
 } from "../fixtures";
 import { failDml, STUB_VERSION } from "./mockApi";
+import { STUB_WAVEFORM_SECS } from "../waveformFixture";
+import type { TimelineTrack } from "../../audio/timeline";
 import { useApp } from "../../stores/react";
 import { emptyCountResult, lemonadeGridResult } from "../gridFixture";
 import {
@@ -101,6 +103,7 @@ import QueryBuilder from "../../components/builder/QueryBuilder";
 import QueryResults from "../../components/QueryResults";
 import QueryToolbar from "../../components/QueryToolbar";
 import TabBar from "../../components/TabBar";
+import TimelineManager from "../../components/TimelineManager";
 import RecordEditorPanel from "../../components/RecordEditorPanel";
 import RecordPicker from "../../components/RecordPicker";
 import RowActionsMenu from "../../components/RowActionsMenu";
@@ -634,6 +637,64 @@ function seedPlayback(
     hasNext: true,
     buffered: [[0, 170]],
     ...playback,
+  });
+}
+
+/** A track on the timeline manager's file, as saved: `start` and `end` in
+ * seconds into the file, `null` at the file's own. */
+function timelineTrack(
+  id: string,
+  trackNumber: string,
+  title: string,
+  start: number | null,
+  end: number | null,
+): TimelineTrack {
+  return {
+    id,
+    added: false,
+    copyOf: null,
+    splitFrom: null,
+    title,
+    trackNumber,
+    start,
+    end,
+  };
+}
+
+/** Opens the timeline manager on the seeded track's file, holding `tracks`
+ * (the saved ones; `edited`, when given, is what the user has made of them),
+ * with `selected` the track whose markers are being set and the playhead
+ * `position` seconds into the file. The stub backend serves the waveform. */
+function seedTimeline(
+  stores: Stores,
+  tracks: TimelineTrack[],
+  options: {
+    selected?: string;
+    position?: number;
+    edited?: TimelineTrack[];
+  } = {},
+): void {
+  seedPlayback(stores, {
+    playing: false,
+    position: options.position ?? 74,
+    duration: STUB_WAVEFORM_SECS,
+    buffered: [],
+  });
+  stores.app.store.setState((s) => {
+    s.timeline = {
+      trackId: "seeded-track",
+      status: "ready",
+      error: null,
+      file: {
+        id: "seeded-file",
+        path: "./Sylvan Esso/What Now/07. Uncatena.flac",
+        duration: STUB_WAVEFORM_SECS,
+      },
+      saved: castDraft(tracks),
+      tracks: castDraft(options.edited ?? tracks),
+      selected: options.selected ?? "seeded-track",
+      saving: false,
+    };
   });
 }
 
@@ -1337,7 +1398,7 @@ export const STORIES: Record<string, Story> = {
   // The same menu with tracks queued, which adds "Clear queue".
   "now-playing/menu-queued": {
     width: 200,
-    height: 120,
+    height: 150,
     setup: (stores) => {
       seedPlayback(stores);
       const { result, lineage } = lemonadeGridResult({
@@ -1347,7 +1408,7 @@ export const STORIES: Record<string, Story> = {
       stores.app.actions.queueRows(LEMONADE.id, [3], "last");
     },
     render: () => (
-      <Menu defaultOpen width="130px" trigger={() => null}>
+      <Menu defaultOpen width="170px" trigger={() => null}>
         <PlaybackActionsMenu />
       </Menu>
     ),
@@ -1355,14 +1416,65 @@ export const STORIES: Record<string, Story> = {
   // Its overflow menu on its own. "Locate" is disabled: the seeded track is
   // deliberately left unlocated in the results (see `seedPlayback`).
   "now-playing/menu": {
-    width: 160,
-    height: 90,
+    width: 200,
+    height: 120,
     setup: (stores) => seedPlayback(stores),
     render: () => (
-      <Menu defaultOpen width="130px" trigger={() => null}>
+      <Menu defaultOpen width="170px" trigger={() => null}>
         <PlaybackActionsMenu />
       </Menu>
     ),
+  },
+
+  // ── The timeline manager ─────────────────────────────────────────────────
+  // One track on its file, with an intro and an outro cropped off: both
+  // markers in from the ends, the cropped audio drawn faint.
+  "timeline/cropped": {
+    setup: (stores) =>
+      seedTimeline(stores, [
+        timelineTrack("seeded-track", "7", "Uncatena", 52.4, 231.75),
+      ]),
+    render: () => <TimelineManager />,
+  },
+  // A file holding three songs. The second is selected, so its markers are
+  // the ones that can be dragged; the third was cut out of it a moment ago
+  // and isn't saved yet.
+  "timeline/tracks": {
+    setup: (stores) => {
+      const saved = [
+        timelineTrack("seeded-track", "7", "Uncatena", null, 96.2),
+        timelineTrack("track-b", "7.1", "Signal", 96.2, null),
+      ];
+      seedTimeline(stores, saved, {
+        selected: "track-b",
+        position: 120,
+        edited: [
+          saved[0]!,
+          { ...saved[1]!, end: 171.5 },
+          {
+            ...timelineTrack("track-c", "7.2", "New track", 171.5, null),
+            added: true,
+            copyOf: "track-b",
+            splitFrom: "track-b",
+          },
+        ],
+      });
+    },
+    render: () => <TimelineManager />,
+  },
+  // Three saved songs on a phone, which the test sizes the viewport for: the
+  // dialog fills the screen, the markers' rows stack, and the tracks scroll
+  // under them. The gesture tests work on this one too.
+  "timeline/phone": {
+    setup: (stores) => {
+      const saved = [
+        timelineTrack("seeded-track", "7", "Uncatena", null, 96.2),
+        timelineTrack("track-b", "7.1", "Signal", 96.2, 171.5),
+        timelineTrack("track-c", "7.2", "Kick Jump Twist", 171.5, null),
+      ];
+      seedTimeline(stores, saved, { selected: "track-b", position: 120 });
+    },
+    render: () => <TimelineManager />,
   },
 
   // ── The command palette ──────────────────────────────────────────────────

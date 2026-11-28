@@ -3,6 +3,7 @@ import {
   type AudioQualityPref,
   type EngineEvents,
   type Player,
+  type TrackRegion,
 } from "../audio/engine";
 import { openChangeStream, type OpenChangeStream } from "../api/events";
 import type { Logger } from "../log/log";
@@ -31,11 +32,14 @@ export interface AppEnv {
    * {@link AppEnv.writeClipboardText}: the save dialog needs the gesture too. */
   saveTextFile: (name: string, text: string, type: string) => Promise<boolean>;
   /** Builds what plays the tracks: the audio engine, with its two hidden
-   * `<audio>` elements and the OS media session. Called on the first play. */
+   * `<audio>` elements and the OS media session. Called on the first play.
+   * `regionOf` says which stretch of its file a track is, for the tracks that
+   * aren't their whole file. */
   createPlayer: (
     events: EngineEvents,
     getQuality: () => AudioQualityPref,
     logger: Logger,
+    regionOf: (id: string) => TrackRegion | undefined,
   ) => Player;
   /** What the log says about where the app is running (its build, the
    * browser, whether it's installed, visible and online), one fact a line —
@@ -111,8 +115,8 @@ export function browserEnv(): AppEnv {
     },
     writeClipboardText: (text) => navigator.clipboard.writeText(text),
     saveTextFile,
-    createPlayer: (events, getQuality, logger) =>
-      new AudioEngine(events, getQuality, logger),
+    createPlayer: (events, getQuality, logger, regionOf) =>
+      new AudioEngine(events, getQuality, logger, regionOf),
     describeEnvironment,
     openChangeStream: (handlers) => openChangeStream(handlers),
   };

@@ -39,6 +39,7 @@ export class FakePlayer implements Player {
   }
 
   skipNext(): void {
+    if (this.inspecting) return;
     const next = this.queue.shift();
     if (next === undefined) return;
     if (this.current !== undefined) this.history.push(this.current);
@@ -47,6 +48,7 @@ export class FakePlayer implements Player {
   }
 
   skipPrevious(): void {
+    if (this.inspecting) return;
     const prev = this.history.pop();
     if (prev === undefined) return;
     if (this.current !== undefined) this.queue.unshift(this.current);
@@ -55,8 +57,14 @@ export class FakePlayer implements Player {
   }
 
   /** The playing track reaches its end: it's logged, and the next one starts,
-   * or there's none and the queue has run dry. */
+   * or there's none and the queue has run dry. While the whole file is being
+   * played, it only stops, as the engine does. */
   end(): void {
+    if (this.inspecting) {
+      this.isPlaying = false;
+      this.events.onTransport();
+      return;
+    }
     if (this.current !== undefined) this.events.onPlayCompleted(this.current);
     if (this.queue.length === 0) this.events.onQueueDry();
     else this.skipNext();
@@ -70,10 +78,30 @@ export class FakePlayer implements Player {
   }
   seek(): void {}
   stop(): void {
+    this.inspecting = false;
     this.current = undefined;
     this.history = [];
     this.queue = [];
     this.isPlaying = false;
+  }
+  /** Whether the whole file is being played (the timeline manager is
+   * open). */
+  inspecting = false;
+  /** The last stretch the timeline manager asked to hear. */
+  range: { from: number; until: number | null } | undefined;
+  /** How many times the engine was told the tracks' stretches changed. */
+  regionChanges = 0;
+
+  inspect(on: boolean): void {
+    this.inspecting = on;
+  }
+  playRange(from: number, until: number | null): void {
+    this.range = { from, until };
+    this.position = from;
+    this.isPlaying = true;
+  }
+  regionsChanged(): void {
+    this.regionChanges++;
   }
   setMetadata(): void {}
   logSettings(): void {}

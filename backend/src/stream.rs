@@ -129,11 +129,12 @@ fn format_content_type(format: &str) -> &'static str {
     }
 }
 
-struct TrackFile {
-    path: PathBuf,
+/// A track's audio file: where it is, and what the library says of it.
+pub(crate) struct TrackFile {
+    pub(crate) path: PathBuf,
     format: String,
     /// The file's length in seconds, as the scanner measured it.
-    duration: Option<f64>,
+    pub(crate) duration: Option<f64>,
 }
 
 fn resolve_path(collection_path: &Path, relative: &str) -> PathBuf {
@@ -179,30 +180,33 @@ fn lookup_track(state: &AppState, track_id: &str) -> Result<TrackFile, StatusCod
     })
 }
 
-pub async fn stream_track(
-    State(state): State<Arc<AppState>>,
-    AxumPath(track_id): AxumPath<String>,
-    Query(params): Query<StreamParams>,
-    request: Request,
-) -> Response {
+/// Finds the audio file of the track `track_id`, or the response that says why
+/// it can't be had: no such track, no such file on disk, or a database that
+/// couldn't be asked.
+pub(crate) async fn find_track(
+    state: &Arc<AppState>,
+    track_id: &str,
+) -> Result<TrackFile, Response> {
     // On a blocking thread, like every other handler's database work: the
     // connection lock can be held for a while (a checkpoint after a write, a
     // query streaming to a slow client), and waiting on it here would stall a
     // runtime worker and every request queued behind it.
     let lookup = {
-        let state = Arc::clone(&state);
-        let track_id = track_id.clone();
+        let state = Arc::clone(state);
+        let track_id = track_id.to_string();
         tokio::task::spawn_blocking(move || lookup_track(&state, &track_id)).await
     };
     let track = match lookup {
         Ok(Ok(t)) => t,
         Ok(Err(StatusCode::NOT_FOUND)) => {
-            return (StatusCode::NOT_FOUND, "track not found").into_response();
+            return Err((StatusCode::NOT_FOUND, "track not found").into_response());
         }
-        Ok(Err(status)) => return (status, "database error").into_response(),
+        Ok(Err(status)) => return Err((status, "database error").into_response()),
         Err(_) => {
             error!(track_id, "track lookup task panicked");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "track lookup panicked").into_response();
+            return Err(
+                (StatusCode::INTERNAL_SERVER_ERROR, "track lookup panicked").into_response()
+            );
         }
     };
 
@@ -211,8 +215,21 @@ pub async fn stream_track(
         // deleted without a rescan. A 404 tells the client; only the log says
         // which file, which is what makes it fixable.
         warn!(track_id, path = %track.path.display(), "track file missing on disk");
-        return (StatusCode::NOT_FOUND, "file not found on disk").into_response();
+        return Err((StatusCode::NOT_FOUND, "file not found on disk").into_response());
     }
+    Ok(track)
+}
+
+pub async fn stream_track(
+    State(state): State<Arc<AppState>>,
+    AxumPath(track_id): AxumPath<String>,
+    Query(params): Query<StreamParams>,
+    request: Request,
+) -> Response {
+    let track = match find_track(&state, &track_id).await {
+        Ok(track) => track,
+        Err(response) => return response,
+    };
 
     let should_transcode = params.quality == "opus128" && is_lossless(&track.format);
 

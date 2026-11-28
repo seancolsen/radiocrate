@@ -2,6 +2,7 @@
 // track shows, and the play log it writes.
 
 import type { DmlOperation } from "api-client";
+import type { TrackRegion } from "../audio/engine";
 import { isListLikeValue, runSql, stringifyArrowValue } from "./query";
 import { nowUtcText } from "../query/timestamps";
 
@@ -13,6 +14,9 @@ export interface TrackMetadata {
   /** The file's length in seconds, as the scanner measured it. A transcoded
    * stream carries no length of its own, so this is the only one it has. */
   duration: number | null;
+  /** The stretch of the file the track is, or `null` when it's the whole of
+   * it. */
+  region: TrackRegion | null;
 }
 
 /** Escapes a value for embedding in a single-quoted SQL literal. */
@@ -35,7 +39,8 @@ export async function fetchTrackMetadata(
     // `epoch` turns the INTERVAL into seconds as a DOUBLE, which Arrow JS
     // decodes natively (it can't decode DuckDB's intervals).
     `select t.id::text as id, t.title, a.artists, ` +
-    `epoch(f.duration) as duration ` +
+    `epoch(f.duration) as duration, t.file::text as file, ` +
+    `epoch(t.start_position) as start_at, epoch(t.end_position) as end_at ` +
     `from track t left join file f on f.id = t.file ` +
     `left join a on a.track = t.id ` +
     `where t.id = TRY_CAST('${sqlLiteral(trackId)}' as UUID);`;
@@ -47,7 +52,16 @@ export async function fetchTrackMetadata(
     const title = row["title"];
     const artists = row["artists"];
     const duration: unknown = row["duration"];
+    const file: unknown = row["file"];
+    const seconds = (value: unknown): number | null =>
+      typeof value === "number" && Number.isFinite(value) ? value : null;
+    const start = seconds(row["start_at"]);
+    const end = seconds(row["end_at"]);
     return {
+      region:
+        file != null && (start !== null || end !== null)
+          ? { file: stringifyArrowValue(file), start: start ?? 0, end }
+          : null,
       duration:
         typeof duration === "number" && Number.isFinite(duration)
           ? duration

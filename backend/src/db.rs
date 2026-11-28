@@ -126,6 +126,10 @@ const MIGRATIONS: &[Migration] = &[
         version: 23,
         sql: include_str!("migrations/0023.sql"),
     },
+    Migration {
+        version: 24,
+        sql: include_str!("migrations/0024.sql"),
+    },
 ];
 
 fn init_db_version_metadata(conn: &Connection) -> Result<(), duckdb::Error> {
@@ -333,6 +337,52 @@ mod tests {
         drop(conn);
         fs::remove_dir_all(&dir).unwrap();
         assert!(fresh);
+    }
+
+    /// Migration 0024: a track number can be a fraction, the whole numbers
+    /// there already are kept, and a column the user added to `track` comes
+    /// through (the table is altered, not rebuilt).
+    #[test]
+    fn migration_0024_makes_track_numbers_fractional() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_through(&mut conn, 23);
+        conn.execute_batch(
+            "ALTER TABLE track ADD COLUMN mood TEXT;
+             INSERT INTO track (id, file, title, track_number, mood)
+             VALUES (uuid(), uuid(), 'Whole', 12, 'calm'),
+                    (uuid(), uuid(), 'Unnumbered', NULL, NULL);",
+        )
+        .unwrap();
+        migrate_through(&mut conn, 24);
+
+        let kind: String = value(&conn, "SELECT typeof(track_number) FROM track LIMIT 1");
+        assert_eq!(kind, "DOUBLE");
+        let kept: (f64, String) = conn
+            .query_row(
+                "SELECT track_number, mood FROM track WHERE title = 'Whole'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, (12.0, "calm".to_string()));
+        let unnumbered: Option<f64> = value(
+            &conn,
+            "SELECT track_number FROM track WHERE title = 'Unnumbered'",
+        );
+        assert_eq!(unnumbered, None);
+
+        conn.execute_batch("UPDATE track SET track_number = 12.1 WHERE title = 'Unnumbered'")
+            .unwrap();
+        let ordered: String = value(
+            &conn,
+            "SELECT string_agg(title, ', ' ORDER BY track_number) FROM track",
+        );
+        assert_eq!(ordered, "Whole, Unnumbered");
+        let half: f64 = value(
+            &conn,
+            "SELECT track_number FROM track WHERE title = 'Unnumbered'",
+        );
+        assert!((half - 12.1).abs() < f64::EPSILON);
     }
 
     #[test]

@@ -58,7 +58,13 @@ export const BUILT_IN_COMPUTED_COLUMNS: Readonly<
     },
     { name: "year", expression: "album.year" },
     { name: "added", expression: "file.added" },
-    { name: "duration", expression: "file.duration" },
+    // The stretch of its file that the track is: from its start marker, or
+    // the start of the file, to its end marker, or the end of the file.
+    {
+      name: "duration",
+      expression:
+        "end_position|if_null(file.duration)|minus(start_position|if_null(0|seconds_to_duration))",
+    },
     { name: "play_count", expression: "#play" },
     { name: "tags", expression: "#tag.name%list_all(\\\\#track \\d)" },
   ],
@@ -78,7 +84,7 @@ export const BUILT_IN_COMPUTED_COLUMNS: Readonly<
     },
     {
       name: "duration",
-      expression: "#file.duration|seconds%sum|seconds_to_duration",
+      expression: "#track.duration|seconds%sum|seconds_to_duration",
     },
     { name: "added", expression: "#track.file.added%min" },
     { name: "first_play", expression: "#play.timestamp%min" },

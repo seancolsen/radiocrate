@@ -200,6 +200,9 @@ export const TABLE_SUMMARIES_FIXTURE: TableSummary[] = [
   summary("track", 12509, [
     ["id", 12509, 0],
     ["file", 12509, 0],
+    // Nearly every track is its whole file, with neither marker.
+    ["start_position", 14, 99.86],
+    ["end_position", 9, 99.9],
     ["title", 11876, 0],
     ["album", 1198, 4.21],
     ["disc_number", 4, 71.3],

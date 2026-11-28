@@ -395,6 +395,16 @@ export function trackStreamUrl(
   if (start) params.set(\"start\", String(start));
   const q = params.toString();
   return `/api/tracks/${encodeURIComponent(id)}/stream${q ? `?${q}` : \"\"}`;
+}
+
+/**
+ * The URL of the waveform of a track's audio file
+ * (`GET /api/tracks/{id}/waveform`): the whole file's, whatever stretch of it
+ * the track is. The body is binary, and arrives as the server decodes the
+ * file (see `backend/src/waveform.rs` for the format).
+ */
+export function trackWaveformUrl(id: string): string {
+  return `/api/tracks/${encodeURIComponent(id)}/waveform`;
 }";
 
     format!(

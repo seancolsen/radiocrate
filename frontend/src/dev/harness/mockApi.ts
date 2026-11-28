@@ -4,9 +4,10 @@ import {
   SOURCES_FIXTURE,
   TABLE_SUMMARIES_FIXTURE,
 } from "../fixtures";
+import { STUB_WAVEFORM_SECS, stubWaveform } from "../waveformFixture";
 
-// The harness's stand-in backend: a `fetch` patch answering the two endpoints
-// the app talks to, from the canned fixtures. It's installed by the harness
+// The harness's stand-in backend: a `fetch` patch answering the endpoints the
+// app talks to, from the canned fixtures. It's installed by the harness
 // entry alone — nothing in `main.tsx`'s import graph reaches this file — so the
 // real app is untouched and the visual specs need no route mocking of their own.
 
@@ -133,6 +134,9 @@ export function installMockApi(): void {
       });
     }
     if (url.includes("/api/query")) return new Response("");
+    if (/\/api\/tracks\/[^/]+\/waveform/.test(url)) {
+      return new Response(stubWaveform(STUB_WAVEFORM_SECS));
+    }
     return real(input, init);
   };
 }

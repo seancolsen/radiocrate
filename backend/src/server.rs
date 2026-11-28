@@ -151,6 +151,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/events", get(crate::changes::events))
         .route("/tracks/{id}/stream", get(crate::stream::stream_track))
+        .route(
+            "/tracks/{id}/waveform",
+            get(crate::waveform::track_waveform),
+        )
         .route("/reauth", get(reauth))
         .layer(CorsLayer::permissive())
         .with_state(state)

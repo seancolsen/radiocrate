@@ -129,6 +129,7 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     void app.actions.loadComputedColumns();
     void app.actions.loadCustomComparisons();
     void app.actions.loadContextualQueries();
+    void app.actions.loadTrackRegions();
     void commands.actions.loadKeymap();
   };
   if (live) void live.ready.then(boot);

@@ -315,6 +315,44 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
+  // The timeline manager on a track with its intro and outro cropped off:
+  // the waveform under its fixed playhead, the whole file in the strip below,
+  // and the track's two markers. Shot through the dialog (it portals out of
+  // the stage), once the stubbed waveform has arrived.
+  test(`timeline/cropped - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "timeline/cropped", colorScheme);
+    const dialog = page.getByRole("dialog", { name: "Manage timeline" });
+    await expect(dialog.getByText("Loading waveform…")).toBeHidden();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("timeline/cropped", colorScheme),
+    );
+  });
+
+  // A file holding three songs, the last of them just cut out of the second
+  // and not saved yet: each named over its stretch of the waveform, and
+  // listed below with its number and title.
+  test(`timeline/tracks - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "timeline/tracks", colorScheme);
+    const dialog = page.getByRole("dialog", { name: "Manage timeline" });
+    await expect(dialog.getByText("Loading waveform…")).toBeHidden();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("timeline/tracks", colorScheme),
+    );
+  });
+
+  // The same on a phone: everything still reachable in a narrow dialog.
+  test(`timeline/phone - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "timeline/phone", colorScheme, {
+      width: 375,
+      height: 667,
+    });
+    const dialog = page.getByRole("dialog", { name: "Manage timeline" });
+    await expect(dialog.getByText("Loading waveform…")).toBeHidden();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("timeline/phone", colorScheme),
+    );
+  });
+
   // The palette filtered by a typed query, which also drops the non-matching
   // commands. Shot through the dialog (it portals out of the stage).
   test(`command-palette/filtered - ${colorScheme}`, async ({ page }) => {

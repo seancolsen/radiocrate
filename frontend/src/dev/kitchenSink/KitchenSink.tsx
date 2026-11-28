@@ -1,10 +1,16 @@
 import {
+  useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type JSX,
   type ReactNode,
 } from "react";
 import { Icons } from "../../icons";
+import type { TimelineTrack as FileTrack } from "../../audio/timeline";
+import { TimelineView } from "../../audio/timelineView";
+import { Waveform } from "../../audio/waveform";
+import { STUB_WAVEFORM_SECS, stubWaveform } from "../waveformFixture";
 import {
   defaultColumnMetadata,
   type ColumnMetadata,
@@ -856,6 +862,92 @@ function NowPlayingParts(): JSX.Element {
   );
 }
 
+/** The tracks the timeline specimen marks out on its file: one before the
+ * selected one, the selected one, and a stretch after it that no track
+ * covers. */
+const TIMELINE_TRACKS: readonly FileTrack[] = [
+  {
+    id: "a",
+    added: false,
+    copyOf: null,
+    splitFrom: null,
+    title: "Uncatena",
+    trackNumber: "7",
+    start: null,
+    end: 96,
+  },
+  {
+    id: "b",
+    added: false,
+    copyOf: null,
+    splitFrom: null,
+    title: "Signal",
+    trackNumber: "7.1",
+    start: 96,
+    end: 150,
+  },
+];
+
+/** The timeline manager's waveform and the strip under it, as its canvas
+ * view paints them: still, with the playhead part-way through the selected
+ * track. */
+function TimelineSpecimen(): JSX.Element {
+  const mainRef = useRef<HTMLCanvasElement>(null);
+  const overviewRef = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    const overview = overviewRef.current;
+    if (!main || !overview) return;
+    const view = new TimelineView(main, overview, {
+      position: () => 124,
+      seek: () => {},
+      pick: () => {},
+      moveMarker: () => {},
+      scrubbing: () => {},
+      zoomed: () => {},
+    });
+    const waveform = new Waveform();
+    waveform.append(stubWaveform(STUB_WAVEFORM_SECS));
+    waveform.complete = true;
+    view.setState({
+      waveform,
+      duration: STUB_WAVEFORM_SECS,
+      tracks: TIMELINE_TRACKS,
+      selected: "b",
+    });
+    // The canvas holds the colors it was painted with, so a hot update to
+    // app.css has it read them again.
+    const offHot = subscribeToHotUpdates(() => view.refreshTheme());
+    return () => {
+      offHot();
+      view.destroy();
+    };
+  }, []);
+  return (
+    <div className="border-edge w-[420px] overflow-hidden rounded-md border">
+      <canvas ref={mainRef} className="block h-32 w-full" />
+      <canvas
+        ref={overviewRef}
+        className="border-edge block h-8 w-full border-t"
+      />
+    </div>
+  );
+}
+
+/** The timeline manager's canvas: the selected track in the accent, another
+ * track in gray, and the audio no track covers faint. */
+function TimelineParts(): JSX.Element {
+  return (
+    <Section title="Timeline manager">
+      <Row>
+        <Specimen caption="waveform: a track, the selected track, uncovered audio">
+          <TimelineSpecimen />
+        </Specimen>
+      </Row>
+    </Section>
+  );
+}
+
 const ARTIST_HIT = {
   kind: "artist" as const,
   id: "artist",
@@ -978,6 +1070,7 @@ export default function KitchenSink(props: { theme: Theme }): JSX.Element {
       <Surfaces />
       <FindAndReplace />
       <NowPlayingParts />
+      <TimelineParts />
       <GlobalSearchParts />
       <Messages />
     </div>

@@ -11,6 +11,7 @@ import type {
   TableSummary,
 } from "api-client";
 import type { AudioQualityPref, LoadedRange } from "../../audio/engine";
+import type { TimelineTrack } from "../../audio/timeline";
 import type { FilterStrategy } from "../../query/filterStrategy";
 import type { TreeItemRef } from "../../query/explorerTree";
 import type { LineageMapping } from "../../query/lineage";
@@ -356,6 +357,31 @@ export const IDLE_PLAYBACK: PlaybackState = {
   buffered: [],
   error: null,
 };
+
+/** The timeline manager, open on the audio file the playing track plays from:
+ * the tracks on that file, each a stretch of it, as the user is marking them
+ * out. While it's open the engine plays the whole file ({@link PlaybackState}
+ * is the file's then, not the track's), and the now-playing bar gives way to
+ * it. Nothing here is saved until the user saves. */
+export interface TimelineState {
+  /** The track it was opened from, which stays the playing track whatever
+   * part of the file is heard. */
+  trackId: string;
+  /** Whether the file's tracks have been read yet, or couldn't be. */
+  status: "loading" | "ready" | "error";
+  /** Why the tracks couldn't be read, or couldn't be saved. */
+  error: string | null;
+  /** The file, once read. Its `duration` is the library's, in seconds. */
+  file: { id: string; path: string; duration: number | null } | null;
+  /** The file's tracks as last read from the library. */
+  saved: readonly TimelineTrack[];
+  /** The same, as edited: what's drawn, and what Save writes. */
+  tracks: readonly TimelineTrack[];
+  /** The track whose markers are being set. */
+  selected: string;
+  /** Whether a save is in flight. */
+  saving: boolean;
+}
 
 /** A request to bring a result row into view (the "Locate" action). Carried as a
  * seq-stamped state slot rather than a one-shot signal: it's an event, and
@@ -750,6 +776,8 @@ export interface AppState {
   rpcError: RpcErrorNotice | null;
   /** The confirmation on screen, if any (see {@link Toast}). */
   toast: Toast | null;
+  /** The timeline manager, while it's open (see {@link TimelineState}). */
+  timeline: TimelineState | null;
   /** The track in the now-playing bar (null when nothing is loaded). */
   currentTrack: CurrentTrack | null;
   /** Transport state for that track. */
@@ -985,6 +1013,7 @@ export function initialState(env: AppEnv): AppState {
     rescanning: false,
     rpcError: null,
     toast: null,
+    timeline: null,
     currentTrack: null,
     playback: IDLE_PLAYBACK,
     queuedTracks: [],

@@ -978,7 +978,9 @@ test.describe("rearranging fields", () => {
   }) => {
     const stage = await loaded(page);
     const before = await fieldNames(stage);
-    expect(before.slice(0, 3)).toEqual(["id", "file", "title"]);
+    // `title` comes after `file`, with the track's two positions in between.
+    expect(before.slice(0, 2)).toEqual(["id", "file"]);
+    expect(before.indexOf("title")).toBeGreaterThan(1);
 
     await dragLabel(page, stage, "title", "file", 0.1);
     expect(await fieldNames(stage)).toEqual(before);

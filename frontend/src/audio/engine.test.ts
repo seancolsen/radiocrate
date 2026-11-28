@@ -1183,3 +1183,383 @@ describe("the keep-alive's silence", () => {
     expect(bytes.slice(44).every((b) => b === 0x80)).toBe(true);
   });
 });
+
+describe("a track that is part of its file", () => {
+  /** An engine told that `t1` is the first 100 seconds of file `f`, `t2` the
+   * rest of it, and `t3` a stretch (20–80 s) of another file, `g`. */
+  function setupRegions(
+    regions: Record<
+      string,
+      { file: string; start: number; end: number | null }
+    > = {
+      t1: { file: "f", start: 0, end: 100 },
+      t2: { file: "f", start: 100, end: null },
+      t3: { file: "g", start: 20, end: 80 },
+    },
+  ) {
+    quality = "higher";
+    const events = {
+      onTrackChange: vi.fn(),
+      onPlayCompleted: vi.fn(),
+      onQueueDry: vi.fn(),
+      onTransport: vi.fn(),
+      onStreamRequest: vi.fn(),
+    };
+    const engine = new AudioEngine(
+      events,
+      () => quality,
+      undefined,
+      (id) => regions[id],
+    );
+    return { engine, events, regions };
+  }
+
+  /** Stages `el` as a file `length` seconds long, wholly downloaded, whose
+   * metadata has just loaded. */
+  function loaded(el: FakeAudio, length: number): void {
+    el.readyState = 4;
+    el.networkState = NETWORK_IDLE;
+    el.duration = length;
+    el.dispatchEvent(new Event("loadedmetadata"));
+  }
+
+  /** Stages `el` as playing along to `at` seconds into its file. */
+  function playTo(el: FakeAudio, at: number): void {
+    el.currentTime = at;
+    el.dispatchEvent(new Event("timeupdate"));
+  }
+
+  it("starts where the track does, and counts from there", () => {
+    const { engine } = setupRegions();
+    engine.setQueue([], "t3", []);
+    const el = created[0]!;
+    expect(el.currentTime).toBe(20);
+    loaded(el, 200);
+    expect(engine.position).toBe(0);
+    expect(engine.duration).toBe(60);
+    playTo(el, 35);
+    expect(engine.position).toBe(15);
+    expect(engine.pastHalfway).toBe(false);
+    playTo(el, 50);
+    expect(engine.pastHalfway).toBe(true);
+  });
+
+  it("goes back to the start when the browser drops the position set early", () => {
+    const { engine } = setupRegions();
+    engine.setQueue([], "t3", []);
+    const el = created[0]!;
+    el.currentTime = 0; // as a browser that ignores it before the metadata
+    loaded(el, 200);
+    expect(el.currentTime).toBe(20);
+    expect(engine.position).toBe(0);
+  });
+
+  it("seeks within the track, not the file", () => {
+    const { engine } = setupRegions();
+    engine.setQueue([], "t3", []);
+    const el = created[0]!;
+    loaded(el, 200);
+    engine.seek(10);
+    expect(el.currentTime).toBe(30);
+    engine.seek(-50);
+    expect(el.currentTime).toBe(20);
+  });
+
+  it("ends at the track's end marker: a play, and the queue runs dry", () => {
+    const { engine, events } = setupRegions();
+    engine.setQueue([], "t3", []);
+    const el = created[0]!;
+    loaded(el, 200);
+    playTo(el, 79);
+    expect(events.onPlayCompleted).not.toHaveBeenCalled();
+    playTo(el, 80.02);
+    expect(events.onPlayCompleted).toHaveBeenCalledWith("t3");
+    expect(events.onQueueDry).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops on the mark by a timer, between the browser's time updates", () => {
+    vi.useFakeTimers();
+    try {
+      const { engine, events } = setupRegions();
+      engine.setQueue([], "t3", []);
+      const el = created[0]!;
+      loaded(el, 200);
+      playTo(el, 79.6);
+      expect(events.onQueueDry).not.toHaveBeenCalled();
+      // 0.4 s on, the audio has reached the marker; no `timeupdate` has come.
+      el.currentTime = 80;
+      vi.advanceTimersByTime(400);
+      expect(events.onQueueDry).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves on to the next track at the end marker", () => {
+    const { engine, events } = setupRegions();
+    engine.setQueue([], "t3", ["t1"]);
+    const el = created[0]!;
+    loaded(el, 200);
+    playTo(el, 80);
+    expect(events.onPlayCompleted).toHaveBeenCalledWith("t3");
+    expect(events.onTrackChange).toHaveBeenCalledWith("t1", "next");
+    expect(el.src).toBe("/api/tracks/t1/stream");
+  });
+
+  it("preloads the next track at its own start", () => {
+    const { engine } = setupRegions();
+    engine.setQueue([], "t1", ["t3"]);
+    const [active, standby] = created;
+    finishDownload(active!);
+    expect(standby!.src).toBe("/api/tracks/t3/stream");
+    expect(standby!.currentTime).toBe(20);
+  });
+
+  it("plays on into the next track when it's the next stretch of the same file", () => {
+    const { engine, events } = setupRegions();
+    engine.setQueue([], "t1", ["t2"]);
+    const [el, standby] = created;
+    loaded(el!, 250);
+    finishDownload(el!);
+    // The same audio: nothing to preload.
+    expect(standby!.src).not.toContain("/api/");
+
+    playTo(el!, 100);
+
+    expect(events.onPlayCompleted).toHaveBeenCalledWith("t1");
+    expect(events.onTrackChange).toHaveBeenCalledWith("t2", "next");
+    // Not reloaded, not sought: the stream just plays on.
+    expect(el!.src).toBe("/api/tracks/t1/stream");
+    expect(el!.currentTime).toBe(100);
+    expect(el!.paused).toBe(false);
+    expect(engine.position).toBe(0);
+    expect(engine.duration).toBe(150);
+  });
+
+  it("seeks within the file on a skip to another stretch of it", () => {
+    const { engine, events } = setupRegions();
+    engine.setQueue([], "t1", ["t2"]);
+    const el = created[0]!;
+    loaded(el, 250);
+    playTo(el, 30);
+    engine.skipNext();
+    expect(el.src).toBe("/api/tracks/t1/stream");
+    expect(el.currentTime).toBe(100);
+    expect(events.onPlayCompleted).not.toHaveBeenCalled();
+
+    engine.skipPrevious();
+    expect(el.src).toBe("/api/tracks/t1/stream");
+    expect(el.currentTime).toBe(0);
+    expect(events.onTrackChange).toHaveBeenLastCalledWith("t1", "previous");
+  });
+
+  it("follows a marker that's moved while the track plays", () => {
+    const { engine, regions } = setupRegions();
+    engine.setQueue([], "t3", []);
+    const el = created[0]!;
+    loaded(el, 200);
+    playTo(el, 25);
+    regions["t3"] = { file: "g", start: 40, end: 80 };
+    engine.regionsChanged();
+    expect(el.currentTime).toBe(40);
+    expect(engine.duration).toBe(40);
+  });
+
+  it("leaves a track with no markers exactly as it was", () => {
+    const { engine, events } = setupRegions({});
+    engine.setQueue([], "t1", ["t2"]);
+    const [el, standby] = created;
+    expect(el!.currentTime).toBe(0);
+    loaded(el!, 200);
+    finishDownload(el!);
+    expect(standby!.src).toBe("/api/tracks/t2/stream");
+    playTo(el!, 150);
+    expect(engine.position).toBe(150);
+    expect(engine.duration).toBe(200);
+    expect(events.onTrackChange).not.toHaveBeenCalled();
+  });
+
+  describe("while its file's timeline is managed", () => {
+    it("plays the whole file without interrupting what's playing", () => {
+      const { engine } = setupRegions();
+      engine.setQueue([], "t3", []);
+      const el = created[0]!;
+      loaded(el, 200);
+      playTo(el, 35);
+      engine.inspect(true);
+      expect(el.paused).toBe(false);
+      expect(el.currentTime).toBe(35);
+      expect(el.src).toBe("/api/tracks/t3/stream");
+      // Positions are the file's now.
+      expect(engine.position).toBe(35);
+      expect(engine.duration).toBe(200);
+      engine.seek(5);
+      expect(el.currentTime).toBe(5);
+    });
+
+    it("plays past the track's end marker", () => {
+      const { engine, events } = setupRegions();
+      engine.setQueue([], "t3", ["t1"]);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      playTo(el, 120);
+      expect(events.onTrackChange).not.toHaveBeenCalled();
+      expect(events.onPlayCompleted).not.toHaveBeenCalled();
+      expect(el.paused).toBe(false);
+    });
+
+    it("stops at the end of the file: no next track, and no play", () => {
+      const { engine, events } = setupRegions();
+      engine.setQueue([], "t3", ["t1"]);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      endAt(el, 200);
+      expect(events.onTrackChange).not.toHaveBeenCalled();
+      expect(events.onPlayCompleted).not.toHaveBeenCalled();
+      expect(events.onQueueDry).not.toHaveBeenCalled();
+      expect(engine.isPlaying).toBe(false);
+      expect(el.src).toBe("/api/tracks/t3/stream");
+    });
+
+    it("ignores next and previous", () => {
+      const { engine, events } = setupRegions();
+      engine.setQueue(["t2"], "t3", ["t1"]);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      engine.skipNext();
+      engine.skipPrevious();
+      expect(events.onTrackChange).not.toHaveBeenCalled();
+      expect(el.src).toBe("/api/tracks/t3/stream");
+    });
+
+    it("plays a stretch and stops on its end", () => {
+      const { engine, events } = setupRegions();
+      engine.setQueue([], "t3", ["t1"]);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.pause();
+      engine.inspect(true);
+
+      engine.playRange(75, 80);
+      expect(el.currentTime).toBe(75);
+      expect(el.paused).toBe(false);
+      playTo(el, 78);
+      expect(el.paused).toBe(false);
+      playTo(el, 80.1);
+      expect(el.paused).toBe(true);
+      // On the mark, wherever the last time update found it.
+      expect(el.currentTime).toBe(80);
+      expect(events.onTrackChange).not.toHaveBeenCalled();
+      expect(events.onPlayCompleted).not.toHaveBeenCalled();
+
+      // Played again from there, it isn't stopped a second time.
+      engine.play();
+      playTo(el, 90);
+      expect(el.paused).toBe(false);
+    });
+
+    it("plays on from a start with no stop", () => {
+      const { engine } = setupRegions();
+      engine.setQueue([], "t3", []);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      engine.playRange(20, null);
+      expect(el.currentTime).toBe(20);
+      playTo(el, 150);
+      expect(el.paused).toBe(false);
+    });
+
+    it("forgets a stop once the user seeks", () => {
+      const { engine } = setupRegions();
+      engine.setQueue([], "t3", []);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      engine.playRange(75, 80);
+      engine.seek(60);
+      playTo(el, 85);
+      expect(el.paused).toBe(false);
+    });
+
+    it("goes back to the track, still playing, when it's inside it", () => {
+      const { engine, events } = setupRegions();
+      engine.setQueue([], "t3", []);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      playTo(el, 50);
+      engine.inspect(false);
+      expect(el.paused).toBe(false);
+      expect(el.currentTime).toBe(50);
+      expect(engine.position).toBe(30);
+      expect(engine.duration).toBe(60);
+      expect(events.onPlayCompleted).not.toHaveBeenCalled();
+    });
+
+    it("goes back to the track's start when left outside it", () => {
+      const { engine, events } = setupRegions();
+      engine.setQueue([], "t3", ["t1"]);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      playTo(el, 150);
+      engine.inspect(false);
+      expect(el.currentTime).toBe(20);
+      expect(engine.position).toBe(0);
+      // Not the end of the track: nothing moved on.
+      expect(events.onTrackChange).not.toHaveBeenCalled();
+      expect(events.onPlayCompleted).not.toHaveBeenCalled();
+
+      engine.inspect(true);
+      engine.seek(5);
+      engine.inspect(false);
+      expect(el.currentTime).toBe(20);
+    });
+
+    it("goes back to the start, stopped, after the file ran out", () => {
+      const { engine, events } = setupRegions({});
+      engine.setQueue([], "t1", ["t2"]);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      endAt(el, 200);
+      engine.inspect(false);
+      expect(el.currentTime).toBe(0);
+      expect(engine.isPlaying).toBe(false);
+      expect(events.onTrackChange).not.toHaveBeenCalled();
+      expect(events.onPlayCompleted).not.toHaveBeenCalled();
+    });
+
+    it("plays by the markers as they are when it goes back", () => {
+      const { engine, regions } = setupRegions();
+      engine.setQueue([], "t3", []);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      playTo(el, 50);
+      regions["t3"] = { file: "g", start: 45, end: 120 };
+      engine.inspect(false);
+      expect(el.currentTime).toBe(50);
+      expect(engine.position).toBe(5);
+      expect(engine.duration).toBe(75);
+    });
+
+    it("counts no play when another track is played from there", () => {
+      const { engine, events } = setupRegions();
+      engine.setQueue([], "t3", []);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      playTo(el, 190);
+      engine.setQueue([], "t1", []);
+      expect(events.onPlayCompleted).not.toHaveBeenCalled();
+      // And the new track plays as a track again.
+      loaded(el, 250);
+      expect(engine.duration).toBe(100);
+    });
+  });
+});

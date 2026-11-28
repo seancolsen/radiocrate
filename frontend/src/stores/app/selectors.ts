@@ -899,6 +899,16 @@ export function selectTrackIdsOfRows(
   return trackIdsOfRows(s.pages[tabId]?.result, s.pages[tabId]?.lineage, rows);
 }
 
+/** The length, in seconds, of the audio file the timeline manager is open on:
+ * the library's, or failing that the one the engine has worked out (which,
+ * while the timeline manager is open, is the file's). `null` while neither is
+ * known, or with no timeline manager open. */
+export function selectTimelineDuration(s: AppState): number | null {
+  if (s.timeline === null) return null;
+  const known = s.timeline.file?.duration ?? null;
+  return known !== null && known > 0 ? known : s.playback.duration;
+}
+
 /** How many tracks are queued. */
 export function selectQueueLength(s: AppState): number {
   return s.queuedTracks.length;

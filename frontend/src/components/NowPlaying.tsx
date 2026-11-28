@@ -204,13 +204,15 @@ function Timeline(): JSX.Element {
 /** The now-playing bar: a round play/pause button on the left; beside it the
  * track's title and artists over the seek timeline (or, when the track
  * couldn't be played, why not), with Next and the overflow menu at the right
- * end of the title row. Renders nothing when no track is loaded. */
+ * end of the title row. Renders nothing when no track is loaded, or while the
+ * timeline manager is open on the track. */
 export default function NowPlaying(): JSX.Element | null {
   const track = useApp((s) => s.currentTrack);
   const playing = useApp((s) => s.playback.playing);
   const loading = useApp((s) => s.playback.loading);
   const error = useApp((s) => s.playback.error);
   const hasNext = useApp((s) => s.playback.hasNext);
+  const managingTimeline = useApp((s) => s.timeline !== null);
   const actions = useAppActions();
   const { triggerProps, tooltip } = useTooltip({
     // Play on a failed track loads it again.
@@ -218,7 +220,9 @@ export default function NowPlaying(): JSX.Element | null {
     command: "playback.toggle_play",
   });
 
-  if (!track) return null;
+  // The timeline manager takes the bar's place while it's open: the track's
+  // transport is in the dialog then.
+  if (!track || managingTimeline) return null;
 
   return (
     <div
@@ -259,7 +263,7 @@ export default function NowPlaying(): JSX.Element | null {
           <Menu
             side="above"
             align="end"
-            width="130px"
+            width="170px"
             trigger={(api) => (
               <IconButton
                 icon={Icons.More}

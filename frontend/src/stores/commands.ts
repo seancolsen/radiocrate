@@ -456,6 +456,9 @@ export function createCommandsStore(
       case "playback.seek_forward":
         app.actions.seekBy(SEEK_STEP_SECONDS);
         break;
+      case "playback.manage_timeline":
+        app.actions.openTimeline();
+        break;
       // Like the row menu's entries, these act on the selected rows.
       case "queue.add_selected":
         if (tabId)
@@ -685,6 +688,7 @@ export function createCommandsStore(
       a.presetSave !== null ||
       a.renaming !== null ||
       a.aboutOpen ||
+      a.timeline !== null ||
       a.globalSearch !== null ||
       selectRecordPickerOpen(forms.store.getState()) ||
       selectAnyMenuOpen(menus.store.getState())

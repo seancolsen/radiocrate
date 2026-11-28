@@ -158,10 +158,12 @@ export const FIXTURE_SCHEMA_JSON = JSON.stringify({
       [
         ["id", "UUID"],
         ["file", "UUID"],
+        ["start_position", "INTERVAL", true],
+        ["end_position", "INTERVAL", true],
         ["title", "VARCHAR"],
         ["album", "UUID", true],
         ["disc_number", "UTINYINT", true],
-        ["track_number", "UTINYINT", true],
+        ["track_number", "DOUBLE", true],
         ["rating", "UUID", true],
       ],
       [["id"]],
@@ -572,16 +574,35 @@ function computedDefinitions(
  *   `#track.album.title%distinct`, `#credit.artist.name%top(…)`,
  *   `#rating.value%avg`), whatever the arguments say, of all of them or of
  *   those with a column NULL (`#credit{role:@null}.artist.name%list_all(…)`);
- * - a total of durations (`#file.duration|seconds%sum|seconds_to_duration`). */
+ * - a total of durations (`#track.duration|seconds%sum|seconds_to_duration`),
+ *   which may be of a computed column of the related table (`definitions`
+ *   holds every table's);
+ * - a stretch of a file, from one marker to another, each defaulting to that
+ *   end of the file
+ *   (`end_position|if_null(file.duration)|minus(start_position|if_null(0|seconds_to_duration))`). */
 function readValue(
   base: string,
   row: Row,
   path: string,
   computed: ReadonlyMap<string, string>,
+  definitions = "",
 ): string | null {
   const expression = computed.get(path);
   if (expression === undefined || path in row) {
     return readPath(base, row, path);
+  }
+  const stretch =
+    /^(\w+)\|if_null\(([\w.]+)\)\|minus\((\w+)\|if_null\(0\|seconds_to_duration\)\)$/.exec(
+      expression,
+    );
+  if (stretch) {
+    const [, end, length, start] = stretch;
+    const to = readPath(base, row, end) ?? readPath(base, row, length);
+    if (to === null) return null;
+    const from = readPath(base, row, start);
+    return formatSeconds(
+      parseSeconds(to) - (from === null ? 0 : parseSeconds(from)),
+    );
   }
   const count = /^#(\w+)$/.exec(expression);
   if (count) return String(relatedCount(count[1], base, row));
@@ -591,11 +612,14 @@ function readValue(
     );
   if (aggregate) {
     const [, table, nullColumn, column, toSeconds, fn, toDuration] = aggregate;
+    const relatedComputed = computedDefinitions(table, definitions);
     const values = relatedRows(table, base, row)
       .filter(
         (related) => nullColumn === undefined || related[nullColumn] == null,
       )
-      .map((related) => readPath(table, related, column))
+      .map((related) =>
+        readValue(table, related, column, relatedComputed, definitions),
+      )
       .filter((value) => value !== null);
     if (fn === "distinct") return String(new Set(values).size);
     if (values.length === 0) return null;
@@ -626,7 +650,7 @@ function readValue(
     return null;
   }
   return /^[\w.]+$/.test(expression)
-    ? readValue(base, row, expression, computed)
+    ? readValue(base, row, expression, computed, definitions)
     : null;
 }
 
@@ -685,7 +709,7 @@ export function fixtureQuery(q: RecordQuery): (string | null)[][] {
     exprs.map((expr) =>
       expr.startsWith("$#")
         ? String(relatedCount(expr.slice(2), q.base, row))
-        : readValue(q.base, row, expr.slice(1), computed),
+        : readValue(q.base, row, expr.slice(1), computed, q.definitions),
     ),
   );
 }

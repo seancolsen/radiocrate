@@ -116,6 +116,26 @@
 // media could break this. Others hit the same wall the same week and landed on
 // the same fix (https://github.com/radio4000/r4-svelte/pull/223).
 //
+// ## A track that is part of a file
+//
+// A track needn't be a whole audio file: `track.start_position` and
+// `end_position` mark out the stretch of the file that it is (an intro cropped
+// off, or one of several songs in one file). The engine is told each track's
+// stretch (`regionOf`) and plays only that: it starts the stream at the
+// stretch's start, counts `position` and `duration` from there, and treats
+// reaching its end as the track's end. A browser only fires `ended` at the end
+// of a file, so the end of a stretch is watched for (see `watchBoundary`).
+//
+// When the next track is the stretch of the same file that follows this one
+// (two songs cut from one file, in order), nothing is loaded at all: the
+// stream plays on, and only what it counts as changes. So songs that run into
+// each other in the file still do.
+//
+// The timeline manager needs the opposite: the whole file, whatever the track
+// is, so the user can listen either side of where they're putting a marker.
+// {@link AudioEngine.inspect} turns the stretch off: positions are the file's,
+// and the file's end is just a stop (nothing moves on, no play is counted).
+//
 // Alternatives considered: starting the next track before the current one
 // ends is fragile (it must be audible and already playing at `ended`); a
 // single element fed by Media Source Extensions would never end between tracks
@@ -151,6 +171,28 @@ export type AudioQualityPref = "higher" | "lower";
 function streamQualityParam(pref: AudioQualityPref): string | undefined {
   return pref === "lower" ? "opus128" : undefined;
 }
+
+/** The stretch of its audio file that a track is, in seconds into the file. */
+export interface TrackRegion {
+  /** The file, by its record's id: two tracks with the same one play from
+   * the same audio. */
+  file: string;
+  /** Where the track starts; zero when it starts with the file. */
+  start: number;
+  /** Where it ends, or `null` when it runs to the end of the file. */
+  end: number | null;
+}
+
+/** A track that is its whole file, for want of anything saying otherwise. */
+const WHOLE_FILE = { file: null, start: 0, end: null } as const;
+
+/** How close two positions in a file have to be to count as the same one:
+ * well under what can be heard, and over what a browser's clock is out by. */
+const SAME_POSITION_SECS = 0.05;
+
+/** How far ahead of a boundary the engine stops trusting `timeupdate` (which
+ * comes about four times a second) and sets a timer for the moment itself. */
+const BOUNDARY_TIMER_SECS = 2;
 
 /** Which way the engine moved from one track to another. */
 export type TrackStep = "next" | "previous";
@@ -477,6 +519,9 @@ export type Player = Pick<
   | "skipPrevious"
   | "seek"
   | "stop"
+  | "inspect"
+  | "playRange"
+  | "regionsChanged"
   | "setMetadata"
   | "logSettings"
   | "isPlaying"
@@ -572,15 +617,36 @@ export class AudioEngine {
    * {@link STALL_SECS}) has been logged, so each stall gets one entry, and
    * one more when data arrives again. */
   private readonly stalled = new Set<HTMLAudioElement>();
+  /** Says which stretch of its file a track is; `undefined` for a track
+   * that's the whole of it. Asked every time, so an answer that changes is
+   * followed (see {@link regionsChanged}). */
+  private readonly regionOf:
+    ((id: string) => TrackRegion | undefined) | undefined;
+  /** Where in its file each player's stream is meant to start playing, for a
+   * track that doesn't start with its file. Kept because a browser may drop a
+   * position set before the stream's metadata has loaded: it's set again
+   * then. */
+  private readonly startAt = new WeakMap<HTMLAudioElement, number>();
+  /** Whether the whole file is being played, whatever stretch of it the
+   * current track is (see {@link inspect}). */
+  private inspecting = false;
+  /** Where in the file playback is to stop, while {@link inspecting} (see
+   * {@link playRange}); `null` to play on. */
+  private stopAt: number | null = null;
+  /** The timer set for the moment playback reaches a boundary that's close
+   * (see {@link watchBoundary}). */
+  private boundaryTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     events: EngineEvents,
     getQuality: () => AudioQualityPref,
     logger?: Logger,
+    regionOf?: (id: string) => TrackRegion | undefined,
   ) {
     this.events = events;
     this.getQuality = getQuality;
     this.logger = logger;
+    this.regionOf = regionOf;
 
     // Both elements are created up front and kept in the document (hidden) for
     // the app's lifetime. iOS ties the permission earned by the first
@@ -646,9 +712,11 @@ export class AudioEngine {
   get buffered(): LoadedRange[] {
     if (this.current === undefined) return [];
     const ranges = this.audio.buffered;
+    const from = this.offset - this.region().start;
     const out: LoadedRange[] = [];
     for (let i = 0; i < ranges.length; i++) {
-      out.push([this.offset + ranges.start(i), this.offset + ranges.end(i)]);
+      const end = from + ranges.end(i);
+      if (end > 0) out.push([Math.max(from + ranges.start(i), 0), end]);
     }
     return out;
   }
@@ -658,24 +726,80 @@ export class AudioEngine {
     return this.failure;
   }
 
+  /** How far into the current track playback is, in seconds: into the file
+   * instead, while {@link inspecting}. */
   get position(): number {
+    return Math.max(this.filePosition - this.region().start, 0);
+  }
+
+  /** The current track's duration, or `null` while it isn't known: the length
+   * of its stretch of the file, or of the whole file while
+   * {@link inspecting}. */
+  get duration(): number | null {
+    const { start } = this.region();
+    const end = this.regionEnd();
+    return end === null ? null : Math.max(end - start, 0);
+  }
+
+  /** How far into the file the active player is, in seconds. */
+  private get filePosition(): number {
     const t = this.audio.currentTime;
     return this.offset + (Number.isFinite(t) ? t : 0);
   }
 
-  /** The current track's duration, or `null` while neither the library nor a
-   * finished download has supplied one.
+  /** The length of the current track's file, or `null` while neither the
+   * library nor a finished download has supplied one.
    *
    * The library's length wins. The element's own is trusted only once its
    * download has settled: while a stream is still arriving, a browser may
    * report the length of what it has so far, which grows as bytes land. */
-  get duration(): number | null {
+  private get fileDuration(): number | null {
     if (this.knownDuration !== null) return this.knownDuration;
     const el = this.audio;
     const d = el.duration;
     const fetched =
       el.readyState >= HAVE_METADATA && el.networkState === NETWORK_IDLE;
     return fetched && Number.isFinite(d) && d > 0 ? this.offset + d : null;
+  }
+
+  /** The stretch of its file that track `id` is, as the engine plays it: with
+   * a start that's a position in a file, and an end that comes after it. */
+  private regionFor(id: string | undefined): {
+    file: string | null;
+    start: number;
+    end: number | null;
+  } {
+    const region = id === undefined ? undefined : this.regionOf?.(id);
+    if (!region) return WHOLE_FILE;
+    const start =
+      Number.isFinite(region.start) && region.start > 0 ? region.start : 0;
+    const end =
+      region.end !== null && Number.isFinite(region.end) && region.end > start
+        ? region.end
+        : null;
+    return { file: region.file, start, end };
+  }
+
+  /** The stretch of the file being played: the current track's, or all of it
+   * while {@link inspecting}. */
+  private region(): { file: string | null; start: number; end: number | null } {
+    return this.inspecting ? WHOLE_FILE : this.regionFor(this.current);
+  }
+
+  /** Where in the file the stretch being played ends: at its end marker, or
+   * with the file. `null` while neither is known. */
+  private regionEnd(): number | null {
+    const { end } = this.region();
+    const length = this.fileDuration;
+    if (end === null) return length;
+    return length === null ? end : Math.min(end, length);
+  }
+
+  /** Whether tracks `a` and `b` are stretches of the same audio file. Only
+   * tracks with a stretch marked out can be known to be. */
+  private sameFile(a: string | undefined, b: string | undefined): boolean {
+    const file = this.regionFor(a).file;
+    return file !== null && file === this.regionFor(b).file;
   }
 
   /** Whether a track is queued after the current one. */
@@ -695,8 +819,11 @@ export class AudioEngine {
     );
     // Starting a fresh track abandons whatever was playing. If that track was
     // already past its halfway mark it counts as a completed play — note it
-    // before `load` swaps in the new track's position.
-    this.notePlayCompleted(false);
+    // before `load` swaps in the new track's position. Not one whose file was
+    // being inspected: how far through the file that got says nothing of the
+    // track.
+    if (this.inspecting) this.endInspection();
+    else this.notePlayCompleted(false);
     this.history = preceding;
     this.queue = upcoming;
     this.load(current);
@@ -745,26 +872,109 @@ export class AudioEngine {
 
   pause(): void {
     this.log("Asked to pause");
+    this.stopAt = null;
+    this.haltPlayback();
+  }
+
+  /** Stops the sound where it is, the track still loaded. */
+  private haltPlayback(): void {
+    this.clearBoundaryTimer();
     this.wantPlaying = false;
     this.audio.pause();
     this.releaseSession();
     this.setPlaybackState("paused");
   }
 
+  /** Plays the whole of the current track's file, whatever stretch of it the
+   * track is, or (`false`) goes back to playing the track.
+   *
+   * For the timeline manager, where the user listens either side of the
+   * markers they're placing. While it's on, `position`, `duration` and
+   * {@link seek} are the file's; reaching the file's end stops playback there
+   * rather than moving on, and counts as no play; and next and previous do
+   * nothing. Turning it on or off doesn't interrupt the sound. Turning it off
+   * with the playhead outside the track puts it at the track's start. */
+  inspect(on: boolean): void {
+    if (this.inspecting === on || this.current === undefined) return;
+    this.log(
+      on
+        ? "Playing the whole file: its timeline is being managed"
+        : "Back to playing the track's own stretch of the file",
+    );
+    if (on) {
+      this.inspecting = true;
+    } else {
+      this.endInspection();
+      // Left somewhere that isn't part of the track (before it, after it, or
+      // at the end of the file, stopped), the playhead goes to its start.
+      const end = this.regionEnd();
+      const past = end !== null && this.filePosition > end - SAME_POSITION_SECS;
+      if (past || this.audio.ended) this.seekFile(this.region().start);
+    }
+    this.fitRegion();
+    this.updatePositionState();
+    this.events.onTransport();
+  }
+
+  private endInspection(): void {
+    this.inspecting = false;
+    this.stopAt = null;
+    this.clearBoundaryTimer();
+  }
+
+  /** Plays the file from `from` seconds into it, stopping at `until` (or
+   * playing on, when `null`): the timeline manager's previews of how a track
+   * will start and end. Only while {@link inspect}ing. */
+  playRange(from: number, until: number | null): void {
+    if (!this.inspecting || this.current === undefined) return;
+    this.log(
+      `Asked to play from ${formatSeconds(from, true)}${until !== null ? ` to ${formatSeconds(until, true)}` : ""}`,
+    );
+    this.resumedFrom = null;
+    this.seekFile(from);
+    this.stopAt = until;
+    this.play();
+    this.watchBoundary();
+  }
+
+  /** The stretch a track is has changed, perhaps the current one's: the
+   * playhead is kept inside it, and the end it's played to is the new one. */
+  regionsChanged(): void {
+    if (this.current === undefined) return;
+    this.fitRegion();
+    // The next track may now be one that needs no preloading, or one that
+    // does.
+    this.yieldStandby();
+    this.primeNext();
+    this.updatePositionState();
+    this.events.onTransport();
+  }
+
+  /** Brings the playhead up to the start of the stretch being played, if
+   * it's before it, and watches for the stretch's end from where it is: a
+   * playhead already past the end is at the end of its track, which the watch
+   * acts on. */
+  private fitRegion(): void {
+    const { start } = this.region();
+    if (this.filePosition < start - SAME_POSITION_SECS) this.seekFile(start);
+    this.watchBoundary();
+  }
+
   /** Skips to the next queued track; a no-op with an empty queue. */
   skipNext(): void {
-    this.goNext(false);
+    if (!this.inspecting) this.goNext(false);
   }
 
   /** Steps back to the previous track; a no-op with none before it. */
   skipPrevious(): void {
-    this.goPrev();
+    if (!this.inspecting) this.goPrev();
   }
 
   /** Stops playback and tears down the play context and OS media session. */
   stop(): void {
     this.log("Asked to stop");
     this.wantPlaying = false;
+    this.endInspection();
     for (const el of this.elements) {
       el.pause();
       el.removeAttribute("src");
@@ -840,6 +1050,7 @@ export class AudioEngine {
    * the threshold at which an abandoned track still counts as a play. `false`
    * when the duration isn't known yet. */
   get pastHalfway(): boolean {
+    if (this.inspecting) return false;
     const d = this.duration;
     return d !== null && this.position >= d * 0.5;
   }
@@ -873,6 +1084,9 @@ export class AudioEngine {
     this.log(`Loading ${trackName(id)} on ${this.name(this.audio)}`);
     this.activeQuality = streamQualityParam(this.getQuality());
     this.fetchStream(this.audio, trackStreamUrl(id, this.activeQuality));
+    // The whole file is what's being listened to while its timeline is
+    // managed, so a track loaded again then starts with the file.
+    this.startFrom(this.audio, this.inspecting ? 0 : this.regionFor(id).start);
     this.wantPlaying = true;
     void this.startPlaying(this.audio, "load").catch(() => {});
     this.holdSession();
@@ -894,6 +1108,15 @@ export class AudioEngine {
     el.src = url;
     el.load();
     this.events.onStreamRequest();
+  }
+
+  /** Has `el`'s freshly requested stream start playing `start` seconds into
+   * its file. Set before the stream's metadata has loaded, a position is
+   * where a browser starts once it has; it's noted too, for a browser that
+   * drops it (see the `loadedmetadata` handler). */
+  private startFrom(el: HTMLAudioElement, start: number): void {
+    this.startAt.set(el, start);
+    if (start > 0) el.currentTime = start;
   }
 
   /** Makes way for a fresh fetch on the active element. A prime still
@@ -934,6 +1157,12 @@ export class AudioEngine {
       if (this.primed !== undefined) this.releaseStandby();
       return;
     }
+    // A next track that's another stretch of the file already playing needs
+    // no stream of its own (see `continueInFile`).
+    if (this.sameFile(this.current, next)) {
+      if (this.primed !== undefined) this.releaseStandby();
+      return;
+    }
     if (this.primed === next && el.getAttribute("src")) return;
     if (this.primeFailed === next) return;
     if (this.audio.networkState !== NETWORK_IDLE) return;
@@ -943,6 +1172,7 @@ export class AudioEngine {
     );
     this.primedQuality = streamQualityParam(this.getQuality());
     this.fetchStream(el, trackStreamUrl(next, this.primedQuality));
+    this.startFrom(el, this.regionFor(next).start);
     this.primed = next;
   }
 
@@ -963,6 +1193,12 @@ export class AudioEngine {
     this.clearFailure();
     this.primeFailed = undefined;
     this.current = id;
+    // The preloaded stream was pointed at the track's start as it was known
+    // then; it may have been marked somewhere else since.
+    const start = this.regionFor(id).start;
+    if (Math.abs(this.audio.currentTime - start) > SAME_POSITION_SECS) {
+      this.audio.currentTime = start;
+    }
     this.wantPlaying = true;
     void this.startPlaying(this.audio, "handoff").catch(() =>
       this.handoffFailed(id),
@@ -1013,7 +1249,7 @@ export class AudioEngine {
       .then(() => {
         el.pause();
         if (!borrowed) {
-          el.currentTime = 0;
+          el.currentTime = this.startAt.get(el) ?? 0;
         } else if (el.getAttribute("src") === SILENCE) {
           // Not already replaced by a prime.
           el.removeAttribute("src");
@@ -1049,7 +1285,8 @@ export class AudioEngine {
     );
     const completed = this.completedPlay(ended);
     const previous = this.current;
-    if (this.primed === next) this.handoff(next);
+    if (this.sameFile(previous, next)) this.continueInFile(next);
+    else if (this.primed === next) this.handoff(next);
     else this.load(next);
     if (previous !== undefined) this.history.push(previous);
     if (completed !== undefined) this.events.onPlayCompleted(completed);
@@ -1065,11 +1302,106 @@ export class AudioEngine {
     if (prev === undefined) return false;
     this.log(`Going back to ${trackName(prev)}`);
     const completed = this.completedPlay(false);
-    if (this.current !== undefined) this.queue.unshift(this.current);
-    this.load(prev);
+    const from = this.current;
+    if (from !== undefined) this.queue.unshift(from);
+    if (this.sameFile(from, prev)) this.continueInFile(prev);
+    else this.load(prev);
     if (completed !== undefined) this.events.onPlayCompleted(completed);
     this.events.onTrackChange(prev, "previous");
     return true;
+  }
+
+  /** Moves on to track `id`, another stretch of the file already playing,
+   * without loading anything: the stream is the same audio, so it plays on
+   * (or seeks, when `id` doesn't start where the playhead is) and only the
+   * track it counts as changes. Two songs cut from one file, played in order,
+   * run into each other as they do in the file. */
+  private continueInFile(id: string): void {
+    const start = this.regionFor(id).start;
+    const at = this.filePosition;
+    this.log(
+      `${trackName(id)} is part of the file already playing, so nothing is loaded`,
+    );
+    this.current = id;
+    this.resumedFrom = null;
+    this.clearFailure();
+    this.primeFailed = undefined;
+    if (Math.abs(at - start) > SAME_POSITION_SECS || this.audio.ended) {
+      this.seekFile(start);
+    }
+    this.wantPlaying = true;
+    if (this.audio.paused) {
+      void this.startPlaying(this.audio, "resume").catch(() => {});
+    }
+    this.holdSession();
+    this.setPlaybackState("playing");
+    this.yieldStandby();
+    this.primeNext();
+    this.watchBoundary();
+  }
+
+  /** What the end of the audio being played means: the next track, or the
+   * end of the queue. While the whole file is being inspected it's only a
+   * stop: nothing moves on, and no play is counted. */
+  private finishTrack(): void {
+    if (this.inspecting) {
+      this.stopAt = null;
+      this.haltPlayback();
+      this.events.onTransport();
+      return;
+    }
+    if (!this.goNext(true)) this.events.onQueueDry();
+  }
+
+  /** Where in the file playback is to stop of the engine's own accord, short
+   * of the file's end: the end of the current track's stretch, or the stop a
+   * preview asked for. `null` when only the file's end stops it, which the
+   * browser reports itself. */
+  private boundary(): number | null {
+    if (this.inspecting) return this.stopAt;
+    const { end } = this.region();
+    if (end === null) return null;
+    const length = this.fileDuration;
+    return length !== null && end > length - SAME_POSITION_SECS ? null : end;
+  }
+
+  private clearBoundaryTimer(): void {
+    if (this.boundaryTimer !== undefined) clearTimeout(this.boundaryTimer);
+    this.boundaryTimer = undefined;
+  }
+
+  /** Acts on playback having reached {@link boundary}, or, when it's close,
+   * sets a timer for the moment it will. Run on every `timeupdate`, which
+   * keeps coming while the page is hidden; the timer is what makes the stop
+   * land on the mark rather than up to a quarter of a second past it. */
+  private watchBoundary(): void {
+    this.clearBoundaryTimer();
+    const at = this.boundary();
+    if (at === null || this.current === undefined) return;
+    const el = this.audio;
+    if (el.paused || el.ended) return;
+    const left = at - this.filePosition;
+    if (left <= 0.01) {
+      this.reachBoundary(at);
+    } else if (left < BOUNDARY_TIMER_SECS) {
+      this.boundaryTimer = setTimeout(() => this.watchBoundary(), left * 1000);
+    }
+  }
+
+  private reachBoundary(at: number): void {
+    if (this.inspecting) {
+      this.log(`Stopping at ${formatSeconds(at, true)}, as asked`);
+      this.stopAt = null;
+      this.haltPlayback();
+      // On the mark exactly, wherever the timer let it get to.
+      this.seekFile(at);
+      this.events.onTransport();
+      return;
+    }
+    this.log(
+      `${trackName(this.current)} reached the end of its stretch of the file, at ${formatSeconds(at, true)}`,
+    );
+    this.finishTrack();
   }
 
   /** The track to report as a completed play when leaving the current one, or
@@ -1136,10 +1468,20 @@ export class AudioEngine {
   seek(seconds: number): void {
     this.log(`Asked to seek to ${formatSeconds(seconds, true)}`);
     this.resumedFrom = null;
+    // A preview's stop was for the stretch it was playing.
+    this.stopAt = null;
     const duration = this.duration;
     let target = Math.max(seconds, 0);
     if (duration !== null) target = Math.min(target, duration);
+    this.seekFile(this.region().start + target);
+    this.watchBoundary();
+  }
+
+  /** Moves the playhead to `target` seconds into the file. */
+  private seekFile(target: number): void {
     const el = this.audio;
+    // Wherever the stream was meant to start, this is where it is now.
+    this.startAt.delete(el);
     const local = target - this.offset;
     const inPlace =
       local >= 0 &&
@@ -1162,10 +1504,10 @@ export class AudioEngine {
   private restartAt(target: number, why: string): void {
     const id = this.current;
     if (id === undefined) return;
-    const duration = this.duration;
+    const duration = this.fileDuration;
     if (duration !== null && target >= duration) {
       // Nothing left to stream: finish the track, as `ended` would.
-      if (!this.goNext(true)) this.events.onQueueDry();
+      this.finishTrack();
       return;
     }
     const start = Math.round(target * 1000) / 1000;
@@ -1176,6 +1518,7 @@ export class AudioEngine {
     this.offset = start;
     this.clearFailure();
     this.fetchStream(el, trackStreamUrl(id, this.activeQuality, start));
+    this.startAt.delete(el); // the stream itself starts there
     this.yieldStandby();
     if (this.wantPlaying) void this.startPlaying(el, "restart").catch(() => {});
     this.updatePositionState();
@@ -1196,7 +1539,7 @@ export class AudioEngine {
     const length = this.knownDuration;
     if (this.current === undefined || length === null) return false;
     if (!this.unbounded.has(this.audio)) return false;
-    const reached = this.position;
+    const reached = this.filePosition;
     const short = length - reached;
     if (short <= CUT_SHORT_SECS) return false;
     const stuck =
@@ -1264,11 +1607,34 @@ export class AudioEngine {
     const id = this.current;
     const length = this.knownDuration;
     if (id === undefined || length === null) return;
-    const short = length - this.position;
+    const short = length - this.filePosition;
     if (short <= CUT_SHORT_SECS) return;
     this.log(
       `${this.title(el)} stopped ${formatSeconds(short)} before the end of ${trackName(id)} (${formatSeconds(length)})`,
     );
+  }
+
+  /** Once `el`'s stream has its metadata, makes sure it's where it was meant
+   * to start (see {@link startFrom}). A stream that can seek is put there. One
+   * that can't (a transcode with no known length) is asked for again from
+   * there, when it's the one playing; a preloaded one is left for the
+   * boundary, which loads it afresh. */
+  private applyStart(el: HTMLAudioElement): void {
+    const start = this.startAt.get(el);
+    if (start === undefined || start <= 0) return;
+    const active = el === this.audio;
+    // The whole file is in play: its start is as good a place as any.
+    if (active && this.inspecting) return;
+    const at = (active ? this.offset : 0) + el.currentTime;
+    if (at >= start - SAME_POSITION_SECS) return;
+    if (Number.isFinite(el.duration)) {
+      el.currentTime = start - (active ? this.offset : 0);
+    } else if (active) {
+      this.restartAt(start, "the track starts part-way into its file");
+    } else {
+      this.primeFailed = this.primed;
+      this.releaseStandby();
+    }
   }
 
   /** Forgets the current track's failure, and stops looking into it. */
@@ -1317,6 +1683,7 @@ export class AudioEngine {
       el.addEventListener("loadedmetadata", () => {
         if (Number.isFinite(el.duration)) this.unbounded.delete(el);
         else this.unbounded.add(el);
+        this.applyStart(el);
       });
       el.addEventListener("durationchange", () => {
         if (!active()) return;
@@ -1325,6 +1692,7 @@ export class AudioEngine {
       });
       el.addEventListener("timeupdate", () => {
         if (!active()) return;
+        this.watchBoundary();
         this.updatePositionState();
         transport();
       });
@@ -1339,7 +1707,11 @@ export class AudioEngine {
         "progress",
       ]) {
         el.addEventListener(type, () => {
-          if (active()) transport();
+          if (!active()) return;
+          // Playback starting, or landing somewhere new, may be next to a
+          // boundary.
+          if (type === "playing" || type === "seeked") this.watchBoundary();
+          transport();
         });
       }
 
@@ -1364,7 +1736,7 @@ export class AudioEngine {
         if (!active()) return;
         this.noteEarlyEnd(el);
         if (this.resumeCutShort()) return;
-        if (!this.goNext(true)) this.events.onQueueDry();
+        this.finishTrack();
       });
 
       // A stream that fails to load (network drop, deleted file) leaves the
@@ -1427,8 +1799,8 @@ export class AudioEngine {
     if (!media) return;
     this.setMediaActionHandler("play", () => this.play());
     this.setMediaActionHandler("pause", () => this.pause());
-    this.setMediaActionHandler("nexttrack", () => this.goNext(false));
-    this.setMediaActionHandler("previoustrack", () => this.goPrev());
+    this.setMediaActionHandler("nexttrack", () => this.skipNext());
+    this.setMediaActionHandler("previoustrack", () => this.skipPrevious());
     this.setMediaActionHandler("seekbackward", (d) =>
       this.seekBy(-(d.seekOffset ?? 10)),
     );
@@ -1684,7 +2056,7 @@ export class AudioEngine {
     if (!now && !hidden && last && wall - last.wall < VISIBLE_STATUS_MS) {
       return;
     }
-    const position = this.position;
+    const position = this.filePosition;
     this.lastStatus = { wall, position };
     const length = this.knownDuration;
     const of = length !== null ? ` of ${formatSeconds(length)}` : "";

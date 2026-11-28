@@ -31,6 +31,7 @@ import AddToPlaylistModal from "./components/AddToPlaylistModal";
 import DeleteConfirmModal from "./components/DeleteConfirmModal";
 import RecordDeleteModal from "./components/RecordDeleteModal";
 import ExportDataModal from "./components/ExportDataModal";
+import TimelineManager from "./components/TimelineManager";
 
 /** One tab's page: the one its kind calls for. The one place tab kinds fan out
  * into pages — every other tab surface (the bar, the explorer's "Opened" list,
@@ -279,6 +280,8 @@ export default function App(): JSX.Element {
       {/* Raised from a result row's menu, on the records its rows identify. */}
       <RecordDeleteModal />
       <ExportDataModal />
+      {/* Raised from the now-playing bar's menu, in whose place it stands. */}
+      <TimelineManager />
     </div>
   );
 }
