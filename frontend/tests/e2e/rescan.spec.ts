@@ -232,28 +232,25 @@ test("a retagged file stays the same track after a re-scan, keeping its rating a
     await rescan(app, page);
     await refresh(app, page);
     await expect(toolbar(page).getByText("63 tracks")).toBeVisible();
-    // Whichever title the row now shows, everything else reads as before.
-    const after = await sortedLines(app);
-    expect(
-      after.map((line) => line.replace("Money (2023 Remaster)", "Money")),
-    ).toEqual(before);
+    // The title stays as the library has it (tags are read once), so every
+    // row reads as before.
+    expect(await sortedLines(app)).toEqual(before);
     await look(page, "after-retag");
   });
 });
 
-// BUG: a re-scan never reads the tags of a file it already knows. A file whose
-// size or mtime changed is classified "modified", and the merge
-// (`BATCH_SQL` in `backend/src/scanner/staging.rs`) updates only its `file`
-// row's hash, size, duration and mtime; `ModifiedEntry` doesn't even carry the
-// tags. So a title, album or artist fixed in a tagger never reaches the
-// library. (Possibly deliberate, since the library's own edits would be
-// overwritten; then this test should say the opposite.)
-test("a retagged file shows its new title after a re-scan", async ({
+// By design, a re-scan never reads the tags of a file it already knows: tags
+// are read once, when a file first becomes a track, and from then on the
+// library is the record (see "The scanner reads tags once" in CLAUDE.md). A
+// file whose size or mtime changed is "modified", and only its `file` row's
+// hash, size, duration and mtime are updated (`BATCH_SQL` in
+// `backend/src/scanner/staging.rs`). So a title fixed in a tagger stays as the
+// library has it.
+test("a retagged file keeps the library's title after a re-scan", async ({
   app,
   page,
   server,
 }) => {
-  test.fail();
   await app.openSource("Tracks");
   const money = await trackLine(app, "Money");
   expect(money).toMatch(/^Pink Floyd\tMoney\t/);
@@ -264,9 +261,8 @@ test("a retagged file shows its new title after a re-scan", async ({
   await rescan(app, page);
   await refresh(app, page);
 
-  expect(await trackLine(app, "Money (2023 Remaster)")).toBe(
-    money!.replace("Money", "Money (2023 Remaster)"),
-  );
+  expect(await trackLine(app, "Money")).toBe(money);
+  expect(await trackLine(app, "Money (2023 Remaster)")).toBeNull();
 });
 
 // BUG: a byte-for-byte copy of a file steals the original's record instead of

@@ -164,6 +164,20 @@ use it to tune the palette. When you change the app's colors, keep it complete:
 Plain grayscale UI doesn't belong there. See `DEVELOPMENT.md` ("Kitchen sink")
 for how the page works.
 
+## The scanner reads tags once
+
+A file's tags are read when the scanner first meets it, to make its track,
+album and artists. After that the library is the record, and **a re-scan never
+reads a known file's tags again**. This is intentional, not a bug: don't "fix"
+it. A file whose size or mtime changed (retagged, say) is *modified*, and only
+its `file` row's hash, size, duration and mtime are updated (`BATCH_SQL` in
+`backend/src/scanner/staging.rs`); a moved file keeps its records too. So a
+title, album or artist changed in a tagger doesn't reach the library, and
+nothing the user has edited in the app is overwritten from the file. The E2E
+test "a retagged file keeps the library's title after a re-scan"
+(`frontend/tests/e2e/rescan.spec.ts`) holds it in place. How files are matched
+to records is in `backend/src/scanner/mod.rs`.
+
 ## Timestamps are UTC
 
 Every timestamp in the database is **UTC civil time**: a plain `TIMESTAMP` (or

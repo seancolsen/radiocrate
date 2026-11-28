@@ -177,6 +177,9 @@ pub fn insert_staging_data(conn: &Connection, data: &StagingData) -> Result<(), 
 // two shared-value tables gets any name it is missing, and the rows that reference it are then
 // joined to it by name. `duration` arrives as a count of seconds and is widened to the INTERVAL the
 // column now holds.
+//
+// A moved or modified file updates only its `file` row: its tags are never read again, on purpose
+// (see the module docs of `scanner`).
 const BATCH_SQL: &str = "
 BEGIN TRANSACTION;
 
