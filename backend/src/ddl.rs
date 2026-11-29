@@ -50,8 +50,10 @@ use serde_json::Value;
 use crate::dml::quote_ident;
 use crate::server::AppState;
 
-/// The schema the app names its tables in alone: where a field's related records are looked for
-/// (`metadata.field`'s `multi_link` names a table and no schema).
+/// The schema the app names its tables in alone (`track`), where another schema's go by it
+/// (`/app/playlist_track`, see [`TableId::app_name`]): how `metadata.field`'s `multi_link` and a
+/// preset's `base_table` name a table. `metadata.contextual_query` names a table alone, so its
+/// queries are on this schema's tables only.
 const CURRENT_SCHEMA: &str = "main";
 
 /// Handles a `ddl` RPC request: every operation in one transaction, or none of them.
@@ -132,8 +134,9 @@ impl TableId<'_> {
         locked::is_column_locked(self.schema, self.name, column)
     }
 
-    /// The table as the app names it, in a preset's `base_table`: alone in `main`, by its schema
-    /// in another (the frontend's `qualifiedTableName`).
+    /// The table as the app names it, in a preset's `base_table` and a `multi_link` field's
+    /// `related_table_name`: alone in `main`, by its schema in another (the frontend's
+    /// `qualifiedTableName`).
     fn app_name(&self) -> String {
         if self.schema == CURRENT_SCHEMA {
             self.name.to_string()
@@ -634,17 +637,17 @@ fn rename_table(tx: &Connection, table: TableId<'_>, new_name: &str) -> Result<(
     ] {
         tx.execute(sql, names).map_err(|e| e.to_string())?;
     }
+    // The fields that list its records, in the forms of the tables it links to, in any schema.
+    tx.execute(
+        "UPDATE metadata.field SET field = union_value(multi_link := { \
+           'related_table_name': ?, \
+           'fk_column_name': union_extract(field, 'multi_link').fk_column_name }) \
+         WHERE union_tag(field) = 'multi_link' \
+           AND union_extract(field, 'multi_link').related_table_name = ?",
+        [renamed.app_name(), table.app_name()],
+    )
+    .map_err(|e| e.to_string())?;
     if table.schema == CURRENT_SCHEMA {
-        // The fields that list its records, in the forms of the tables it links to.
-        tx.execute(
-            "UPDATE metadata.field SET field = union_value(multi_link := { \
-               'related_table_name': ?, \
-               'fk_column_name': union_extract(field, 'multi_link').fk_column_name }) \
-             WHERE schema_name = ? AND union_tag(field) = 'multi_link' \
-               AND union_extract(field, 'multi_link').related_table_name = ?",
-            names,
-        )
-        .map_err(|e| e.to_string())?;
         tx.execute(
             "UPDATE metadata.contextual_query SET table_name = ? WHERE table_name = ?",
             [new_name, table.name],
@@ -678,14 +681,14 @@ fn drop_table(tx: &Connection, table: TableId<'_>) -> Result<(), String> {
     ] {
         tx.execute(sql, names).map_err(|e| e.to_string())?;
     }
+    tx.execute(
+        "DELETE FROM metadata.field \
+         WHERE union_tag(field) = 'multi_link' \
+           AND union_extract(field, 'multi_link').related_table_name = ?",
+        [table.app_name()],
+    )
+    .map_err(|e| e.to_string())?;
     if table.schema == CURRENT_SCHEMA {
-        tx.execute(
-            "DELETE FROM metadata.field \
-             WHERE schema_name = ? AND union_tag(field) = 'multi_link' \
-               AND union_extract(field, 'multi_link').related_table_name = ?",
-            names,
-        )
-        .map_err(|e| e.to_string())?;
         // A contextual query's field goes with the query.
         tx.execute(
             "DELETE FROM metadata.field \
@@ -806,9 +809,10 @@ fn insert_relationship(
     .map_err(|e| e.to_string())
 }
 
-/// The condition picking, among a schema's rows of `metadata.field`, the fields that list the
-/// records of one table by one of its columns. Binds the schema, the table, then the column.
-const RELATED_BY_COLUMN: &str = "schema_name = ? AND union_tag(field) = 'multi_link' \
+/// The condition picking, among the rows of `metadata.field` in every schema, the fields that list
+/// the records of one table by one of its columns. Binds the table, by its app name
+/// ([`TableId::app_name`]), then the column.
+const RELATED_BY_COLUMN: &str = "union_tag(field) = 'multi_link' \
      AND union_extract(field, 'multi_link').related_table_name = ? \
      AND union_extract(field, 'multi_link').fk_column_name = ?";
 
@@ -852,18 +856,16 @@ fn rename_column(
         [new_name, table.schema, table.name, column],
     )
     .map_err(|e| e.to_string())?;
-    if table.schema == CURRENT_SCHEMA {
-        tx.execute(
-            &format!(
-                "UPDATE metadata.field SET field = union_value(multi_link := {{ \
-                   'related_table_name': union_extract(field, 'multi_link').related_table_name, \
-                   'fk_column_name': ? }}) \
-                 WHERE {RELATED_BY_COLUMN}"
-            ),
-            [new_name, table.schema, table.name, column],
-        )
-        .map_err(|e| e.to_string())?;
-    }
+    tx.execute(
+        &format!(
+            "UPDATE metadata.field SET field = union_value(multi_link := {{ \
+               'related_table_name': union_extract(field, 'multi_link').related_table_name, \
+               'fk_column_name': ? }}) \
+             WHERE {RELATED_BY_COLUMN}"
+        ),
+        [new_name, table.app_name().as_str(), column],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -882,13 +884,11 @@ fn forget_column(
         [table.schema, table.name, column],
     )
     .map_err(|e| e.to_string())?;
-    if table.schema == CURRENT_SCHEMA {
-        tx.execute(
-            &format!("DELETE FROM metadata.field WHERE {RELATED_BY_COLUMN}"),
-            [table.schema, table.name, column],
-        )
-        .map_err(|e| e.to_string())?;
-    }
+    tx.execute(
+        &format!("DELETE FROM metadata.field WHERE {RELATED_BY_COLUMN}"),
+        [table.app_name().as_str(), column],
+    )
+    .map_err(|e| e.to_string())?;
     if whole {
         tx.execute(
             "DELETE FROM metadata.field \

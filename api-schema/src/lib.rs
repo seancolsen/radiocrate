@@ -312,6 +312,11 @@ pub enum FieldRef {
 
 /// The records of `related_table_name` that reference a record through their
 /// `fk_column_name`: what a [`FieldRef::MultiLink`] field lists.
+///
+/// `related_table_name` is the table as the app names it, as a preset's
+/// `base_table` does: alone in `main` (`credit`), by its schema in another
+/// (`/app/playlist_track`). The related table can be in any schema, whatever
+/// the schema of the table whose form lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MultiLink {

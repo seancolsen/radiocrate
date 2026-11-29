@@ -10,6 +10,7 @@ import { Kbd } from "./ui/Kbd";
 import { CanvasGrid } from "../grid/canvasGrid";
 import type { EmbedPreview } from "../query/embedPreview";
 import { recordPickerQuery } from "../query/embeddedRecord";
+import { nounFor } from "../query/entityNames";
 import { underDefinitions, type RecordQuery } from "../query/recordForm";
 import type { ColumnMetadata } from "../query/columns";
 import type { RecordResult, RecordRows } from "../query/recordData";
@@ -318,7 +319,7 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
 
   return (
     <Modal
-      title={`Pick ${props.table}`}
+      title={`Pick ${nounFor(props.table, 1) ?? props.table}`}
       closeLabel="Close record picker"
       onClose={props.onCancel}
       width="560px"

@@ -50,6 +50,7 @@ import type {
   RecordKey,
   ScalarLinkField,
 } from "../query/recordForm";
+import { dmlTable } from "../query/schema";
 import { listId, ROOT_ID, scalarChildId, variedChildIds } from "./formIds";
 import type { ListNode, RecordNode } from "../stores/recordForm/state";
 
@@ -161,7 +162,7 @@ export function planSave(tree: FormTree, rootId: string = ROOT_ID): SavePlan {
       operations.push({
         operation: "delete",
         id: nextOpId(),
-        table: node.table,
+        ...dmlTable(node.table),
         where: keyObject(key),
       });
     }
@@ -270,7 +271,7 @@ export function planSave(tree: FormTree, rootId: string = ROOT_ID): SavePlan {
         operations.push({
           operation: "insert",
           id,
-          table: node.table,
+          ...dmlTable(node.table),
           values: values[index] ?? {},
         });
         saved.set(id, { recordId, index });
@@ -283,7 +284,7 @@ export function planSave(tree: FormTree, rootId: string = ROOT_ID): SavePlan {
         operations.push({
           operation: "update",
           id,
-          table: node.table,
+          ...dmlTable(node.table),
           where: keyObject(key),
           values: values[index],
         });

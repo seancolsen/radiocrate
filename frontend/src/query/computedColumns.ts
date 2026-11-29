@@ -41,7 +41,8 @@ export interface BuiltInComputedColumn {
 
 /** The computed columns the app defines, by table, in the order a table's form
  * lists them. The app ships with these tables, but a user can drop or rename
- * them, so a table here that the database hasn't got is passed over. */
+ * them, so a table here that the database hasn't got is passed over. A table
+ * outside `main` is keyed as the app names it (`/app/playlist`). */
 export const BUILT_IN_COMPUTED_COLUMNS: Readonly<
   Record<string, readonly BuiltInComputedColumn[]>
 > = {
@@ -95,6 +96,10 @@ export const BUILT_IN_COMPUTED_COLUMNS: Readonly<
   ],
   tag: [{ name: "track_count", expression: "#track" }],
   ignored_album: [{ name: "artists", expression: "#artist.name%list(\\s)" }],
+  // A playlist's name, and a saved query's, is its source's: the record holds
+  // only its definition. Each has one source (`app.source`'s unique keys).
+  "/app/playlist": [{ name: "name", expression: "#/app/source.name%min" }],
+  "/app/query": [{ name: "name", expression: "#/app/source.name%min" }],
 };
 
 /** The app's own computed columns of `table`. */

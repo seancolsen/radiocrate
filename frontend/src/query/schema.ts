@@ -13,10 +13,11 @@
 // (`main`) carries a `schema` path, and so does each end of a link to or from
 // one. The app names a table as Querydown does after the `#`: alone in the
 // current schema (`track`), by its schema in another (`/lastfm/scrobble`) — see
-// `qualifiedTableName`. The record editor works with the current schema's
-// tables alone, so `parseSchemaTables` returns only those; the lists of tables
-// (a query's base, the Data structure page) add the other schemas' from
-// `parseOtherSchemaTables`.
+// `qualifiedTableName`. `parseSchemaTables` returns the current schema's
+// tables alone: those a row of results offers to edit records of. The record
+// editor, and the lists of tables (a query's base, the Data structure page),
+// add the other schemas' from `parseOtherSchemaTables`, so a form follows a
+// link wherever its ends are.
 //
 // It also carries the record-identity convention (`primaryKey` /
 // `identifyingColumns`), which decides what counts as "the primary key" of a
@@ -428,9 +429,9 @@ export interface SchemaLink {
   toTable: string;
 }
 
-/** Every link among `tables` (the current schema's, as `parseSchemaTables`
- * gives them), in table then column order. A link to a table that isn't among
- * them is left out. */
+/** Every link among `tables` (every schema's, as the record editor has them),
+ * in table then column order. A link to a table that isn't among them is left
+ * out. */
 export function schemaLinks(tables: readonly SchemaTable[]): SchemaLink[] {
   const tableNames = new Set(tables.map((t) => t.name));
   const links: SchemaLink[] = [];
@@ -460,8 +461,8 @@ export interface SchemaRelationship {
 /** Every relationship an introspection document declares, across all the
  * database's schemas, in the document's order. One with an end in another
  * attached database, which the app has no name for, is left out. What deleting
- * a record follows, in both directions (`record/deletePlan.ts`), where the
- * record editor reads {@link schemaLinks} of the current schema alone. */
+ * a record follows, in both directions (`record/deletePlan.ts`); the record
+ * editor reads the same links off its tables' columns ({@link schemaLinks}). */
 export function parseRelationships(json: string): SchemaRelationship[] {
   return rawDocument(json).links.flatMap(({ from, to }) => {
     const fromTable = appTableName(from.schema, from.table);

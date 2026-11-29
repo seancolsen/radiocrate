@@ -67,7 +67,6 @@ import {
 import { WriteQueue } from "../../api/writeQueue";
 import { runSql, runSqlScalar } from "../../api/query";
 import { loadPlanRows, loadSqlRows } from "../../api/deletePlan";
-import { APP_TABLES } from "../../query/appTables";
 import type { RecordKey } from "../../query/recordForm";
 import {
   createDeletePlanner,
@@ -109,6 +108,7 @@ import {
   type LogSource,
 } from "../../log/log";
 import {
+  CURRENT_SCHEMA,
   INTROSPECTION_SQL,
   parseRelationships,
   parseSchemaTables,
@@ -329,6 +329,7 @@ import {
   type TreeItemRef,
 } from "../../query/explorerTree";
 import type { AppEnv } from "../env";
+import { tableTopics } from "../liveUpdates";
 import { applyThemeToDocument, watchSystemTheme } from "./theme";
 import {
   clampExplorerWidth,
@@ -2785,12 +2786,12 @@ export function createAppActions(
     listed: string,
   ) => {
     const { schema } = get();
-    const columns = textColumns(schema.tables.find((t) => t.name === table));
+    const columns = textColumns(schema.allTables.find((t) => t.name === table));
     if (records.length !== 1 || columns.length === 0) return;
     if (schema.json === undefined) return;
     const initial = relatedRecordsTabName(listed, undefined);
     void runRecordQuery(
-      descriptorQuery(schema.tables, table, columns, records[0].key),
+      descriptorQuery(schema.allTables, table, columns, records[0].key),
       schema.json,
     )
       .then((rows) => {
@@ -3043,6 +3044,18 @@ export function createAppActions(
       );
   };
 
+  /** Reloads what the app holds of `tables`, which this device has just
+   * written to: its own writes aren't echoed back to it as live updates, so
+   * the lists of a table with a topic would otherwise stay as they were until
+   * a refresh (a playlist renamed from the record editor, still under its old
+   * name in the explorer). */
+  const reloadWrittenTables = (tables: Iterable<string>) => {
+    for (const topic of tableTopics(tables)) {
+      if (topic === "sources") actions.refetchSources();
+      else void refreshTopic(topic, () => false);
+    }
+  };
+
   /** What follows a deletion made from page `tabId`, which ignored `ignored`
    * albums: the page reloads, and what the app holds of the deleted records
    * goes. */
@@ -3067,18 +3080,8 @@ export function createAppActions(
       if (s.currentTrack && tracks.has(s.currentTrack.id)) clearNowPlaying();
     }
 
-    // This device's own writes aren't echoed back to it as live updates, so
-    // the lists it holds of what was deleted are refetched here.
-    if (plan.deleted.has("rating")) void refreshTopic("ratings", () => false);
-    const sourceTables: string[] = [
-      APP_TABLES.source,
-      APP_TABLES.playlist,
-      "/app/query",
-      "/app/source_folder",
-    ];
-    if (sourceTables.some((table) => plan.deleted.has(table))) {
-      actions.refetchSources();
-    }
+    // The lists the app holds of what was deleted.
+    reloadWrittenTables(plan.deleted.keys());
 
     // The rows were chosen by where they were, and where they were is about
     // to hold other records. With nothing selected, an open record editor
@@ -4067,7 +4070,7 @@ export function createAppActions(
    * default order (`defaultFields`). */
   const tableFieldRefs = (s: AppState, table: string): FieldRef[] =>
     defaultFields(
-      s.schema.tables,
+      s.schema.allTables,
       table,
       s.computedColumns.data,
       s.contextualQueries.data,
@@ -4848,7 +4851,7 @@ export function createAppActions(
       const s0 = get();
       const name = availableComputedName(
         typed,
-        takenComputedNames(s0.schema.tables, s0.computedColumns.data, table),
+        takenComputedNames(s0.schema.allTables, s0.computedColumns.data, table),
       );
       const row: ComputedColumnRow = {
         ...tableRef(table),
@@ -4877,7 +4880,7 @@ export function createAppActions(
       }
       const next = availableComputedName(
         typed,
-        takenComputedNames(s0.schema.tables, rows, table, name),
+        takenComputedNames(s0.schema.allTables, rows, table, name),
       );
       if (next === name) return name;
       // What's waiting to be written is the old name's: it goes first.
@@ -5757,7 +5760,14 @@ export function createAppActions(
       return runDmlForRows(
         operations,
         [...indexes].map((index) => ({ tabId, index })),
-      );
+      ).then((result) => {
+        reloadWrittenTables(
+          operations.map((op) =>
+            qualifiedTableName(op.schema ?? CURRENT_SCHEMA, op.table),
+          ),
+        );
+        return result;
+      });
     },
     rateTracks: (tabId, records, ratingId) => {
       // A row can carry the same track twice (a query joining a track to

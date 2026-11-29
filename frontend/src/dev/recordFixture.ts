@@ -21,6 +21,7 @@ import { compile_sections } from "querydown-js";
 import { querydownReady } from "../query/querydown";
 import { columnMetadataFromAnnotation } from "../query/columns";
 import { setRecordQueryRunner } from "../query/recordData";
+import { querydownTableName } from "../query/schema";
 import type { RecordQuery } from "../query/recordForm";
 
 const T = (
@@ -288,6 +289,93 @@ export const FIXTURE_OWN_SCHEMA_JSON = JSON.stringify({
   ],
 });
 
+/** The links among the `app` tables the fixture's app schema adds, and from
+ * them to `main`'s, `[table, column, target]`, as migration 0019 declares
+ * them, each table named as the app names it. */
+const APP_LINKS: readonly (readonly [string, string, string])[] = [
+  ["/app/playlist_track", "playlist", "/app/playlist"],
+  ["/app/playlist_track", "track", "track"],
+  ["/app/source", "playlist", "/app/playlist"],
+  ["/app/source", "query", "/app/query"],
+  ["/app/source", "source_folder", "/app/source_folder"],
+  ["/app/source_folder", "parent", "/app/source_folder"],
+];
+
+/** The app name's schema, for a link's end: none in `main`. */
+const linkEnd = (name: string): [string | undefined, string] => {
+  const match = /^\/(\w+)\/(\w+)$/.exec(name);
+  return match ? [match[1], match[2]] : [undefined, name];
+};
+
+/** The fixture's schema with the app's own tables in `app`, as migration 0018
+ * leaves them: playlists, their entries (which link to `main`'s tracks),
+ * saved queries, sources and folders. For the stories about a record's links
+ * into another schema (a track's playlist tracks); the rest keep to `main`. */
+export const FIXTURE_APP_SCHEMA_JSON = JSON.stringify({
+  tables: [
+    ...FIXTURE_SCHEMA.tables,
+    ...[
+      T(
+        "playlist",
+        [
+          ["id", "UUID"],
+          ["definition", "VARCHAR", true],
+        ],
+        [["id"]],
+      ),
+      T(
+        "playlist_track",
+        [
+          ["id", "UUID"],
+          ["playlist", "UUID"],
+          ["track", "UUID"],
+          ["position", "DOUBLE"],
+        ],
+        [["id"]],
+      ),
+      T(
+        "query",
+        [
+          ["id", "UUID"],
+          ["definition", "VARCHAR", true],
+        ],
+        [["id"]],
+      ),
+      T(
+        "source",
+        [
+          ["id", "UUID"],
+          ["name", "VARCHAR"],
+          ["created_at", "TIMESTAMP_S"],
+          ["modified_at", "TIMESTAMP_S"],
+          ["last_play", "TIMESTAMP_S"],
+          ["source_folder", "UUID", true],
+          ["position", "INTEGER"],
+          ["query", "UUID", true],
+          ["playlist", "UUID", true],
+        ],
+        [["id"], ["query"], ["playlist"]],
+      ),
+      T(
+        "source_folder",
+        [
+          ["id", "UUID"],
+          ["name", "VARCHAR"],
+          ["parent", "UUID", true],
+          ["position", "INTEGER"],
+        ],
+        [["id"]],
+      ),
+    ].map((table) => ({ ...table, schema: ["app"] })),
+  ],
+  links: [
+    ...FIXTURE_SCHEMA.links,
+    ...APP_LINKS.map(([table, column, target]) =>
+      L([linkEnd(table)[0], linkEnd(table)[1], column], linkEnd(target)),
+    ),
+  ],
+});
+
 /** One fixture row: column → value, `null` for NULL. */
 type Row = Record<string, string | null>;
 
@@ -383,6 +471,41 @@ const TABLE_ROWS: Record<string, Row[]> = {
     { track: "track-1", timestamp: "2016-05-02 21:47:00" },
     { track: "track-3", timestamp: "2016-06-11 10:05:00" },
   ],
+  // `FIXTURE_APP_SCHEMA_JSON`'s: two playlists, each named by its source, the
+  // first track in both.
+  "/app/playlist": [
+    { id: "playlist-1", definition: "{}" },
+    { id: "playlist-2", definition: "{}" },
+  ],
+  "/app/playlist_track": [
+    { id: "entry-1", playlist: "playlist-1", track: "track-1", position: "1" },
+    { id: "entry-2", playlist: "playlist-1", track: "track-3", position: "2" },
+    { id: "entry-3", playlist: "playlist-2", track: "track-1", position: "4" },
+  ],
+  "/app/source": [
+    {
+      id: "source-1",
+      name: "Road trip",
+      created_at: "2016-04-23 19:04:00",
+      modified_at: "2016-04-23 19:04:00",
+      last_play: "2016-04-24 08:12:00",
+      source_folder: null,
+      position: "0",
+      query: null,
+      playlist: "playlist-1",
+    },
+    {
+      id: "source-2",
+      name: "Late night",
+      created_at: "2016-04-23 19:04:00",
+      modified_at: "2016-04-23 19:04:00",
+      last_play: "2016-05-02 21:47:00",
+      source_folder: null,
+      position: "1",
+      query: null,
+      playlist: "playlist-2",
+    },
+  ],
 };
 
 /** One parsed filter line: a column path, a value, and whether the match is
@@ -461,12 +584,35 @@ function matches(base: string, row: Row, condition: Condition): boolean {
   return (cell ?? "").toLowerCase().includes(condition.value.toLowerCase());
 }
 
-/** The columns of `table` that link to another table: each named for the
- * table it links to (`MAIN_LINKS`). */
-function linkColumns(table: string): string[] {
-  return MAIN_LINKS.filter(([from]) => from === table).map(
-    ([, column]) => column,
-  );
+/** Every link the fixture's schemas declare, `[table, column, target]`. */
+const ALL_LINKS = [...MAIN_LINKS, ...APP_LINKS];
+
+/** The table `table.column` links to, if it links anywhere. In `main`, each
+ * link column is named for its target (`MAIN_LINKS`). */
+function linkTarget(table: string, column: string): string | undefined {
+  return ALL_LINKS.find(([from, c]) => from === table && c === column)?.[2];
+}
+
+/** The links of `table`, as `[column, target]`. */
+function linksOf(table: string): [string, string][] {
+  return ALL_LINKS.filter(([from]) => from === table).map(([, c, to]) => [
+    c,
+    to,
+  ]);
+}
+
+/** The column of `table` that links to `target`, if one does. */
+function columnTo(table: string, target: string): string | undefined {
+  return linksOf(table).find(([, to]) => to === target)?.[0];
+}
+
+/** The tables a path from `base` to `table` may pass through: `main`'s alone
+ * between two of `main`'s, so the app's tables never change what a story of
+ * `main`'s finds. */
+function tablesBetween(table: string, base: string): string[] {
+  const main = (name: string) => !name.startsWith("/");
+  const all = Object.keys(TABLE_ROWS);
+  return main(table) && main(base) ? all.filter(main) : all;
 }
 
 /** The rows of `table` related to `row` of `base`, along the shortest of the
@@ -481,28 +627,33 @@ function linkColumns(table: string): string[] {
  *   its credits' tracks). */
 function relatedRows(table: string, base: string, row: Row, depth = 2): Row[] {
   const rows = TABLE_ROWS[table] ?? [];
-  const links = linkColumns(table);
-  if (links.includes(base)) return rows.filter((r) => r[base] === row.id);
-  for (const join of Object.keys(TABLE_ROWS)) {
-    const joinLinks = linkColumns(join);
-    if (!joinLinks.includes(base) || !joinLinks.includes(table)) continue;
+  const tables = tablesBetween(table, base);
+  const direct = columnTo(table, base);
+  if (direct !== undefined) return rows.filter((r) => r[direct] === row.id);
+  for (const join of tables) {
+    const toBase = columnTo(join, base);
+    const toTable = columnTo(join, table);
+    if (toBase === undefined || toTable === undefined) continue;
     const ids = new Set(
-      TABLE_ROWS[join].filter((r) => r[base] === row.id).map((r) => r[table]),
+      TABLE_ROWS[join]
+        .filter((r) => r[toBase] === row.id)
+        .map((r) => r[toTable]),
     );
     return rows.filter((r) => ids.has(r.id));
   }
   if (depth === 0) return [];
-  for (const link of links) {
-    if (link === table) continue;
+  for (const [column, target] of linksOf(table)) {
+    if (target === table) continue;
     const ids = new Set(
-      relatedRows(link, base, row, depth - 1).map((r) => r.id),
+      relatedRows(target, base, row, depth - 1).map((r) => r.id),
     );
-    if (ids.size > 0) return rows.filter((r) => ids.has(r[link]));
+    if (ids.size > 0) return rows.filter((r) => ids.has(r[column]));
   }
-  for (const via of Object.keys(TABLE_ROWS)) {
-    if (via === base || !linkColumns(via).includes(table)) continue;
+  for (const via of tables) {
+    const toTable = via === base ? undefined : columnTo(via, table);
+    if (toTable === undefined) continue;
     const ids = new Set(
-      relatedRows(via, base, row, depth - 1).map((r) => r[table]),
+      relatedRows(via, base, row, depth - 1).map((r) => r[toTable]),
     );
     if (ids.size > 0) return rows.filter((r) => ids.has(r.id));
   }
@@ -519,15 +670,22 @@ function listOf(values: readonly string[]): string {
   return `[${[...new Set(values)].sort().join(", ")}]`;
 }
 
+/** The row of `table` a link from `row` holds the id of, if it holds one. */
+function linkedRow(base: string, row: Row, column: string): Row | undefined {
+  const target = linkTarget(base, column) ?? column;
+  return (TABLE_ROWS[target] ?? []).find((r) => r.id === row[column]);
+}
+
 /** Reads a column path out of a row: `title`, or `artist.name` — a hop
  * through the link named by each part but the last, which goes to the `id` of
- * the table it's named for (`MAIN_LINKS`), so `track.album.id` takes two. */
+ * the table it links to (`ALL_LINKS`), so `track.album.id` takes two. */
 function readPath(base: string, row: Row, path: string): string | null {
   const [first, ...rest] = path.split(".");
   if (rest.length === 0) return row[first] ?? null;
-  const id = row[first];
-  const target = (TABLE_ROWS[first] ?? []).find((r) => r.id === id);
-  return target ? readPath(first, target, rest.join(".")) : null;
+  const target = linkedRow(base, row, first);
+  return target
+    ? readPath(linkTarget(base, first) ?? first, target, rest.join("."))
+    : null;
 }
 
 /** The seconds in a duration as DuckDB prints an interval (`00:03:16`). */
@@ -554,7 +712,7 @@ function computedDefinitions(
 ): Map<string, string> {
   const computed = new Map<string, string>();
   for (const [, table, name, expression] of definitions.matchAll(
-    /^#(\w+)\.(\w+) = (.*)$/gm,
+    /^#([\w/]+)\.(\w+) = (.*)$/gm,
   )) {
     if (table === base) computed.set(name, expression.trim());
   }
@@ -588,6 +746,20 @@ function readValue(
   definitions = "",
 ): string | null {
   const expression = computed.get(path);
+  // A hop through a link to a computed column of the table it links to
+  // (`playlist.name`, on a playlist track).
+  const [first, ...rest] = path.split(".");
+  const linked = rest.length > 0 ? linkedRow(base, row, first) : undefined;
+  if (expression === undefined && linked && !(rest.join(".") in linked)) {
+    const target = linkTarget(base, first) ?? first;
+    return readValue(
+      target,
+      linked,
+      rest.join("."),
+      computedDefinitions(target, definitions),
+      definitions,
+    );
+  }
   if (expression === undefined || path in row) {
     return readPath(base, row, path);
   }
@@ -604,10 +776,10 @@ function readValue(
       parseSeconds(to) - (from === null ? 0 : parseSeconds(from)),
     );
   }
-  const count = /^#(\w+)$/.exec(expression);
+  const count = /^#([\w/]+)$/.exec(expression);
   if (count) return String(relatedCount(count[1], base, row));
   const aggregate =
-    /^#(\w+)(?:\{(\w+):@null\})?\.([\w.]+)(\|seconds)?%(\w+)(\|seconds_to_duration)?/.exec(
+    /^#([\w/]+)(?:\{(\w+):@null\})?\.([\w.]+)(\|seconds)?%(\w+)(\|seconds_to_duration)?/.exec(
       expression,
     );
   if (aggregate) {
@@ -725,7 +897,7 @@ export function installRecordFixture(delayMs: number): void {
     const { columnAnnotations } = compile_sections(
       schemaJson,
       "duckdb",
-      q.base,
+      querydownTableName(q.base),
       q.definitions ?? "",
       q.filter,
       q.sort,

@@ -1390,6 +1390,128 @@ fn a_table_of_another_schema_is_kept_apart_from_one_of_the_same_name() {
     assert!(fields(&conn).contains("concert:venue"));
 }
 
+/// The `multi_link` fields of `metadata.field` that list a `scrobble` table's records, as
+/// `schema.table:related_table_name.fk_column_name`.
+fn scrobble_fields(conn: &Connection) -> String {
+    text(
+        conn,
+        "SELECT coalesce(string_agg(schema_name || '.' || table_name || ':' \
+             || union_extract(field, 'multi_link').related_table_name || '.' \
+             || union_extract(field, 'multi_link').fk_column_name, \
+           ' | ' ORDER BY schema_name, table_name, field::varchar), '') \
+         FROM metadata.field WHERE union_tag(field) = 'multi_link' \
+           AND union_extract(field, 'multi_link').related_table_name \
+             IN ('scrobble', '/lastfm/scrobble', '/lastfm/listen')",
+    )
+}
+
+/// A user's table in a schema of their own, `lastfm.scrobble`, linked to `main.track` and to
+/// `lastfm.member`, whose forms list it (`/lastfm/scrobble`). `main` has a `scrobble` of its own,
+/// linked to `track` too, which none of what's done to the other may touch.
+fn scrobbles(conn: &mut Connection) {
+    conn.execute_batch("CREATE SCHEMA lastfm;").unwrap();
+    let link = |schema: &str, table: &str| {
+        json!({
+            "columnName": table, "dataType": null, "notNull": false, "default": null,
+            "link": { "schemaName": schema, "tableName": table }
+        })
+    };
+    let lastfm = |name: &str, table: &str, rest: Value| {
+        let mut operation = op(name, table, rest);
+        operation["schemaName"] = json!("lastfm");
+        operation
+    };
+    ddl(
+        conn,
+        json!([
+            lastfm("createTable", "member", json!({})),
+            lastfm("createTable", "scrobble", json!({})),
+            lastfm("addColumn", "scrobble", link("main", "track")),
+            lastfm("addColumn", "scrobble", link("lastfm", "member")),
+            op("createTable", "scrobble", json!({})),
+            op("addColumn", "scrobble", link("main", "track")),
+        ]),
+    )
+    .unwrap();
+    conn.execute_batch(
+        "INSERT INTO metadata.field (schema_name, table_name, field, visible) VALUES
+           ('main', 'track', union_value(multi_link :=
+              {'related_table_name': '/lastfm/scrobble', 'fk_column_name': 'track'}), false),
+           ('lastfm', 'member', union_value(multi_link :=
+              {'related_table_name': '/lastfm/scrobble', 'fk_column_name': 'member'}), false),
+           ('main', 'track', union_value(multi_link :=
+              {'related_table_name': 'scrobble', 'fk_column_name': 'track'}), false);",
+    )
+    .unwrap();
+}
+
+#[test]
+fn renaming_a_link_column_in_another_schema_carries_the_fields_listing_by_it() {
+    let mut conn = setup();
+    scrobbles(&mut conn);
+    ddl(
+        &mut conn,
+        json!([{
+            "op": "renameColumn", "schemaName": "lastfm", "tableName": "scrobble",
+            "columnName": "track", "newName": "song"
+        }]),
+    )
+    .unwrap();
+    assert_eq!(
+        scrobble_fields(&conn),
+        "lastfm.member:/lastfm/scrobble.member | main.track:/lastfm/scrobble.song | \
+         main.track:scrobble.track"
+    );
+}
+
+#[test]
+fn renaming_a_table_in_another_schema_carries_the_fields_listing_it() {
+    let mut conn = setup();
+    scrobbles(&mut conn);
+    ddl(
+        &mut conn,
+        json!([{
+            "op": "renameTable", "schemaName": "lastfm", "tableName": "scrobble", "newName": "listen"
+        }]),
+    )
+    .unwrap();
+    assert_eq!(
+        scrobble_fields(&conn),
+        "lastfm.member:/lastfm/listen.member | main.track:/lastfm/listen.track | \
+         main.track:scrobble.track"
+    );
+}
+
+#[test]
+fn dropping_a_table_in_another_schema_takes_the_fields_listing_it() {
+    let mut conn = setup();
+    scrobbles(&mut conn);
+    ddl(
+        &mut conn,
+        json!([{ "op": "dropTable", "schemaName": "lastfm", "tableName": "scrobble" }]),
+    )
+    .unwrap();
+    assert_eq!(scrobble_fields(&conn), "main.track:scrobble.track");
+}
+
+#[test]
+fn dropping_a_link_column_in_another_schema_takes_the_fields_listing_by_it() {
+    let mut conn = setup();
+    scrobbles(&mut conn);
+    ddl(
+        &mut conn,
+        json!([{
+            "op": "dropColumn", "schemaName": "lastfm", "tableName": "scrobble",
+            "columnName": "track"
+        }]),
+    )
+    .unwrap();
+    assert_eq!(
+        scrobble_fields(&conn),
+        "lastfm.member:/lastfm/scrobble.member | main.track:scrobble.track"
+    );
+}
+
 #[test]
 fn each_operation_announces_the_lists_it_rewrites() {
     let parse = |operations: Value| -> Vec<Topic> {

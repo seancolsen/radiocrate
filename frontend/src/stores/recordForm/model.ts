@@ -51,6 +51,7 @@ import {
 } from "api-client";
 import {
   identifyingColumns,
+  isCurrentSchemaTable,
   primaryKey,
   rowTable,
   type SchemaTable,
@@ -202,6 +203,8 @@ function createFormVanillaStore(initial: FormState) {
 export type FormStore = ReturnType<typeof createFormVanillaStore>;
 
 export interface RecordFormOptions {
+  /** Every schema's tables (`AppState.schema.allTables`): a record's links,
+   * and the records that link to it, can be in any of them. */
   tables: readonly SchemaTable[];
   table: string;
   /** The records being edited — one, ordinarily; as many as the result-row
@@ -721,10 +724,15 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
    * until a change to it reaches the form (`syncSchema`). */
   const schema = { tables: opts.tables, json: opts.schemaJson };
 
+  /** The current schema's tables, the ones contextual queries are on:
+   * `contextual_query.table_name` names a table alone. */
+  const contextTables = (): SchemaTable[] =>
+    schema.tables.filter((t) => isCurrentSchemaTable(t.name));
+
   /** The contextual query fields of a record of `table` the database holds. */
   const contextFieldsOf = (table: string): ContextQueryField[] =>
     opts.contextualQueries
-      ? contextFields(schema.tables, table, opts.contextualQueries.list())
+      ? contextFields(contextTables(), table, opts.contextualQueries.list())
       : [];
 
   /** The computed column fields of a record of `table` the database holds. */
@@ -1889,7 +1897,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
   const contextValue = (recordId: string): string | undefined => {
     const node = get().records[recordId];
     if (!node || !selectRunsContextQuery(get(), recordId)) return undefined;
-    const column = contextKeyColumn(schema.tables, node.table);
+    const column = contextKeyColumn(contextTables(), node.table);
     const value = column === undefined ? null : node.values[column]?.[0];
     return value == null || value === "" ? undefined : value;
   };

@@ -45,6 +45,7 @@ import { hasQueryEditor } from "./fieldQuery";
 import { buildFormFields, type FormField } from "./recordForm";
 import {
   CURRENT_SCHEMA,
+  isCurrentSchemaTable,
   qualifiedTableName,
   splitTableName,
   type SchemaTable,
@@ -170,17 +171,19 @@ export function structureFieldKind(field: FormField): StructureFieldKind {
 /** The fields of a record of `table` in their default order, which is what the
  * user's arrangement of them starts from: its columns and the tables referring
  * to it, as the schema has them; then its computed columns; then its contextual
- * queries. */
+ * queries. `tables` are every schema's, as the record editor's are; contextual
+ * queries are the current schema's tables' alone. */
 export function defaultFields(
   tables: readonly SchemaTable[],
   table: string,
   computed: readonly ComputedColumnRow[],
   queries: readonly ContextualQuery[],
 ): FormField[] {
+  const current = tables.filter((t) => isCurrentSchemaTable(t.name));
   return [
     ...buildFormFields(tables, table),
     ...computedFields(tables, table, computed),
-    ...contextFields(tables, table, queries),
+    ...contextFields(current, table, queries),
   ];
 }
 

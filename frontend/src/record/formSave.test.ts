@@ -56,6 +56,22 @@ const TABLES: SchemaTable[] = [
     ],
     uniqueConstraints: [["id"]],
   },
+  // A table of another schema, linking to one of `main`'s.
+  {
+    name: "/app/playlist_track",
+    columns: [
+      col("id", "UUID"),
+      { ...col("playlist", "UUID"), link: "/app/playlist" },
+      link("track"),
+      col("position", "DOUBLE"),
+    ],
+    uniqueConstraints: [["id"]],
+  },
+  {
+    name: "/app/playlist",
+    columns: [col("id", "UUID"), col("definition", "VARCHAR", true)],
+    uniqueConstraints: [["id"]],
+  },
 ];
 
 /** A node's values as it holds them: one entry per record, which for the nodes
@@ -292,6 +308,63 @@ describe("planSave", () => {
     ]);
     expect(plan.deleted).toEqual([`${credits}[0]`]);
     expect(plan.created).toEqual([`${credits}[new:1]`]);
+  });
+
+  it("names the schema of a record in another one, whatever it does to it", () => {
+    // A track's entries in playlists, in `app`: one moved, one taken out, and
+    // one added.
+    const entries = listId(ROOT_ID, "#/app/playlist_track");
+    const entry = (id: string, position: string) =>
+      loaded(
+        "/app/playlist_track",
+        [{ column: "id", value: id }],
+        { id, playlist: "playlist-1", track: "track-1", position },
+        ["track"],
+      );
+    const plan = planSave(
+      tree(
+        {
+          [ROOT_ID]: trackNode(),
+          [`${entries}[0]`]: edited(entry("entry-1", "1"), { position: "3" }),
+          [`${entries}[1]`]: entry("entry-2", "2"),
+          [`${entries}[new:1]`]: created(
+            "/app/playlist_track",
+            { playlist: "playlist-2", position: "1" },
+            ["track"],
+          ),
+        },
+        {
+          [entries]: list(
+            [`${entries}[0]`, `${entries}[new:1]`],
+            [`${entries}[1]`],
+          ),
+        },
+      ),
+    );
+    expect(plan.operations).toEqual([
+      {
+        operation: "delete",
+        id: "op1",
+        schema: "app",
+        table: "playlist_track",
+        where: { id: "entry-2" },
+      },
+      {
+        operation: "update",
+        id: "op2",
+        schema: "app",
+        table: "playlist_track",
+        where: { id: "entry-1" },
+        values: { position: "3" },
+      },
+      {
+        operation: "insert",
+        id: "op3",
+        schema: "app",
+        table: "playlist_track",
+        values: { playlist: "playlist-2", position: "1", track: "track-1" },
+      },
+    ]);
   });
 
   it("deletes what hangs off a removed record before the record itself", () => {

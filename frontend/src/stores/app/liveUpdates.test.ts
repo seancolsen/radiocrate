@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  dml,
   folderList,
   metadataComputedColumnList,
   metadataFieldList,
@@ -38,6 +39,7 @@ vi.mock("api-client", async (importOriginal) => {
     metadataComputedColumnSet: vi.fn(() => Promise.resolve(null)),
     sourceUpdateDefinition: vi.fn(() => Promise.resolve(null)),
     sourceRename: vi.fn(() => Promise.resolve(null)),
+    dml: vi.fn(() => Promise.resolve({})),
   };
 });
 vi.mock("../../query/querydown", () => ({
@@ -328,5 +330,69 @@ describe("another device's changes", () => {
     await bundle.actions.refreshLive("computed-columns", never);
     bundle.actions.setComputedColumnExpression("track", "c", "2");
     expect(seen).toEqual([true, false]);
+  });
+});
+
+describe("this device's own writes", () => {
+  let bundle: AppStoreBundle;
+  const get = () => bundle.store.getState();
+
+  beforeEach(() => {
+    bundle = createAppStore(fakeEnv());
+    bundle.actions.setSchemaJson(FIXTURE_SCHEMA_JSON);
+    vi.mocked(sourceList).mockClear();
+    vi.mocked(presetList).mockClear();
+    vi.mocked(dml).mockClear();
+  });
+  afterEach(() => bundle.dispose());
+
+  it("reloads the sources once the record editor has saved one", async () => {
+    // A playlist renamed from its source's form: the explorer has to hear of
+    // it, and the server echoes nothing back to the device that wrote it.
+    vi.mocked(sourceList).mockResolvedValue([querySource("a", "Renamed")]);
+    await bundle.actions.runRecordDml(
+      "a",
+      [],
+      [
+        {
+          operation: "update",
+          id: "op1",
+          schema: "app",
+          table: "source",
+          where: { id: "a" },
+          values: { name: "Renamed" },
+        },
+      ],
+    );
+    expect(dml).toHaveBeenCalledTimes(1);
+    expect(sourceList).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(get().sources.data[0]?.name).toBe("Renamed"));
+  });
+
+  it("reloads nothing after a save to a table no list is of", async () => {
+    await bundle.actions.runRecordDml(
+      "a",
+      [],
+      [
+        {
+          operation: "update",
+          id: "op1",
+          table: "track",
+          where: { id: "t" },
+          values: { title: "Renamed" },
+        },
+        {
+          operation: "update",
+          id: "op2",
+          schema: "app",
+          table: "playlist_track",
+          where: { id: "e" },
+          values: { position: 3 },
+        },
+      ],
+    );
+    expect(dml).toHaveBeenCalledTimes(1);
+    expect(sourceList).not.toHaveBeenCalled();
+    expect(presetList).not.toHaveBeenCalled();
   });
 });

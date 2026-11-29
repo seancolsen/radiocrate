@@ -9,7 +9,8 @@ import {
   valueTypeOf,
   underDefinitions,
 } from "./recordForm";
-import type { SchemaTable } from "./schema";
+import { FIXTURE_APP_SCHEMA_JSON } from "../dev/recordFixture";
+import { readSchemaTables, type SchemaTable } from "./schema";
 
 /** A cut of the RadioCrate schema with all the shapes the form has to handle: a
  * table with FKs both ways (`track`), a nullable FK (`track.album`), a
@@ -241,6 +242,52 @@ describe("buildFormFields", () => {
 
   it("has no fields for a table the schema doesn't know", () => {
     expect(buildFormFields(TABLES, "nope")).toEqual([]);
+  });
+
+  it("follows links across schemas, in both directions", () => {
+    // Every schema's tables, as the record editor has them: a track's entries
+    // in playlists are in `app`, and so are the playlists they're entries of.
+    const { allTables } = readSchemaTables(FIXTURE_APP_SCHEMA_JSON);
+    expect(
+      buildFormFields(allTables, "track").find(
+        (f) => f.kind === "multiRecord" && f.table === "/app/playlist_track",
+      ),
+    ).toEqual({
+      kind: "multiRecord",
+      key: "#/app/playlist_track",
+      label: "playlist tracks",
+      table: "/app/playlist_track",
+      column: "track",
+      keyColumns: ["id"],
+      ordered: false,
+    });
+    const entry = buildFormFields(allTables, "/app/playlist_track");
+    expect(entry.filter((f) => f.kind === "scalarLink")).toEqual([
+      {
+        kind: "scalarLink",
+        key: "playlist",
+        label: "playlist",
+        column: "playlist",
+        table: "/app/playlist",
+        keyColumn: "id",
+        nullable: false,
+      },
+      {
+        kind: "scalarLink",
+        key: "track",
+        label: "track",
+        column: "track",
+        table: "track",
+        keyColumn: "id",
+        nullable: false,
+      },
+    ]);
+    // A playlist lists its entries, and the source it's named by.
+    expect(
+      buildFormFields(allTables, "/app/playlist")
+        .filter((f) => f.kind === "multiRecord")
+        .map((f) => f.key),
+    ).toEqual(["#/app/playlist_track", "#/app/source"]);
   });
 });
 

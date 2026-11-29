@@ -11,6 +11,7 @@ import { compile_sections, is_querydown_error } from "querydown-js";
 import { runSql } from "../api/query";
 import type { ColumnMetadata } from "./columns";
 import { querydownReady } from "./querydown";
+import { querydownTableName } from "./schema";
 import type { RecordQuery } from "./recordForm";
 import { buildResultFromArrow, type QueryResult } from "./result";
 
@@ -51,7 +52,9 @@ async function runViaApi(
   const { sql, columnAnnotations } = compile_sections(
     schemaJson,
     "duckdb",
-    query.base,
+    // A table of another schema goes as its path (`/app/playlist` → `["app",
+    // "playlist"]`), which is how the compiler takes a base.
+    querydownTableName(query.base),
     query.definitions ?? "",
     query.filter,
     query.sort,

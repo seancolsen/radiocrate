@@ -19,6 +19,7 @@
 // where its cells land) lives in `components/record/formModel.ts`.
 
 import { identifyingColumns, schemaLinks, type SchemaTable } from "./schema";
+import { builtInRecordDisplay } from "./tableSettings";
 import {
   keyConditions,
   linkConditions,
@@ -111,10 +112,15 @@ function score(
   );
 }
 
+/** What a table's record display scores through a link to it: more than any
+ * column can (four), since it's what the app names the table's records by. */
+const RECORD_DISPLAY_POINTS = 5;
+
 /** The candidate columns for a preview of `table`: its own columns, minus the
  * foreign keys (never shown as the raw id they hold) and minus the contextual
  * filter (the same value on every row it appears beside), plus one level of
- * recursion through each remaining foreign key. */
+ * recursion through each remaining foreign key — or, for a key to a table with
+ * a record display (`builtInRecordDisplay`), that display alone. */
 function assembleCandidates(
   tables: readonly SchemaTable[],
   table: SchemaTable,
@@ -132,6 +138,15 @@ function assembleCandidates(
     if (link) {
       const target = byName.get(link.toTable);
       if (!target) continue;
+      const named = builtInRecordDisplay(target.name);
+      if (named !== null) {
+        candidates.push({
+          path: `${column.name}.${named}`,
+          points: RECORD_DISPLAY_POINTS,
+          temporal: false,
+        });
+        continue;
+      }
       for (const sub of target.columns) {
         candidates.push({
           path: `${column.name}.${sub.name}`,
@@ -193,6 +208,9 @@ function buildSort(
  * track's credits). It is left out of the display and the sort, and it makes a
  * column it shares a two-column unique constraint with count as unique.
  *
+ * A table the app names records of by a column (`builtInRecordDisplay`: a
+ * playlist, by its name) is previewed by that column alone.
+ *
  * An unknown table (or one with nothing worth showing) yields an empty spec; the
  * caller falls back to the record's key. */
 export function embedSpec(
@@ -202,7 +220,11 @@ export function embedSpec(
 ): EmbedSpec {
   const table = tables.find((t) => t.name === tableName);
   if (!table) return { display: [], sort: "" };
-  const chosen = pickDisplay(assembleCandidates(tables, table, contextColumn));
+  const named = builtInRecordDisplay(tableName);
+  const chosen =
+    named !== null && named !== contextColumn
+      ? [{ path: named, points: RECORD_DISPLAY_POINTS, temporal: false }]
+      : pickDisplay(assembleCandidates(tables, table, contextColumn));
   if (chosen.length === 0) return { display: [], sort: "" };
   return {
     display: chosen.map((c) => `$${c.path}`),

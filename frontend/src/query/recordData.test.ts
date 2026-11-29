@@ -1,7 +1,36 @@
+import { readFileSync } from "node:fs";
 import * as arrow from "apache-arrow";
-import { describe, expect, it } from "vitest";
-import { recordRowsOf } from "./recordData";
+import init from "querydown-js";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+// The query API answers with one canned row; the compile in front of it is
+// the real one.
+vi.mock("../api/query", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/query")>();
+  return {
+    ...actual,
+    runSql: vi.fn(() =>
+      Promise.resolve(
+        new arrow.Table({ name: arrow.vectorFromArray(["Road trip"]) }),
+      ),
+    ),
+  };
+});
+// Initialized below, from the file rather than a Vite asset URL.
+vi.mock("./querydown", () => ({ querydownReady: () => Promise.resolve() }));
+
+import { runSql } from "../api/query";
+import { FIXTURE_APP_SCHEMA_JSON } from "../dev/recordFixture";
+import { recordRowsOf, runRecordQuery } from "./recordData";
 import { buildResultFromArrow } from "./result";
+
+beforeAll(async () => {
+  const wasm = new URL(
+    "../../vendor/querydown-js/querydown_js_bg.wasm",
+    import.meta.url,
+  );
+  await init({ module_or_path: readFileSync(wasm) });
+});
 
 /** A one-value `Interval(MONTH_DAY_NANO)` vector: what `file.duration` arrives as. */
 function intervalOf(seconds: bigint): arrow.Vector {
@@ -32,5 +61,26 @@ describe("recordRowsOf", () => {
     expect(recordRowsOf(buildResultFromArrow(table, [null]))).toEqual([
       ["00:03:42"],
     ]);
+  });
+});
+
+describe("runRecordQuery", () => {
+  it("compiles a query on a table of another schema", async () => {
+    // The record editor names a table as the app does (`/app/playlist`); the
+    // compiler takes another schema's as its path.
+    const rows = await runRecordQuery(
+      {
+        base: "/app/playlist",
+        filter: 'id:="playlist-1"',
+        sort: "",
+        display: "$name",
+        definitions: "#/app/playlist.name = #/app/source.name%min",
+      },
+      FIXTURE_APP_SCHEMA_JSON,
+    );
+    expect(rows).toEqual([["Road trip"]]);
+    const sql = vi.mocked(runSql).mock.calls[0][0];
+    expect(sql).toMatch(/"?app"?\."?playlist"?/);
+    expect(sql).toMatch(/"?app"?\."?source"?/);
   });
 });

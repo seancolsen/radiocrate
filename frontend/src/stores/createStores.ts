@@ -199,9 +199,9 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     (json) => {
       if (json === undefined) return;
       const remote = app.isApplyingRemote();
-      const { tables } = app.store.getState().schema;
+      const { allTables } = app.store.getState().schema;
       for (const entry of forms.store.getState().entries) {
-        entry.model.syncSchema(tables, json, { remote });
+        entry.model.syncSchema(allTables, json, { remote });
       }
     },
   );

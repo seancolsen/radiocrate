@@ -197,7 +197,8 @@ const EmbedQuerySource = forwardRef<
   const part = EMBED_PARTS[section === "sort" ? "sort" : "display"];
   const ref = useMemo(() => fieldRef(field), [field]);
   const stored = useApp((s) => selectFieldQuerydown(s, table, ref, part));
-  const tables = useApp((s) => s.schema.tables);
+  // A field's records can be in any schema (a track's playlist tracks).
+  const tables = useApp((s) => s.schema.allTables);
   const generated = useMemo(() => {
     const multi = field.kind === "multiRecord";
     return defaultEmbedSections(

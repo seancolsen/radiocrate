@@ -143,11 +143,25 @@ export const PICKER_SETTINGS: Record<"sort" | "display", PickerSetting> = {
   display: "recordPickerDisplay",
 };
 
-/** The prelude settings of the tables the app knows. The app ships with these
- * tables, but a user can drop or rename them, so a table here that the database
- * hasn't got is passed over. */
+/** What the app builds in for one of its tables: its prelude settings, and
+ * its record display. */
+export interface BuiltInTableQuerydown extends Partial<
+  Record<PreludeSetting, string>
+> {
+  /** The column that names a record of the table — a computed one, as a rule,
+   * for a table whose records hold no name of their own. It's what previews
+   * one of its records, in the record editor and the record picker, rather
+   * than the columns the heuristic would pick (`embedSpec`): alone, or
+   * through a link to it (`$playlist.name` on a playlist track). */
+  recordDisplay?: string;
+}
+
+/** The prelude settings, and the record displays, of the tables the app knows.
+ * The app ships with these tables, but a user can drop or rename them, so a
+ * table here that the database hasn't got is passed over. A table outside
+ * `main` is keyed as the app names it (`/app/playlist`). */
 export const BUILT_IN_TABLE_QUERYDOWN: Readonly<
-  Record<string, Partial<Record<PreludeSetting, string>>>
+  Record<string, BuiltInTableQuerydown>
 > = {
   track: {
     defaultTextSearch: `[
@@ -173,6 +187,9 @@ export const BUILT_IN_TABLE_QUERYDOWN: Readonly<
   },
   role: { linkedRecordComparison: "name:@x" },
   tag: { linkedRecordComparison: "name:@x" },
+  // Named by their sources, through the computed columns of the same name.
+  "/app/playlist": { recordDisplay: "name" },
+  "/app/query": { recordDisplay: "name" },
 };
 
 /** The app's default for a table's prelude setting, if it has one. */
@@ -182,6 +199,14 @@ export function builtInSetting(
 ): string | null {
   return Object.hasOwn(BUILT_IN_TABLE_QUERYDOWN, table)
     ? (BUILT_IN_TABLE_QUERYDOWN[table][setting] ?? null)
+    : null;
+}
+
+/** The column the app names a record of `table` by, if it names one
+ * (`BuiltInTableQuerydown.recordDisplay`). */
+export function builtInRecordDisplay(table: string): string | null {
+  return Object.hasOwn(BUILT_IN_TABLE_QUERYDOWN, table)
+    ? (BUILT_IN_TABLE_QUERYDOWN[table].recordDisplay ?? null)
     : null;
 }
 

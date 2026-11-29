@@ -225,7 +225,7 @@ function RecordPickerEditor(props: { table: string }): JSX.Element {
   const [section, setSection] = useState<"sort" | "display">("sort");
   const part = PICKER_SETTINGS[section];
   const stored = useApp((s) => selectTableQuerydown(s, table, part));
-  const tables = useApp((s) => s.schema.tables);
+  const tables = useApp((s) => s.schema.allTables);
   const generated = useMemo(
     () => recordPickerDefaults(tables, table),
     [tables, table],

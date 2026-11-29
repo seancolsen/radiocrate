@@ -415,7 +415,7 @@ function PanelForm(props: {
   onBack?: () => void;
 }): JSX.Element {
   const stores = useStores();
-  const tables = useApp((s) => s.schema.tables);
+  const tables = useApp((s) => s.schema.allTables);
 
   // This instance's subject is fixed for its life — different records mean a
   // different instance — so it's read once. `stashedForm` is idempotent (it

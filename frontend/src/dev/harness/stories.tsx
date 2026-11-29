@@ -3,6 +3,7 @@ import { Icons } from "../../icons";
 import { castDraft } from "immer";
 import {
   IDLE_PLAYBACK,
+  selectPreludeText,
   selectTab,
   type CurrentTrack,
   type PlaybackState,
@@ -34,6 +35,7 @@ import type { TimelineTrack } from "../../audio/timeline";
 import { useApp } from "../../stores/react";
 import { emptyCountResult, lemonadeGridResult } from "../gridFixture";
 import {
+  FIXTURE_APP_SCHEMA_JSON,
   FIXTURE_OWN_SCHEMA_JSON,
   FIXTURE_SCHEMA_JSON,
   FIXTURE_SCHEMAS_JSON,
@@ -106,6 +108,9 @@ import TabBar from "../../components/TabBar";
 import TimelineManager from "../../components/TimelineManager";
 import RecordEditorPanel from "../../components/RecordEditorPanel";
 import RecordPicker from "../../components/RecordPicker";
+import { recordPickerDefaults } from "../../query/embeddedRecord";
+import { runDisplayQuery } from "../../query/recordData";
+import { readSchemaTables } from "../../query/schema";
 import RowActionsMenu from "../../components/RowActionsMenu";
 import SectionOptionsMenu from "../../components/builder/SectionOptionsMenu";
 import EmbeddedRecord from "../../components/record/EmbeddedRecord";
@@ -794,7 +799,11 @@ const MENU_ROWS: readonly number[] = [0];
  * backend. More than one track is the bulk case — the same form, on every record
  * the result-row selection covers. `saveFails` makes the next save come back
  * refused, with that message. */
-function recordEditor(ns: readonly number[], saveFails?: string): Story {
+function recordEditor(
+  ns: readonly number[],
+  saveFails?: string,
+  schemaJson: string = FIXTURE_SCHEMA_JSON,
+): Story {
   return {
     width: 340,
     // Room for a track's own fields, its computed columns, and something
@@ -803,7 +812,7 @@ function recordEditor(ns: readonly number[], saveFails?: string): Story {
     frame: "flex",
     setup: (stores) => {
       if (saveFails !== undefined) failDml(saveFails);
-      stores.app.actions.setSchemaJson(FIXTURE_SCHEMA_JSON);
+      stores.app.actions.setSchemaJson(schemaJson);
       installRecordFixture(0);
       // Opened as the app opens it: on the result rows the tracks sit on,
       // selected — the editor follows the selection, and closes without one.
@@ -831,6 +840,34 @@ function recordEditor(ns: readonly number[], saveFails?: string): Story {
       </div>
     ),
   };
+}
+
+/** The record picker on a table of another schema, as a playlist track's
+ * `playlist` field raises it: opening with what's generated for the table
+ * (its record display), and compiling its queries under the prelude, which
+ * defines the name a playlist goes by. */
+function OtherSchemaPicker(): JSX.Element {
+  const table = "/app/playlist";
+  const prelude = useApp(selectPreludeText);
+  const [initial] = useState(() =>
+    recordPickerDefaults(
+      readSchemaTables(FIXTURE_APP_SCHEMA_JSON).allTables,
+      table,
+    ),
+  );
+  return (
+    <RecordPicker
+      table={table}
+      keyColumn="id"
+      initialSort={initial.sort}
+      initialDisplay={initial.display}
+      runQuery={(query) => runDisplayQuery(query, FIXTURE_APP_SCHEMA_JSON)}
+      definitions={prelude}
+      onPick={() => {}}
+      onCancel={() => {}}
+      onCreate={() => {}}
+    />
+  );
 }
 
 /** Commonest first: every value held by a different number of records. */
@@ -3095,6 +3132,23 @@ export const STORIES: Record<string, Story> = {
   // `title` being dragged (the test does the dragging): dimmed where it is, its
   // chip following the pointer, and the drop line in the gap it would land in.
   "record-editor/field-drag": recordEditor([1]),
+  // A track's entries in playlists, in the `app` schema, opened out (the test
+  // does the opening): each by its playlist's name, and one expanded into its
+  // own form — its playlist embedded, named by its source, and its position.
+  "record-editor/playlist-tracks": recordEditor(
+    [1],
+    undefined,
+    FIXTURE_APP_SCHEMA_JSON,
+  ),
+  // The record picker on a table of another schema, `/app/playlist`: its
+  // records named as the record editor names them.
+  "record-picker/other-schema": {
+    setup: (stores) => {
+      stores.app.actions.setSchemaJson(FIXTURE_APP_SCHEMA_JSON);
+      installRecordFixture(0);
+    },
+    render: () => <OtherSchemaPicker />,
+  },
   // The modal record picker on its own: the search box with its sort and
   // display buttons, the results as the embedded records they're about to
   // become, and the "New record" way out. `initialSort`/`initialDisplay` are

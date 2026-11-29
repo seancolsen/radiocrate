@@ -71,6 +71,36 @@ const WRITE_TOPICS: Record<string, readonly Topic[]> = {
   ],
 };
 
+/** The topic a write to each of the app's tables announces, by the table's
+ * name as the app gives it (`qualifiedTableName`): `TABLE_TOPICS` in
+ * `backend/src/dml.rs`, for the tables that have one. A table that isn't here
+ * holds data only results and the record editor show. */
+const TABLE_TOPICS: Readonly<Record<string, Topic>> = {
+  "/app/source": "sources",
+  "/app/query": "sources",
+  "/app/playlist": "sources",
+  "/app/source_folder": "sources",
+  "/app/preset": "presets",
+  "/metadata/contextual_query": "contextual-queries",
+  "/metadata/field": "field-metadata",
+  "/metadata/table": "table-settings",
+  "/metadata/computed_column": "computed-columns",
+  "/metadata/custom_comparison": "custom-comparisons",
+  "/metadata/relationship": "schema",
+  rating: "ratings",
+};
+
+/** The live topics writes to `tables` change, each once, in the order first
+ * reached. This device's own writes aren't echoed back to it, so after a
+ * `dml` request of its own it reloads these itself. */
+export function tableTopics(tables: Iterable<string>): Topic[] {
+  const topics = new Set<Topic>();
+  for (const table of tables) {
+    if (Object.hasOwn(TABLE_TOPICS, table)) topics.add(TABLE_TOPICS[table]);
+  }
+  return [...topics];
+}
+
 /**
  * This device's writes in flight, by the topics they change — fed every
  * request as it goes out (`onRequest`).

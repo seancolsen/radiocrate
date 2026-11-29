@@ -523,13 +523,15 @@ export interface ResourceState<T> {
 export interface SchemaState {
   status: ResourceStatus;
   json: string | undefined;
-  /** The current schema's tables: the app's own, whose records it edits. */
+  /** The current schema's tables: the app's own, whose records a row of
+   * results offers to edit, and the ones contextual queries are on. */
   tables: readonly SchemaTable[];
   /** The other schemas' tables, each named by its schema (`/lastfm/scrobble`;
    * see `qualifiedTableName`). */
   otherTables: readonly SchemaTable[];
   /** Both, the current schema's first: every table a query can be based on,
-   * and the app's definitions are generated for. */
+   * the app's definitions are generated for, and the record editor follows
+   * links among. */
   allTables: readonly SchemaTable[];
 }
 

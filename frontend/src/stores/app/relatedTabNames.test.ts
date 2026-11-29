@@ -42,6 +42,7 @@ describe("naming a tab for the record it lists records of", () => {
           uniqueConstraints: [["id"]],
         },
       ];
+      s.schema.allTables = s.schema.tables;
     });
   });
 

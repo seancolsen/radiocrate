@@ -215,12 +215,10 @@ function FieldNode(props: {
  * relies on it, when it wears a lock. */
 export function FieldsNode(props: { table: string }): JSX.Element {
   const { table } = props;
-  // The record editor's tables are the current schema's: a table of another
-  // schema is listed with them, but nothing refers to it from among them.
+  // The record editor's tables are every schema's, and so are the links it
+  // lists; contextual queries are on the current schema's tables alone.
   const current = isCurrentSchemaTable(table);
-  const tables = useApp((s) =>
-    current ? s.schema.tables : s.schema.allTables,
-  );
+  const tables = useApp((s) => s.schema.allTables);
   const queries = useApp((s) => s.contextualQueries.data);
   const computed = useApp((s) => s.computedColumns.data);
   const metadata = useApp((s) => selectTableMetadata(s, table));
@@ -260,7 +258,7 @@ export function FieldsNode(props: { table: string }): JSX.Element {
   );
   const columns = tables.find((t) => t.name === table)?.columns;
   /** A table with no one column for `@id` to hold can't have a query, nor can
-   * one of another schema, whose records the record editor doesn't show. */
+   * one of another schema: `contextual_query.table_name` names a table alone. */
   const canQuery = current && contextKeyColumn(tables, table) !== undefined;
 
   // A contextual query being added: named, and waiting for its table.

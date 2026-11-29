@@ -4,6 +4,7 @@ import type { ChangeStreamHandlers } from "../api/events";
 import {
   createLiveUpdates,
   LIVE_TOPICS,
+  tableTopics,
   WriteTracker,
   type LiveUpdates,
   type Refetch,
@@ -236,5 +237,25 @@ describe("live updates", () => {
     expect(writes.generation("keybindings")).toBe(0);
     writes.track("metadata.computed_column.rename", Promise.resolve());
     expect(writes.generation("field-metadata")).toBe(1);
+  });
+});
+
+describe("tableTopics", () => {
+  it("names the topic of each table written that has one, once", () => {
+    expect(
+      tableTopics([
+        "track",
+        "/app/source",
+        "/app/playlist",
+        "/app/playlist_track",
+        "rating",
+        "/lastfm/scrobble",
+      ]),
+    ).toEqual(["sources", "ratings"]);
+  });
+
+  it("goes by the schema as well as the name", () => {
+    // A user's `source` in `main` is data; the app's in `app` is a list.
+    expect(tableTopics(["source", "/lastfm/rating"])).toEqual([]);
   });
 });

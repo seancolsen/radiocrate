@@ -272,6 +272,39 @@ for (const colorScheme of SCHEMES) {
   // The modal picker on its own: the search box with its sort and display
   // buttons, and the results as the embedded records they're about to become.
   // Shot through the dialog (it portals out of the stage).
+  // A track's entries in playlists, a table of another schema, opened out:
+  // each by its playlist's name, and the first expanded into its own form,
+  // where the playlist is embedded by its name and the entry's position shows.
+  test(`record-editor/playlist-tracks - ${colorScheme}`, async ({ page }) => {
+    const stage = await openStory(
+      page,
+      "record-editor/playlist-tracks",
+      colorScheme,
+    );
+    await stage.getByRole("button", { name: "Expand playlist tracks" }).click();
+    await expect(stage.locator("[data-selectable]")).toHaveCount(2);
+    await stage.getByRole("button", { name: /^Expand Late night/ }).click();
+    // The playlist, previewed inside the entry's own form — a second request,
+    // so the widget is waited for rather than caught empty.
+    await expect(stage.getByText("Late night").nth(1)).toBeVisible();
+    await expect(stage).toHaveScreenshot(
+      snapshot("record-editor/playlist-tracks", colorScheme),
+    );
+  });
+
+  // The record picker on a table of another schema: its records by name.
+  test(`record-picker/other-schema - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "record-picker/other-schema", colorScheme);
+    const picker = page.getByRole("dialog");
+    await expect(picker.getByTestId("picker-results")).toHaveAttribute(
+      "data-rows",
+      "2",
+    );
+    await expect(picker).toHaveScreenshot(
+      snapshot("record-picker/other-schema", colorScheme),
+    );
+  });
+
   test(`record-picker/basic - ${colorScheme}`, async ({ page }) => {
     await openStory(page, "record-picker/basic", colorScheme);
     const picker = page.getByRole("dialog");

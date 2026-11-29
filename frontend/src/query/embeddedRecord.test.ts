@@ -9,7 +9,8 @@ import {
   recordPickerQuery,
 } from "./embeddedRecord";
 import { buildFormFields, type MultiRecordField } from "./recordForm";
-import type { SchemaTable } from "./schema";
+import { FIXTURE_APP_SCHEMA_JSON } from "../dev/recordFixture";
+import { readSchemaTables, type SchemaTable } from "./schema";
 
 const col = (name: string, type: string, nullable = false) => ({
   name,
@@ -163,6 +164,21 @@ describe("embedSpec", () => {
       },
     ];
     expect(embedSpec(tables, "t").display).toEqual(["$a", "$b"]);
+  });
+
+  it("names a record by its table's record display, directly or through a link", () => {
+    // A playlist holds no name of its own: the app names it by its source's,
+    // through a computed column.
+    const { allTables } = readSchemaTables(FIXTURE_APP_SCHEMA_JSON);
+    expect(embedSpec(allTables, "/app/playlist")).toEqual({
+      display: ["$name"],
+      sort: "\\\\name \\\\id",
+    });
+    // A track's entries in playlists, each by its playlist.
+    expect(embedSpec(allTables, "/app/playlist_track", "track")).toEqual({
+      display: ["$playlist.name"],
+      sort: "\\\\playlist.name \\\\id",
+    });
   });
 
   it("has nothing to say about a table the schema doesn't know", () => {
