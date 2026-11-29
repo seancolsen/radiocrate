@@ -5,6 +5,7 @@ import { Icons } from "../../icons";
 import {
   formatBytes,
   formatDimensions,
+  lightboxPictures,
   mimeLabel,
 } from "../../query/attachments";
 import IconButton from "../ui/IconButton";
@@ -17,13 +18,13 @@ import IconLink from "../ui/IconLink";
  * the ×, on a click on the scrim, and on Escape. Portaled, so it escapes the
  * record editor's scrolling and stacking.
  *
- * It shows the original. Once there are thumbnails (phase 3), it shows the
- * rung covering the viewport first (`thumbnailRung`) and swaps the original in
- * where that's larger and the browser draws it. */
+ * It shows the thumbnail on the rung covering the viewport first, then swaps
+ * in the original once that has loaded, where it's larger and the browser
+ * draws it (`lightboxPictures`). An image with no thumbnail (an AVIF) shows its
+ * original from the start, and one whose thumbnail fails shows its original
+ * instead. */
 export default function AttachmentLightbox(props: {
   attachment: AttachmentRow;
-  /** Where the picture is served. */
-  src: string;
   /** Where the attachment downloads from, under its name. */
   downloadHref: string;
   /** What the picture is of: the record and field it's in. */
@@ -33,9 +34,21 @@ export default function AttachmentLightbox(props: {
   const { attachment, onClose } = props;
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
-  // What the picture measured as it loaded, for an attachment whose record
-  // doesn't know (until phase 3 records every image's).
+  // For the viewport the lightbox opened on.
+  const [pictures] = useState(() =>
+    lightboxPictures(
+      attachment,
+      Math.max(window.innerWidth, window.innerHeight) * window.devicePixelRatio,
+    ),
+  );
+  // Whether the original has taken the thumbnail's place: once loaded, or at
+  // once if the thumbnail failed.
+  const [swapped, setSwapped] = useState(false);
+  // What the original measured as it loaded, for an attachment whose record
+  // doesn't know: an image the server can't decode, such as an AVIF.
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const showsOriginal = pictures.firstIsOriginal || swapped;
+  const src = swapped && pictures.original ? pictures.original : pictures.first;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -74,16 +87,35 @@ export default function AttachmentLightbox(props: {
         }}
       >
         <img
-          src={props.src}
+          src={src}
           alt={props.title}
           className="max-h-full max-w-full object-contain"
-          onLoad={(e) =>
+          onLoad={(e) => {
+            if (!showsOriginal) return;
             setNatural({
               w: e.currentTarget.naturalWidth,
               h: e.currentTarget.naturalHeight,
-            })
-          }
+            });
+          }}
+          onError={() => {
+            if (pictures.original) setSwapped(true);
+          }}
         />
+        {pictures.original && !swapped && (
+          // Loads the original out of sight, to take the thumbnail's place.
+          <img
+            src={pictures.original}
+            alt=""
+            hidden
+            onLoad={(e) => {
+              setNatural({
+                w: e.currentTarget.naturalWidth,
+                h: e.currentTarget.naturalHeight,
+              });
+              setSwapped(true);
+            }}
+          />
+        )}
       </div>
       <div className="bg-panel border-edge flex shrink-0 items-center gap-2 border-t px-3 py-1.5">
         <div className="min-w-0 flex-1">

@@ -5,10 +5,13 @@ import {
   downloadName,
   formatBytes,
   formatDimensions,
+  hasThumbnail,
   isAttachmentColumn,
   isAttachmentId,
   isDrawableImage,
+  lightboxPictures,
   mimeLabel,
+  previewPicture,
   THUMBNAIL_RUNGS,
   thumbnailRung,
   thumbnailUrl,
@@ -100,9 +103,21 @@ describe("what an attachment is", () => {
 
   it("views an image in the lightbox, a PDF in a tab, and nothing else", () => {
     expect(viewMode("image/png")).toBe("lightbox");
+    expect(viewMode("image/avif")).toBe("lightbox");
+    // Through its thumbnails, though the browser doesn't draw it.
+    expect(viewMode("image/tiff")).toBe("lightbox");
     expect(viewMode("application/pdf")).toBe("tab");
-    expect(viewMode("image/tiff")).toBeNull();
+    expect(viewMode("image/svg+xml")).toBeNull();
     expect(viewMode("audio/flac")).toBeNull();
+  });
+
+  it("has thumbnails of the images the server decodes, which isn't AVIF", () => {
+    for (const mime of ["jpeg", "png", "gif", "webp", "bmp", "tiff"]) {
+      expect(hasThumbnail(`image/${mime}`)).toBe(true);
+    }
+    expect(hasThumbnail("image/avif")).toBe(false);
+    expect(hasThumbnail("image/svg+xml")).toBe(false);
+    expect(hasThumbnail("application/pdf")).toBe(false);
   });
 
   it("picks an icon's kind from the type", () => {
@@ -145,5 +160,81 @@ describe("messages", () => {
     expect(tooLargeMessage(100_000_000)).toBe(
       "Too large to upload: the server takes up to 100 MB",
     );
+  });
+});
+
+describe("previewPicture", () => {
+  it("is the thumbnail on the rung covering the pixels asked for", () => {
+    expect(previewPicture({ id: ID, mime: "image/jpeg" }, 64 * 2)).toEqual({
+      url: thumbnailUrl(ID, 128),
+      original: false,
+    });
+    expect(previewPicture({ id: ID, mime: "image/tiff" }, 64 * 1.5)).toEqual({
+      url: thumbnailUrl(ID, 128),
+      original: false,
+    });
+  });
+
+  it("is the original for an image with no thumbnail the browser draws", () => {
+    expect(previewPicture({ id: ID, mime: "image/avif" }, 64)).toEqual({
+      url: contentUrl(ID),
+      original: true,
+    });
+  });
+
+  it("is nothing for anything else", () => {
+    expect(previewPicture({ id: ID, mime: "application/pdf" }, 64)).toBeNull();
+    expect(previewPicture({ id: ID, mime: "image/svg+xml" }, 64)).toBeNull();
+  });
+});
+
+describe("lightboxPictures", () => {
+  const photo = { id: ID, mime: "image/jpeg", width: 3000, height: 2000 };
+
+  it("shows the rung covering the viewport, then the larger original", () => {
+    expect(lightboxPictures(photo, 1440)).toEqual({
+      first: thumbnailUrl(ID, 2048),
+      firstIsOriginal: false,
+      original: contentUrl(ID),
+    });
+    expect(lightboxPictures(photo, 900)).toEqual({
+      first: thumbnailUrl(ID, 1024),
+      firstIsOriginal: false,
+      original: contentUrl(ID),
+    });
+  });
+
+  it("stops at 2048 however large the viewport", () => {
+    expect(lightboxPictures(photo, 5120).first).toBe(thumbnailUrl(ID, 2048));
+  });
+
+  it("keeps to the thumbnail when the original is no larger", () => {
+    const small = { ...photo, width: 1000, height: 800 };
+    expect(lightboxPictures(small, 1440).original).toBeNull();
+    expect(lightboxPictures(small, 900).original).toBeNull();
+    expect(lightboxPictures(small, 500).original).toBe(contentUrl(ID));
+  });
+
+  it("swaps in an original of unknown size", () => {
+    const unknown = { ...photo, width: null, height: null };
+    expect(lightboxPictures(unknown, 1440).original).toBe(contentUrl(ID));
+  });
+
+  it("keeps to the thumbnail of an image the browser doesn't draw", () => {
+    const tiff = { ...photo, mime: "image/tiff" };
+    expect(lightboxPictures(tiff, 900)).toEqual({
+      first: thumbnailUrl(ID, 1024),
+      firstIsOriginal: false,
+      original: null,
+    });
+  });
+
+  it("shows the original of an image with no thumbnail", () => {
+    const avif = { ...photo, mime: "image/avif", width: null, height: null };
+    expect(lightboxPictures(avif, 900)).toEqual({
+      first: contentUrl(ID),
+      firstIsOriginal: true,
+      original: null,
+    });
   });
 });

@@ -74,7 +74,9 @@ function buildIdFile(): Plugin {
  * Serves the dev harness's canned attachments (`src/dev/harness/attachments/`)
  * as the backend would serve their content and thumbnails, for the pages the
  * harness loads. The harness's stub backend patches `fetch`, which an `<img>`
- * never goes through, so the pictures of its stories come from here. Only for a
+ * never goes through, so the pictures of its stories come from here. A
+ * thumbnail of any size is the picture itself, a PNG where the server makes an
+ * AVIF: the stories are about the field, not the encoder. Only for a
  * request from `harness.html`, and only for the fixture's ids
  * (`ATTACHMENT_IDS` in `src/dev/recordFixture.ts`): anything else goes on to
  * the proxied backend, as ever.

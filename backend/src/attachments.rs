@@ -15,14 +15,15 @@
 //! attachments/9c/9c41…e2           one attachment's content: named by its id, no extension
 //! attachments/.incoming/<uuid>     an upload in progress
 //! attachments/.trash/9c41…e2       collected, or being deleted; kept 30 days
-//! thumbnails/v1/9c/9c41…e2/…       its thumbnails (phase 3)
+//! thumbnails/v1/9c/9c41…e2/…       its thumbnails: `<N>.avif` per size, or `failed`
 //! ```
 //!
 //! There's no extension because the scanner takes a file for audio by its extension, and it skips
 //! the database directory besides.
 //!
-//! **The routes:** `POST /api/attachments` ([`upload`]) and `GET`/`HEAD
-//! /api/attachments/{id}/content` ([`content`]).
+//! **The routes:** `POST /api/attachments` ([`upload`]), `GET`/`HEAD
+//! /api/attachments/{id}/content` ([`content`]) and `GET /api/attachments/{id}/thumbnail?size=N`
+//! ([`thumbnail`], made by the `thumbnails` crate).
 //!
 //! [collection]: collect_attachments
 
@@ -51,13 +52,12 @@ use tracing::{error, info, warn};
 
 use crate::server::AppState;
 
+pub(crate) use thumbnails::THUMBNAIL_VERSION;
+use thumbnails::{Outcome, RUNGS, Thumbnailer};
+
 /// The default for `--max-upload-size`, in megabytes of 10⁶ bytes. It stays under the 100 MB a
 /// request can carry through Cloudflare's plans below Enterprise.
 pub const DEFAULT_MAX_UPLOAD_MB: u64 = 100;
-
-/// The thumbnails' encoder settings' version, which names their folder under `thumbnails/`. Bump
-/// it when the settings change: collection removes the folders of other versions.
-pub(crate) const THUMBNAIL_VERSION: &str = "v1";
 
 /// What's served, and stored, for content nothing says the type of.
 const OCTET_STREAM: &str = "application/octet-stream";
@@ -84,6 +84,8 @@ pub struct AttachmentStore {
     thumbnails: PathBuf,
     /// The largest upload taken, in bytes (`--max-upload-size`).
     pub max_upload_size: u64,
+    /// Makes the thumbnails, a few at a time.
+    thumbnailer: Arc<Thumbnailer>,
 }
 
 impl AttachmentStore {
@@ -94,6 +96,7 @@ impl AttachmentStore {
             content: db_dir.join("attachments"),
             thumbnails: db_dir.join("thumbnails"),
             max_upload_size,
+            thumbnailer: Arc::new(Thumbnailer::new()),
         }
     }
 
@@ -287,8 +290,9 @@ pub(crate) async fn upload(
     let stored = tokio::task::spawn_blocking(move || {
         place(&state.attachments, &received)?;
         let mime = media_type(&received.first, declared_type.as_deref());
+        let dimensions = image_dimensions(&state.attachments, &received.id);
         state.write(origin.as_deref(), &[], |conn| {
-            record(conn, &received.id, &mime, received.size)
+            record(conn, &received.id, &mime, received.size, dimensions)
         })
     })
     .await;
@@ -439,12 +443,20 @@ fn touch(path: &Path) -> io::Result<()> {
 }
 
 /// Inserts the record of the content `id`, unless there is one, and answers the record.
-fn record(conn: &Connection, id: &str, mime: &str, size: u64) -> Result<AttachmentRow, String> {
+/// `dimensions` are its width and height, for an image thumbnails can be made of.
+fn record(
+    conn: &Connection,
+    id: &str,
+    mime: &str,
+    size: u64,
+    dimensions: Option<(i32, i32)>,
+) -> Result<AttachmentRow, String> {
     let size = i64::try_from(size).map_err(|e| e.to_string())?;
+    let (width, height) = dimensions.unzip();
     conn.execute(
         "INSERT INTO app.attachment (id, mime, size, width, height) VALUES (?, ?, ?, ?, ?) \
          ON CONFLICT DO NOTHING",
-        params![id, mime, size, None::<i32>, None::<i32>],
+        params![id, mime, size, width, height],
     )
     .map_err(|e| format!("couldn't insert the attachment's record: {e}"))?;
     read_row(conn, id)
@@ -650,6 +662,208 @@ fn percent_encode(value: &str) -> String {
         }
     }
     out
+}
+
+// --- Thumbnails ------------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub(crate) struct ThumbnailParams {
+    /// The side of the box the thumbnail fits, in pixels: one of the [`RUNGS`].
+    size: Option<String>,
+}
+
+/// `GET /api/attachments/{id}/thumbnail?size=N`: an AVIF of the image attachment `id` fitting
+/// `N` × `N`, from the cache or made now (by the `thumbnails` crate). No database: the
+/// content's path and the thumbnail's follow from the id, so a page of results asking for dozens
+/// waits on no query.
+///
+/// `400` for a size that isn't a rung, `404` for no content, and `415` for content no thumbnail
+/// can be made of, with its sniffed type as `{"mime": …}` (`null` when nothing matched), so that
+/// the client can pick an icon. `415` rather than `404`, so that it can become `200` when more
+/// kinds get thumbnails.
+pub(crate) async fn thumbnail(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<String>,
+    Query(params): Query<ThumbnailParams>,
+    headers: HeaderMap,
+) -> Response {
+    if !is_id(&id) {
+        return (StatusCode::NOT_FOUND, "no such attachment").into_response();
+    }
+    let Some(size) = params
+        .size
+        .and_then(|size| size.parse::<u32>().ok())
+        .filter(|size| RUNGS.contains(size))
+    else {
+        let rungs = RUNGS.map(|rung| rung.to_string()).join(", ");
+        return (
+            StatusCode::BAD_REQUEST,
+            format!("the size must be one of {rungs}"),
+        )
+            .into_response();
+    };
+    let store = &state.attachments;
+    let content = store.content_path(&id);
+    let etag = format!("\"{id}-{size}-{THUMBNAIL_VERSION}\"");
+    if !content.is_file() {
+        return (StatusCode::NOT_FOUND, "no such attachment").into_response();
+    }
+    if names_etag(&headers, &etag) {
+        return thumbnail_headers(StatusCode::NOT_MODIFIED.into_response(), &etag);
+    }
+
+    let first = match first_bytes_async(&content).await {
+        Ok(first) => first,
+        Err(e) => {
+            error!(id, path = %content.display(), error = %e, "reading an attachment failed");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "read failed").into_response();
+        }
+    };
+    let sniffed = sniff(&first);
+    let Some(format) = sniffed.and_then(thumbnails::decodable) else {
+        return no_thumbnail(sniffed);
+    };
+    let made = store
+        .thumbnailer
+        .thumbnail(&content, format, &store.thumbnail_dir(&id), size)
+        .await;
+    let path = match made {
+        Outcome::Made(path) => path,
+        Outcome::Undecodable => return no_thumbnail(sniffed),
+        Outcome::Failed(e) => {
+            error!(id, size, error = %e, "making a thumbnail failed");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "making the thumbnail failed",
+            )
+                .into_response();
+        }
+    };
+    match tokio::fs::read(&path).await {
+        Ok(avif) => {
+            let response = (
+                [
+                    (header::CONTENT_TYPE, HeaderValue::from_static("image/avif")),
+                    (header::CONTENT_LENGTH, HeaderValue::from(avif.len())),
+                ],
+                avif,
+            )
+                .into_response();
+            thumbnail_headers(response, &etag)
+        }
+        Err(e) => {
+            error!(id, path = %path.display(), error = %e, "reading a thumbnail failed");
+            (StatusCode::INTERNAL_SERVER_ERROR, "read failed").into_response()
+        }
+    }
+}
+
+/// The `415` for content no thumbnail can be made of, saying what it was sniffed as.
+fn no_thumbnail(sniffed: Option<&str>) -> Response {
+    (
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        Json(json!({ "mime": sniffed })),
+    )
+        .into_response()
+}
+
+/// `response` with the headers a thumbnail is served with: its `etag`, cached for good, since
+/// what's behind it can't change.
+fn thumbnail_headers(mut response: Response, etag: &str) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::ETAG, HeaderValue::from_str(etag).expect("hex"));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=31536000, immutable"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+}
+
+/// The first bytes of the content at `path`, up to [`SNIFF_LEN`] of them.
+async fn first_bytes_async(path: &Path) -> io::Result<Vec<u8>> {
+    use tokio::io::AsyncReadExt as _;
+    let mut first = Vec::with_capacity(SNIFF_LEN);
+    tokio::fs::File::open(path)
+        .await?
+        .take(SNIFF_LEN as u64)
+        .read_to_end(&mut first)
+        .await?;
+    Ok(first)
+}
+
+/// The first bytes of the content at `path`, up to [`SNIFF_LEN`] of them.
+fn first_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut first = Vec::with_capacity(SNIFF_LEN);
+    fs::File::open(path)?
+        .take(SNIFF_LEN as u64)
+        .read_to_end(&mut first)?;
+    Ok(first)
+}
+
+/// The width and height of the attachment `id`, as it's shown (after its EXIF orientation), if
+/// it's an image thumbnails can be made of; read from its header alone.
+fn image_dimensions(store: &AttachmentStore, id: &str) -> Option<(i32, i32)> {
+    let path = store.content_path(id);
+    let format = thumbnails::decodable(sniff(&first_bytes(&path).ok()?)?)?;
+    match thumbnails::dimensions(&path, format) {
+        Ok((width, height)) => Some((i32::try_from(width).ok()?, i32::try_from(height).ok()?)),
+        Err(e) => {
+            warn!(id, "couldn't read an image attachment's dimensions: {e}");
+            None
+        }
+    }
+}
+
+/// Fills in the width and height of every image attachment recorded without them: those uploaded
+/// before the server read them. One that won't decode stays without, to be tried again next time.
+/// Answers how many were filled in.
+pub fn backfill_dimensions(state: &AppState) -> usize {
+    let ids: Vec<String> = match state.read(|conn| {
+        let mut stmt = conn.prepare(
+            "SELECT id FROM app.attachment \
+             WHERE (width IS NULL OR height IS NULL) AND mime LIKE 'image/%' ORDER BY id",
+        )?;
+        stmt.query_map([], |row| row.get(0))?.collect()
+    }) {
+        Ok(ids) => ids,
+        Err(e) => {
+            warn!(error = %e, "couldn't read the attachments lacking dimensions");
+            return 0;
+        }
+    };
+    let found: Vec<(String, (i32, i32))> = ids
+        .into_iter()
+        .filter(|id| is_id(id))
+        .filter_map(|id| image_dimensions(&state.attachments, &id).map(|size| (id, size)))
+        .collect();
+    if found.is_empty() {
+        return 0;
+    }
+    let filled = state.write(None, &[], |conn| {
+        let mut stmt = conn
+            .prepare("UPDATE app.attachment SET width = ?, height = ? WHERE id = ?")
+            .map_err(|e| e.to_string())?;
+        for (id, (width, height)) in &found {
+            stmt.execute(params![width, height, id])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(found.len())
+    });
+    match filled {
+        Ok(filled) => {
+            info!(filled, "filled in image attachments' dimensions");
+            filled
+        }
+        Err(e) => {
+            warn!(error = %e, "couldn't fill in image attachments' dimensions");
+            0
+        }
+    }
 }
 
 // --- Removal ---------------------------------------------------------------------------------

@@ -346,8 +346,8 @@ its record:
   details without a reload.
 
 **The thumbnail** in the field asks the ladder for `64 × devicePixelRatio`,
-rounded up (§8.1). Until phase 3, the field shows the original instead, scaled
-by CSS. Browsers draw JPEG, PNG, GIF, WebP and AVIF themselves.
+rounded up (§8.1). An AVIF has none (§8.3), so the field shows its original,
+scaled by CSS: browsers draw JPEG, PNG, GIF, WebP and AVIF themselves.
 
 ### 4.3 Viewing and downloading
 
@@ -737,9 +737,9 @@ route itself:
    FilterType::Lanczos3)`, which fits and keeps proportions.
 6. **Encode:**
    - convert to RGBA8 if the image has alpha, else RGB8;
-   - use `image::codecs::avif::AvifEncoder::new_with_speed_quality`, starting
-     at speed 8 and quality 75;
-   - tune by eye in phase 3 and record the final values beside `v1`;
+   - use `image::codecs::avif::AvifEncoder::new_with_speed_quality`, at
+     speed 10 and quality 75 (settled in phase 3, §8.5; the values are
+     recorded beside `v1`);
    - colour profiles are ignored: the pixels are taken as sRGB.
 7. **On a decode error:**
    - write an empty `failed` file;
@@ -776,7 +776,32 @@ image = { version = "0.25", default-features = false, features = [
   Dockerfile. Leave it off at first. Measure a 128 and a 1024 encode on the
   release build. Add the feature, and `nasm` to both images, only if a 1024
   encode takes over about a second.
-- **It's a `backend/Cargo.toml` change, so Sean builds.** Write the module in
+- **Measured in phase 3** (2026-11-29), on a release build of the scratch
+  crate in the dev container (x86-64, 4 cores, under some load from other
+  work), from a 3000 × 3000 photo-like JPEG of 4 MB (a plasma fractal with
+  shapes, text and noise, made with ImageMagick). Three runs each:
+
+  | Size | Speed | Decode and fit | Encode | Total | Bytes |
+  | --- | --- | --- | --- | --- | --- |
+  | 128 | 8 | 330–380 ms | 70–90 ms | 400–465 ms | 2.4–2.9 kB |
+  | 1024 | 8 | 385–470 ms | 1.89–2.12 s | 2.3–2.6 s | 45 kB |
+  | 128 | **10** | 310–375 ms | 18–21 ms | 330–400 ms | 4.0 kB |
+  | 1024 | **10** | 385–450 ms | 540–635 ms | 0.93–1.06 s | 56 kB |
+
+  At the starting speed of 8, the 1024 encode took about **2 s, over the
+  second**. Speed 9 took 0.93–1.03 s. Speed 10 encodes it in about 0.55 s,
+  and by eye (each converted to PNG, at 1× and zoomed 3–5×) its pictures are
+  as good as speed 8's at 1×: zoomed, slightly more texture and a trace of
+  ringing beside a hard edge, for about a quarter more bytes. Quality 60
+  smoothed the 1024 a little more, and 85 nearly doubled its bytes. **Settled:
+  speed 10, quality 75, no `nasm`.** Whether `nasm` would let speed 8 under a
+  second is unmeasured, and left to Sean.
+
+  Decoding and resizing the 3000 × 3000 original (Lanczos3, about 200 ms of
+  it) is now most of a small rung's cost, which "small rungs from a larger
+  cached one" (§14, later) would cut.
+- **It's a dependency change, so Sean builds.** (As built, it's the
+  `thumbnails` crate's dependency; see phase 3's notes in §14.) Write the module in
   a scratch crate first, with its own `[workspace]`, the new dependency and
   the workspace's clippy lints. Get it compiling and tested there. Then move it
   in and hand over the build (see the memory "Verify backend deps in a scratch
@@ -1323,6 +1348,67 @@ Ends with:
 - encode timings for 128 and 1024 on the release build, written into §8.5;
 - the speed and quality settled.
 
+**As built** (2026-11-29). Where phase 3 settled what the sections above left
+open, or departs from them:
+
+- **Speed 10, not 8** (§8.5): at 8 a 1024 encode took about 2 s without
+  `nasm`; at 10 it takes about 0.55 s and looks the same at 1×. Quality stays
+  75. `nasm` isn't added.
+- **A crate, not a module:** `thumbnails/` (a workspace member), holding what's
+  decodable, the dimensions, decoding and fitting, encoding, and the
+  `Thumbnailer` (the semaphore, the in-flight map of `watch` channels, the
+  `failed` marker and the cache's writes). It has no database or HTTP in it, so
+  it was prototyped whole in a scratch crate and moved in with only its
+  visibility changed. `THUMBNAIL_VERSION` moved there, beside the settings and
+  their timings. **Why a crate:** the E2E server is a debug build, and there a
+  1000 × 1000 encode took 15–22 s (0.67 s in release), which failed the phase 2
+  journey under two workers. `ravif`'s `encode_rgb` is `#[inline]`, so it and
+  all of rav1e's `Pixel`-generic code are compiled into the crate calling it:
+  optimizing every dependency left it at 13–16 s, and only optimizing the
+  caller as well brought it down. The workspace's `Cargo.toml` now gives
+  `thumbnails` and `image`, `ravif`, `rav1e`, `v_frame`, `zune-jpeg`, `png` and
+  `fdeflate` opt-level 3 in dev, as it does `libduckdb-sys`: about 1.1 s, with
+  the backend still at -O0. The backend has `image` as a dev-dependency, for
+  its tests' pictures.
+  The route (`attachments::thumbnail`) checks, in order: the id's form (`404`),
+  the size (`400`), the content on disk (`404`), `If-None-Match` (`304`), the
+  sniffed type (`415`), then asks the `Thumbnailer`, which looks for the
+  cached thumbnail and the `failed` marker under the in-flight map's lock
+  before starting a job. A job is a task of its own, so a request that goes
+  away leaves it running. A failure other than decoding (the cache can't be
+  written) is `500`, with no marker.
+- **The tests' counter** counts decodes, which a failed decode is too.
+- **Dimensions at upload** are read for content sniffed as one of the
+  decodable types, from the stored content after it's placed. Content already
+  recorded without them keeps its record (`ON CONFLICT DO NOTHING`) until the
+  next startup's backfill.
+- **The backfill** (`backfill_dimensions`) runs at startup, after collection
+  and before the server takes requests, in both binaries. It reads the records
+  of `image/*` without a width or height, sniffs each one's content, reads the
+  header of the decodable ones, and writes them in one `AppState::write`.
+- **The field's picture** is the `64 × devicePixelRatio` rung's thumbnail.
+  When it fails to load (content gone, or not decodable), the field falls back
+  to the original if the browser draws it, whose failing in turn is
+  "Attachment missing"; otherwise to the type's icon. So BMP or TIFF content
+  gone from disk shows its icon rather than "Attachment missing". The
+  distinct-values list (`AttachmentSummary`) shows the 24 px rung, and the
+  icon if it fails.
+- **The lightbox** (`lightboxPictures`) reads the viewport once, when it
+  opens. It loads the original in a hidden `<img>` and swaps it in on load;
+  when the record has no dimensions it swaps it in regardless. If the
+  thumbnail fails, the original is shown at once.
+- **Measuring the picture** stays only for an original shown in the field or
+  the lightbox (an AVIF, or an image whose thumbnail failed), whose record has
+  no dimensions; a thumbnail's natural size is never taken for the image's.
+- **View** is now offered for BMP and TIFF too, which the lightbox shows by
+  their thumbnails alone.
+- **The harness** serves `cover.png` for every thumbnail size as well as the
+  content, and the fixture's cover record now has its dimensions (240 × 240),
+  as an upload's would.
+- **Phase 2's E2E journey** also checks the field's picture is the 64 px
+  thumbnail, drawn by the browser at 64 × 43, and that the lightbox shows the
+  2048 rung at the picture's own 300 × 200.
+
 **4. Thumbnails in results.**
 
 - The formatter and `formatter:none`, and `ANNOTATION_SCHEMA`.
@@ -1711,9 +1797,23 @@ No questions remain open.
     for one without the header. So the PDF exemption is dropped: every content
     response carries `sandbox`. Firefox and Safari weren't tried.
 
+- **In phase 3:**
+  - **`image` 0.25.10** has `ImageDecoder::orientation` and
+    `DynamicImage::apply_orientation` under those names
+    (`images/dynimage.rs`), and `ImageReader::with_format`, `limits` and
+    `into_decoder`. `Limits` is `#[non_exhaustive]`, so it's built from
+    `Limits::default()` with its fields set.
+  - **The AVIF encoder:** `AvifEncoder::new_with_speed_quality(w, speed,
+    quality)`, then `ImageEncoder::write_image` with `Rgb8` or `Rgba8`. It
+    encodes 8-bit and sets the alpha's quality to the colour's. `ravif` 0.13
+    drops the alpha plane of an RGBA picture that's wholly opaque, so a
+    thumbnail has one only where the picture has transparency.
+  - **How fast `rav1e` encodes** on x86-64 without its assembly: §8.5.
+  - **The resolved versions:** image 0.25.10, ravif 0.13.0, rav1e 0.8.1,
+    zune-jpeg 0.5.15, png 0.18.1.
+
 **Not checked:**
 
-- How fast `rav1e` encodes on x86-64 without its assembly, and how much the
-  dependency adds to build time and binary size.
+- How much the dependency adds to build time and binary size.
+- `rav1e`'s speed with its assembly (`nasm`), and on the Pi.
 - Cloudflare's 100 MB request limit, which is from memory.
-- That `image`'s `apply_orientation` is in 0.25.10 under that name.

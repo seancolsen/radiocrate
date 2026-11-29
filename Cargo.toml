@@ -1,5 +1,5 @@
 [workspace]
-members = ["backend", "radiocrate", "introspection", "xtask", "api-schema"]
+members = ["backend", "radiocrate", "introspection", "xtask", "api-schema", "thumbnails"]
 resolver = "3"
 default-members = ["backend"]
 
@@ -10,6 +10,28 @@ default-members = ["backend"]
 # CLI). Scoping the override to this crate keeps our own Rust at -O0 for fast
 # iterative compiles.
 [profile.dev.package.libduckdb-sys]
+opt-level = 3
+
+# Thumbnails, likewise: a debug build encoded a 1000 × 1000 AVIF in 15–22 s, against 0.67 s
+# in release. `ravif`'s encode is `#[inline]`, so it and all of rav1e's pixel-generic code are
+# instantiated in the crate that calls it, which is why the thumbnail code is a crate of its own
+# (`thumbnails`): it and the crates doing the work need optimizing together. With these, a
+# debug build encodes it in about 1.1 s, and our other crates stay at -O0.
+[profile.dev.package.thumbnails]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.ravif]
+opt-level = 3
+[profile.dev.package.rav1e]
+opt-level = 3
+[profile.dev.package.v_frame]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
 opt-level = 3
 
 # Used for the Raspberry Pi home-lab deployment build (see `cargo xtask

@@ -54,8 +54,9 @@ export function downloadName(recordTitle: string, fieldLabel: string): string {
   return title === "" ? fieldLabel : `${title} – ${fieldLabel}`;
 }
 
-/** The image types a browser draws by itself, which the form and the lightbox
- * can show from the original until there are thumbnails of every image. */
+/** The image types a browser draws by itself, whose original the lightbox can
+ * swap in for a thumbnail, and which stand in for a thumbnail the server can't
+ * make (an AVIF's). */
 const DRAWABLE = new Set([
   "image/jpeg",
   "image/png",
@@ -67,6 +68,75 @@ const DRAWABLE = new Set([
 /** Whether the browser can draw an attachment of type `mime` itself. */
 export function isDrawableImage(mime: string): boolean {
   return DRAWABLE.has(mime);
+}
+
+/** The image types the server makes thumbnails of (spec §8.3). Not AVIF, which
+ * it can't decode; the browser draws its original instead. */
+const THUMBNAILED = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "image/bmp",
+  "image/tiff",
+]);
+
+/** Whether the server makes thumbnails of an attachment of type `mime`. It
+ * answers `415` for any other, and for content that turns out not to decode. */
+export function hasThumbnail(mime: string): boolean {
+  return THUMBNAILED.has(mime);
+}
+
+/** A picture of an attachment to show at `px` device pixels: its thumbnail
+ * on the rung covering that, or its original where there's no thumbnail but
+ * the browser draws it (`original` says which, since only an original's
+ * natural size is the attachment's). `null` for anything else, which shows an
+ * icon. */
+export function previewPicture(
+  attachment: { id: string; mime: string },
+  px: number,
+): { url: string; original: boolean } | null {
+  if (hasThumbnail(attachment.mime)) {
+    return {
+      url: thumbnailUrl(attachment.id, thumbnailRung(px)),
+      original: false,
+    };
+  }
+  if (isDrawableImage(attachment.mime)) {
+    return { url: contentUrl(attachment.id), original: true };
+  }
+  return null;
+}
+
+/** What the lightbox shows of an image attachment on a viewport whose longer
+ * side is `viewportPx` device pixels (spec §4.3): `first`, the thumbnail of the
+ * smallest rung covering it (up to 2048), then `original`, swapped in once
+ * loaded, when the browser draws the original and it's larger than that
+ * thumbnail (or its size isn't known). `firstIsOriginal` for an image with no
+ * thumbnail, whose original is shown from the start. */
+export function lightboxPictures(
+  attachment: {
+    id: string;
+    mime: string;
+    width: number | null;
+    height: number | null;
+  },
+  viewportPx: number,
+): { first: string; firstIsOriginal: boolean; original: string | null } {
+  const content = contentUrl(attachment.id);
+  const drawable = isDrawableImage(attachment.mime);
+  if (!hasThumbnail(attachment.mime)) {
+    return { first: content, firstIsOriginal: true, original: null };
+  }
+  const rung = thumbnailRung(viewportPx);
+  const { width, height } = attachment;
+  const larger =
+    width === null || height === null || Math.max(width, height) > rung;
+  return {
+    first: thumbnailUrl(attachment.id, rung),
+    firstIsOriginal: false,
+    original: drawable && larger ? content : null,
+  };
 }
 
 /** What an attachment is, as far as the icon standing for it goes. */
@@ -85,10 +155,10 @@ export function attachmentKind(mime: string): AttachmentKind {
 
 /** How an attachment of type `mime` can be viewed: an image in the lightbox,
  * a PDF in a browser tab of its own, or not at all (it can still be
- * downloaded). Only the images the browser draws, until phase 3's thumbnails
- * stand in for the rest. */
+ * downloaded). The images the browser draws, and those it's shown thumbnails
+ * of (BMP, TIFF). */
 export function viewMode(mime: string): "lightbox" | "tab" | null {
-  if (isDrawableImage(mime)) return "lightbox";
+  if (isDrawableImage(mime) || hasThumbnail(mime)) return "lightbox";
   if (mime === "application/pdf") return "tab";
   return null;
 }

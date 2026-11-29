@@ -1,0 +1,24 @@
+[package]
+name = "thumbnails"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Decoding the types sniffed, and encoding AVIF through `ravif`/`rav1e`, pure Rust. No `nasm`
+# feature: rav1e's x86 assembly needs `nasm` installed, and at the speed used a 1024 thumbnail
+# takes about a second without it (see `THUMBNAIL_VERSION`).
+image = { version = "0.25", default-features = false, features = [
+    "avif", "bmp", "gif", "jpeg", "png", "rayon", "tiff", "webp",
+] }
+tokio = { version = "1", features = ["rt", "sync"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

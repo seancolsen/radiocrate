@@ -172,6 +172,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/attachments/{id}/content",
             get(crate::attachments::content),
         )
+        .route(
+            "/attachments/{id}/thumbnail",
+            get(crate::attachments::thumbnail),
+        )
         .route("/tracks/{id}/stream", get(crate::stream::stream_track))
         .route(
             "/tracks/{id}/waveform",
@@ -388,6 +392,7 @@ pub async fn serve(
         env!("CARGO_PKG_VERSION").to_string(),
     );
     crate::attachments::start_collection(&state);
+    crate::attachments::backfill_dimensions(&state);
     if watch_outside_writes {
         crate::changes::watch_outside_writes(&state);
     }

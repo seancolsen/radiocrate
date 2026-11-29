@@ -235,8 +235,9 @@ async fn serve(args: ServeArgs) -> Result<(), Box<dyn std::error::Error>> {
         VERSION.to_string(),
     );
     // Before the server takes requests: unreferenced attachments, then every
-    // 24 hours.
+    // 24 hours; then the dimensions of images uploaded before they were read.
     attachments::start_collection(&state);
+    attachments::backfill_dimensions(&state);
     if args.duckdb_server.duckdb_server {
         changes::watch_outside_writes(&state);
     }

@@ -388,16 +388,16 @@ export const ATTACHMENT_IDS = {
   gone: "dead".padEnd(64, "0"),
 } as const;
 
-/** The records of `app.attachment` the fixture has: the cover (whose
- * dimensions are left for the picture to tell, as before thumbnails a real
- * upload's are) and the booklet. */
+/** The records of `app.attachment` the fixture has: the cover, with the
+ * dimensions the server reads from an image as it's uploaded, and the
+ * booklet. */
 export const ATTACHMENTS_FIXTURE: readonly AttachmentRow[] = [
   {
     id: ATTACHMENT_IDS.cover,
     mime: "image/png",
     size: 1518,
-    width: null,
-    height: null,
+    width: 240,
+    height: 240,
     added: "2016-04-23 19:04:00",
   },
   {

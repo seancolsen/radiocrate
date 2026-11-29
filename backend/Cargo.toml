@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 api-schema = { path = "../api-schema" }
 introspection = { path = "../introspection" }
+thumbnails = { path = "../thumbnails" }
 # Must match the arrow major version the `duckdb` crate uses, since the
 # RecordBatches it returns are written straight into an IPC stream.
 arrow-ipc = "60"
@@ -60,3 +61,10 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
     "std",
 ] }
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+# The attachment tests' pictures (PNGs, and a JPEG with an EXIF orientation). The same features as
+# `thumbnails`' dependency, so it's the one build.
+image = { version = "0.25", default-features = false, features = [
+    "avif", "bmp", "gif", "jpeg", "png", "rayon", "tiff", "webp",
+] }

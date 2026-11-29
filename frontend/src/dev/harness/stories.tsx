@@ -3244,7 +3244,6 @@ export const STORIES: Record<string, Story> = {
     render: () => (
       <AttachmentLightbox
         attachment={ATTACHMENTS_FIXTURE[0]}
-        src={contentUrl(ATTACHMENT_IDS.cover)}
         downloadHref={contentUrl(
           ATTACHMENT_IDS.cover,
           downloadName("Lemonade", "cover"),

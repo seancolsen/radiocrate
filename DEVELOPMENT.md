@@ -449,7 +449,7 @@ stored.
   attachments/9c/9c41…e2        the content, named by its BLAKE3 hash (its id), no extension
   attachments/.incoming/<uuid>  an upload in progress
   attachments/.trash/9c41…e2    collected (or being deleted), kept 30 days
-  thumbnails/v1/9c/9c41…e2/…    thumbnails (phase 3); disposable
+  thumbnails/v1/9c/9c41…e2/…    thumbnails: <N>.avif per size, or `failed`; disposable
 ```
 
 The same content uploaded twice is one attachment: one record, one copy on
@@ -473,12 +473,30 @@ its extension, and the scanner skips `<db-dir>` besides. Back up
   `application/octet-stream` to download, since these responses come from the
   app's own origin. Every response carries `Content-Security-Policy:
   sandbox` (Chrome still shows a PDF under it).
+- `GET /api/attachments/{id}/thumbnail?size=N`: an AVIF fitting N × N, never
+  enlarged, for N on the ladder 32, 64, … 2048 (anything else is `400`). Made
+  on first request from JPEG, PNG, GIF, WebP, BMP or TIFF content (EXIF
+  orientation applied, transparency kept) and cached under `thumbnails/v1/`;
+  `415` with `{"mime": …}`, the sniffed type or `null`, for anything else,
+  AVIF included. It reads no database. Encodes run a few at a time (a
+  semaphore of the cores less one), and two requests for one thumbnail make it
+  once. Content that won't decode gets a `failed` marker and isn't tried
+  again. The thumbnail code is a crate of its own, `thumbnails/`, which the
+  workspace's `Cargo.toml` optimizes in debug builds along with the image
+  crates it drives (at -O0 a 1024 thumbnail took 15–20 s). The encoder
+  settings live beside `THUMBNAIL_VERSION` there, with their timings; bump it
+  when they change, and collection clears the old version's folder.
+
+An upload records an image's width and height (after its EXIF orientation),
+read from its header; startup fills them in for images recorded without
+(`backfill_dimensions`).
 
 Try one by hand:
 
 ```sh
 curl -s --data-binary @cover.jpg http://localhost:3000/api/attachments
 curl -s -o back.jpg http://localhost:3000/api/attachments/<id>/content
+curl -s -o thumb.avif 'http://localhost:3000/api/attachments/<id>/thumbnail?size=256'
 ```
 
 **Deleting.** Deleting an `app.attachment` record through `dml` removes its
@@ -505,9 +523,13 @@ an `XMLHttpRequest` for its progress), and the field then holds the new id as
 an unsaved edit. The form reads the records of the ids it holds with raw SQL
 (`api/attachment.ts`). URLs, labels and sizes are `query/attachments.ts`'s; the
 field is `components/record/AttachmentValue.tsx`, the lightbox
-`AttachmentLightbox.tsx`. In the harness, the fixture's picture is served by
-the dev server (`harnessAttachments` in `vite.config.ts`), since an `<img>`
-doesn't go through `mockApi.ts`'s `fetch`.
+`AttachmentLightbox.tsx`. Both show thumbnails, on the rung covering the
+pixels they draw (`thumbnailRung`); the lightbox then swaps in the original
+where the browser draws it and it's larger (`lightboxPictures`). An AVIF has no
+thumbnail, so its original is shown. In the harness, the fixture's picture is
+served by the dev server (`harnessAttachments` in `vite.config.ts`), for the
+content and every thumbnail alike, since an `<img>` doesn't go through
+`mockApi.ts`'s `fetch`.
 
 ## Tracks that are part of a file, and the timeline manager
 

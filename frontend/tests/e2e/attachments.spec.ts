@@ -132,9 +132,40 @@ test("an attachment uploaded into a field is kept, downloads intact, and is stor
     await openAlbums(app);
     const editor = await editAlbum(app, page, "Rumours");
     await expect(editor.getByText("PNG image", { exact: true })).toBeVisible();
-    // Measured off the picture, which only the server's content can give.
+    // Read from the picture's header as it was uploaded.
     await expect(editor.getByText(/300 × 200/)).toBeVisible();
+    // The picture is the server's thumbnail, an AVIF the browser has drawn:
+    // the 64 px rung, fit to 64 × 43.
+    const thumbnail = editor.getByTestId("attachment-value").locator("img");
+    await expect(thumbnail).toHaveAttribute("src", /\/thumbnail\?size=64$/);
+    await expect
+      .poll(() =>
+        thumbnail.evaluate((img: HTMLImageElement) => [
+          img.naturalWidth,
+          img.naturalHeight,
+        ]),
+      )
+      .toEqual([64, 43]);
     await look(page, "after-reload");
+
+    // The lightbox shows the rung covering the viewport, which is the picture
+    // at its own size, since a thumbnail is never enlarged; the original is
+    // no larger, so it isn't fetched.
+    await editor.getByRole("button", { name: "View attachment" }).click();
+    const lightbox = page.getByRole("dialog", { name: "Rumours – cover" });
+    const picture = lightbox.getByRole("img", { name: "Rumours – cover" });
+    await expect(picture).toHaveAttribute("src", /\/thumbnail\?size=2048$/);
+    await expect
+      .poll(() =>
+        picture.evaluate((img: HTMLImageElement) => [
+          img.naturalWidth,
+          img.naturalHeight,
+        ]),
+      )
+      .toEqual([300, 200]);
+    await look(page, "lightbox");
+    await page.keyboard.press("Escape");
+    await expect(lightbox).toHaveCount(0);
 
     const downloaded = page.waitForEvent("download");
     await editor.getByRole("link", { name: "Download attachment" }).click();

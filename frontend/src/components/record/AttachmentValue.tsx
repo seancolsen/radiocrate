@@ -15,6 +15,7 @@ import {
   formatDimensions,
   isDrawableImage,
   mimeLabel,
+  previewPicture,
   viewMode,
   type AttachmentKind,
 } from "../../query/attachments";
@@ -238,8 +239,14 @@ function HeldAttachment(props: {
   // The content gone from disk shows as a picture that wouldn't load — the
   // one way the field learns of it. Keyed by the id, so another clears it.
   const [brokenId, setBrokenId] = useState<string | null>(null);
-  // What the picture measured as it loaded, for a record that doesn't say
-  // (until phase 3 records every image's dimensions).
+  // A thumbnail that wouldn't load: the content's gone, or it won't decode.
+  // The original stands in if the browser draws it (and fails in turn if it's
+  // gone), else the type's icon.
+  const [thumbnailFailedId, setThumbnailFailedId] = useState<string | null>(
+    null,
+  );
+  // What the original measured as it loaded, for a record that doesn't say:
+  // an image the server can't decode, such as an AVIF.
   const [natural, setNatural] = useState<{
     id: string;
     w: number;
@@ -311,6 +318,12 @@ function HeldAttachment(props: {
   }
 
   const drawable = isDrawableImage(attachment.mime);
+  const picture =
+    thumbnailFailedId === id
+      ? drawable
+        ? { url: contentUrl(id), original: true }
+        : null
+      : previewPicture(attachment, 64 * window.devicePixelRatio);
   const mode = viewMode(attachment.mime);
   const KindIcon = KIND_ICONS[attachmentKind(attachment.mime)];
   const measured = natural?.id === id ? natural : null;
@@ -325,26 +338,30 @@ function HeldAttachment(props: {
 
   return (
     <>
-      {drawable ? (
-        // The original, scaled by CSS, until phase 3's thumbnails
-        // (`thumbnailUrl(id, thumbnailRung(64 * devicePixelRatio))`). A click
-        // views it, as the View button beside it does for the keyboard.
+      {picture ? (
+        // The thumbnail covering 64 px on this screen, or the original where
+        // there's none. A click views it, as the View button beside it does
+        // for the keyboard.
         <span
           className="bg-edge/30 flex size-16 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden rounded"
           onClick={() => setViewing(true)}
         >
           <img
-            src={contentUrl(id)}
+            src={picture.url}
             alt=""
             className="max-h-full max-w-full object-contain"
-            onLoad={(e) =>
+            onLoad={(e) => {
+              if (!picture.original) return;
               setNatural({
                 id,
                 w: e.currentTarget.naturalWidth,
                 h: e.currentTarget.naturalHeight,
-              })
-            }
-            onError={() => setBrokenId(id)}
+              });
+            }}
+            onError={() => {
+              if (picture.original) setBrokenId(id);
+              else setThumbnailFailedId(id);
+            }}
           />
         </span>
       ) : (
@@ -389,7 +406,6 @@ function HeldAttachment(props: {
       {viewing && (
         <AttachmentLightbox
           attachment={attachment}
-          src={contentUrl(id)}
           downloadHref={contentUrl(id, name)}
           title={name}
           onClose={() => setViewing(false)}
@@ -438,6 +454,8 @@ export function AttachmentSummary(props: {
     model,
     (s) => (id === null || id === "" ? undefined : selectAttachment(s, id)),
   );
+  // A picture that wouldn't load gives way to the type's icon.
+  const [failedId, setFailedId] = useState<string | null>(null);
   if (id === null || id === "") {
     return (
       <span className="control text-ink-weak min-w-0 flex-1 cursor-default truncate">
@@ -455,13 +473,18 @@ export function AttachmentSummary(props: {
   const KindIcon = attachment
     ? KIND_ICONS[attachmentKind(attachment.mime)]
     : Icons.Attachment;
+  const picture =
+    attachment && failedId !== id
+      ? previewPicture(attachment, 24 * window.devicePixelRatio)
+      : null;
   return (
     <span className="flex min-w-0 flex-1 cursor-default items-center gap-1.5">
-      {attachment && isDrawableImage(attachment.mime) ? (
+      {picture ? (
         <img
-          src={contentUrl(id)}
+          src={picture.url}
           alt=""
           className="size-6 shrink-0 rounded object-cover"
+          onError={() => setFailedId(id)}
         />
       ) : (
         <KindIcon className="text-ink-weak size-5 shrink-0" />

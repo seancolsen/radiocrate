@@ -848,3 +848,295 @@ async fn the_sweep_clears_unrecorded_content_stale_uploads_and_stray_thumbnails(
     assert!(!orphan_thumbnails.exists());
     assert!(recorded_thumbnails.join("128.avif").is_file());
 }
+
+// --- Thumbnails ------------------------------------------------------------------------------
+
+/// `picture` as a PNG.
+fn png(picture: &image::DynamicImage) -> Vec<u8> {
+    let mut out = io::Cursor::new(Vec::new());
+    picture.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// A `width` × `height` picture whose left half is red and right half blue.
+fn halves(width: u32, height: u32) -> image::RgbImage {
+    image::RgbImage::from_fn(width, height, |x, _| {
+        if x < width / 2 {
+            image::Rgb([255, 0, 0])
+        } else {
+            image::Rgb([0, 0, 255])
+        }
+    })
+}
+
+/// A PNG of [`halves`].
+fn halves_png(width: u32, height: u32) -> Vec<u8> {
+    png(&image::DynamicImage::ImageRgb8(halves(width, height)))
+}
+
+/// A JPEG of `picture` whose EXIF says to show it with `orientation` (1 to 8).
+fn jpeg_with_orientation(picture: &image::RgbImage, orientation: u16) -> Vec<u8> {
+    use image::ImageEncoder as _;
+    // A TIFF header and one IFD holding one entry: Orientation (0x0112), a SHORT.
+    let mut exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+    exif.extend_from_slice(&orientation.to_le_bytes());
+    exif.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+    let mut out = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95);
+    encoder.set_exif_metadata(exif).unwrap();
+    encoder
+        .write_image(
+            picture.as_raw(),
+            picture.width(),
+            picture.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .unwrap();
+    out
+}
+
+/// The width and height an AVIF's `ispe` box gives its picture.
+fn avif_size(avif: &[u8]) -> (u32, u32) {
+    let at = avif.windows(4).position(|w| w == b"ispe").unwrap();
+    let int = |i: usize| u32::from_be_bytes(avif[i..i + 4].try_into().unwrap());
+    (int(at + 8), int(at + 12))
+}
+
+/// Whether an AVIF carries an alpha plane: an auxiliary image of the alpha kind.
+fn has_alpha_plane(avif: &[u8]) -> bool {
+    avif.windows(15).any(|w| w == b"auxiliary:alpha")
+}
+
+impl Library {
+    async fn thumbnail_of(&self, id: &str, size: &str) -> Response {
+        self.get(&format!("/attachments/{id}/thumbnail?size={size}"), &[])
+            .await
+    }
+
+    /// The thumbnail of `bytes`, uploaded, at `size`, which must be made.
+    async fn avif(&self, bytes: &[u8], size: u32) -> Vec<u8> {
+        let row = self.upload_row(bytes).await;
+        let response = self.thumbnail_of(&row.id, &size.to_string()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        body(response).await
+    }
+
+    fn decodes(&self) -> usize {
+        self.store().thumbnailer.decodes()
+    }
+}
+
+#[tokio::test]
+async fn a_thumbnail_is_an_avif_with_its_headers() {
+    let library = Library::new();
+    let row = library.upload_row(&halves_png(300, 200)).await;
+    let response = library.thumbnail_of(&row.id, "64").await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        header_of(&response, &header::CONTENT_TYPE),
+        Some("image/avif")
+    );
+    let etag = format!("\"{}-64-{THUMBNAIL_VERSION}\"", row.id);
+    assert_eq!(header_of(&response, &header::ETAG), Some(etag.as_str()));
+    assert_eq!(
+        header_of(&response, &header::CACHE_CONTROL),
+        Some("private, max-age=31536000, immutable")
+    );
+    assert_eq!(
+        header_of(&response, &header::X_CONTENT_TYPE_OPTIONS),
+        Some("nosniff")
+    );
+    let length: usize = header_of(&response, &header::CONTENT_LENGTH)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let avif = body(response).await;
+    assert_eq!(avif.len(), length);
+    assert_eq!(sniff(&avif), Some("image/avif"));
+    assert_eq!(avif_size(&avif), (64, 43));
+    assert!(
+        library
+            .store()
+            .thumbnail_dir(&row.id)
+            .join("64.avif")
+            .is_file()
+    );
+
+    let again = library
+        .get(
+            &format!("/attachments/{}/thumbnail?size=64", row.id),
+            &[(header::IF_NONE_MATCH, &etag)],
+        )
+        .await;
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(header_of(&again, &header::ETAG), Some(etag.as_str()));
+}
+
+#[tokio::test]
+async fn a_thumbnail_answers_400_404_and_415() {
+    let library = Library::new();
+    let picture = library.upload_row(&halves_png(40, 40)).await;
+    for size in ["", "100", "4096", "abc", "-64"] {
+        let response = library.thumbnail_of(&picture.id, size).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "size {size:?}");
+    }
+    let no_size = library
+        .get(&format!("/attachments/{}/thumbnail", picture.id), &[])
+        .await;
+    assert_eq!(no_size.status(), StatusCode::BAD_REQUEST);
+
+    // An id of the wrong form, and one with no content behind it.
+    let wrong = library.thumbnail_of("not-an-id", "64").await;
+    assert_eq!(wrong.status(), StatusCode::NOT_FOUND);
+    let missing = library.thumbnail_of(&hash(b"never uploaded"), "64").await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    // Content no thumbnail is made of answers its sniffed type, or null.
+    let avif_bytes = b"\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf not really";
+    for (bytes, sniffed) in [
+        (PDF, json!("application/pdf")),
+        (&avif_bytes[..], json!("image/avif")),
+        (&b"some notes"[..], Value::Null),
+    ] {
+        let row = library.upload_row(bytes).await;
+        let response = library.thumbnail_of(&row.id, "64").await;
+        assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let answer: Value = serde_json::from_slice(&body(response).await).unwrap();
+        assert_eq!(answer, json!({ "mime": sniffed }));
+    }
+    // None of them was decoded.
+    assert_eq!(library.decodes(), 0);
+}
+
+#[tokio::test]
+async fn a_thumbnail_fits_its_box_and_is_never_enlarged() {
+    let library = Library::new();
+    let wide = halves_png(1000, 500);
+    assert_eq!(avif_size(&library.avif(&wide, 128).await), (128, 64));
+    assert_eq!(avif_size(&library.avif(&wide, 2048).await), (1000, 500));
+    let tall = halves_png(50, 100);
+    assert_eq!(avif_size(&library.avif(&tall, 32).await), (16, 32));
+}
+
+#[tokio::test]
+async fn a_photos_exif_orientation_turns_its_thumbnail_and_its_dimensions() {
+    let library = Library::new();
+    // Orientation 6: stored 40 × 20, shown turned 90° clockwise.
+    let photo = jpeg_with_orientation(&halves(40, 20), 6);
+    let row = library.upload_row(&photo).await;
+    assert_eq!((row.width, row.height), (Some(20), Some(40)));
+    let response = library.thumbnail_of(&row.id, "64").await;
+    assert_eq!(avif_size(&body(response).await), (20, 40));
+}
+
+#[tokio::test]
+async fn a_thumbnail_keeps_transparency() {
+    let library = Library::new();
+    let see_through = image::RgbaImage::from_fn(64, 64, |x, _| {
+        image::Rgba([0, 128, 0, if x < 32 { 0 } else { 255 }])
+    });
+    let avif = library
+        .avif(&png(&image::DynamicImage::ImageRgba8(see_through)), 32)
+        .await;
+    assert!(has_alpha_plane(&avif));
+    let opaque = library.avif(&halves_png(64, 64), 32).await;
+    assert!(!has_alpha_plane(&opaque));
+}
+
+#[tokio::test]
+async fn a_thumbnail_is_made_once_and_then_served_from_the_cache() {
+    let library = Library::new();
+    let row = library.upload_row(&halves_png(300, 200)).await;
+    let first = body(library.thumbnail_of(&row.id, "128").await).await;
+    let second = body(library.thumbnail_of(&row.id, "128").await).await;
+    assert_eq!(first, second);
+    assert_eq!(library.decodes(), 1);
+    // Another size is another thumbnail.
+    let other = library.thumbnail_of(&row.id, "32").await;
+    assert_eq!(other.status(), StatusCode::OK);
+    assert_eq!(library.decodes(), 2);
+    assert_eq!(
+        library.names(&format!(
+            "thumbnails/{THUMBNAIL_VERSION}/{}/{}",
+            &row.id[..2],
+            row.id
+        )),
+        vec!["128.avif", "32.avif"]
+    );
+}
+
+#[tokio::test]
+async fn content_that_wont_decode_is_marked_failed_and_not_decoded_again() {
+    let library = Library::new();
+    // A PNG's signature with no picture behind it.
+    let row = library.upload_row(PNG).await;
+    for size in ["64", "128"] {
+        let response = library.thumbnail_of(&row.id, size).await;
+        assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let answer: Value = serde_json::from_slice(&body(response).await).unwrap();
+        assert_eq!(answer, json!({ "mime": "image/png" }));
+    }
+    assert_eq!(library.decodes(), 1);
+    assert_eq!(
+        library.names(&format!(
+            "thumbnails/{THUMBNAIL_VERSION}/{}/{}",
+            &row.id[..2],
+            row.id
+        )),
+        vec!["failed"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_requests_at_once_make_one_thumbnail() {
+    let library = Library::new();
+    let row = library.upload_row(&halves_png(800, 800)).await;
+    let (a, b) = tokio::join!(
+        library.thumbnail_of(&row.id, "256"),
+        library.thumbnail_of(&row.id, "256"),
+    );
+    assert_eq!((a.status(), b.status()), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(body(a).await, body(b).await);
+    assert_eq!(library.decodes(), 1);
+}
+
+#[tokio::test]
+async fn an_image_upload_records_its_dimensions() {
+    let library = Library::new();
+    let row = library.upload_row(&halves_png(300, 200)).await;
+    assert_eq!((row.width, row.height), (Some(300), Some(200)));
+    assert_eq!(
+        library.count("SELECT width * 1000 + height FROM app.attachment"),
+        300_200
+    );
+    // Not an image, or an image that won't decode: none.
+    for bytes in [PDF, PNG] {
+        let row = library.upload_row(bytes).await;
+        assert_eq!((row.width, row.height), (None, None));
+    }
+}
+
+#[tokio::test]
+async fn startup_fills_in_the_dimensions_images_were_recorded_without() {
+    let library = Library::new();
+    let picture = library.upload_row(&halves_png(30, 20)).await;
+    let broken = library.upload_row(PNG).await;
+    let document = library.upload_row(PDF).await;
+    library.sql("UPDATE app.attachment SET width = NULL, height = NULL");
+
+    assert_eq!(backfill_dimensions(&library.state), 1);
+    let dimensions = |id: &str| {
+        library.state.read(|conn| {
+            read_row(conn, id)
+                .unwrap()
+                .map(|row| (row.width, row.height))
+                .unwrap()
+        })
+    };
+    assert_eq!(dimensions(&picture.id), (Some(30), Some(20)));
+    assert_eq!(dimensions(&broken.id), (None, None));
+    assert_eq!(dimensions(&document.id), (None, None));
+    // Nothing more to fill in, but the broken one is tried again.
+    assert_eq!(backfill_dimensions(&library.state), 0);
+}
