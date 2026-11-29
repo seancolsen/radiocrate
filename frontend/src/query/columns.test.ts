@@ -4,8 +4,9 @@ import {
   ANNOTATION_SCHEMA,
   columnMetadataFromAnnotation,
   defaultColumnMetadata,
+  resolveColumnMetadata,
 } from "./columns";
-import { parseFormatter, RELATIVE_UNITS } from "./format";
+import { DEFAULT_THUMBNAIL, parseFormatter, RELATIVE_UNITS } from "./format";
 import type { AnnotationValue } from "querydown-js";
 
 const DEFAULT_MAX_WIDTH = 500;
@@ -122,6 +123,38 @@ describe("columnMetadataFromAnnotation", () => {
   });
 });
 
+describe("resolveColumnMetadata", () => {
+  it("gives a column of attachments thumbnails when it names no formatter", () => {
+    expect(resolveColumnMetadata(null, true).formatter).toEqual(
+      DEFAULT_THUMBNAIL,
+    );
+    const m = resolveColumnMetadata(obj({ align: "right" }), true);
+    expect(m.formatter).toEqual(DEFAULT_THUMBNAIL);
+    expect(m.text_align).toBe("right");
+  });
+
+  it("leaves a formatter the annotation names to it", () => {
+    expect(
+      resolveColumnMetadata(obj({ formatter: "none" }), true).formatter,
+    ).toEqual({ type: "none" });
+    expect(
+      resolveColumnMetadata(
+        obj({ formatter: obj({ type: "thumbnail", size: 64 }) }),
+        true,
+      ).formatter,
+    ).toEqual({ type: "thumbnail", size: 64, fit: "contain", place: "left" });
+    // One it can't read is still named: no thumbnails.
+    expect(
+      resolveColumnMetadata(obj({ formatter: obj({ type: "bogus" }) }), true)
+        .formatter,
+    ).toBeUndefined();
+  });
+
+  it("gives any other column nothing by default", () => {
+    expect(resolveColumnMetadata(null, false)).toEqual(defaultColumnMetadata());
+  });
+});
+
 describe("ANNOTATION_SCHEMA", () => {
   /** What the editor offers at `path`, for a key or a value. */
   const offered = (path: (string | number)[], slot: "key" | "value") =>
@@ -147,7 +180,15 @@ describe("ANNOTATION_SCHEMA", () => {
       ].sort(),
     );
     expect(offered(["formatter"], "key").sort()).toEqual(
-      ["decimalPlaces", "format", "type", "units"].sort(),
+      [
+        "decimalPlaces",
+        "fit",
+        "format",
+        "place",
+        "size",
+        "type",
+        "units",
+      ].sort(),
     );
   });
 
@@ -176,10 +217,44 @@ describe("ANNOTATION_SCHEMA", () => {
 
   it("offers every formatter type, each of which parses", () => {
     const types = offered(["formatter", "type"], "value");
-    expect(types).toEqual(["number", "duration", "timestamp", "relativeTime"]);
+    expect(types).toEqual([
+      "number",
+      "duration",
+      "timestamp",
+      "relativeTime",
+      "thumbnail",
+    ]);
     for (const type of types) {
       expect(parseFormatter(obj({ type, format: "%Y" }))?.type).toBe(type);
     }
+  });
+
+  it("offers `none` as the formatter, which parses", () => {
+    const values = offered(["formatter"], "value");
+    expect(values).toContain("none");
+    expect(parseFormatter("none")).toEqual({ type: "none" });
+  });
+
+  it("offers a thumbnail's fits and places, each of which parses", () => {
+    for (const fit of offered(["formatter", "fit"], "value")) {
+      expect(parseFormatter(obj({ type: "thumbnail", fit }))).toMatchObject({
+        fit,
+      });
+    }
+    for (const place of offered(["formatter", "place"], "value")) {
+      expect(parseFormatter(obj({ type: "thumbnail", place }))).toMatchObject({
+        place,
+      });
+    }
+    expect(offered(["formatter", "fit"], "value")).toEqual([
+      "contain",
+      "cover",
+    ]);
+    expect(offered(["formatter", "place"], "value")).toEqual([
+      "left",
+      "right",
+      "inline",
+    ]);
   });
 
   it("offers the relative-time units", () => {

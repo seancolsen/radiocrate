@@ -38,7 +38,54 @@ export type Formatter =
   | { type: "number"; decimalPlaces: DecimalPlaces }
   | { type: "timestamp"; format: string }
   | { type: "duration" }
-  | { type: "relativeTime"; units: RelativeUnit[] };
+  | { type: "relativeTime"; units: RelativeUnit[] }
+  | { type: "none" }
+  | ThumbnailFormatter;
+
+/** How a thumbnail fits its box: `contain` shows the whole picture, centred;
+ * `cover` fills the box and crops what overflows. */
+export type ThumbnailFit = "contain" | "cover";
+
+/** Where a thumbnail's box goes: in a slot at the row's left or right edge,
+ * spanning the row's height, or `inline`, as a cell among the others. */
+export type ThumbnailPlace = "left" | "right" | "inline";
+
+/** The `thumbnail` formatter: a column of attachment ids drawn as their
+ * thumbnails (`specs/2026-11-attachment-fields` §11.3). `size` is the side of
+ * the box, in CSS px. */
+export interface ThumbnailFormatter {
+  type: "thumbnail";
+  size: number;
+  fit: ThumbnailFit;
+  place: ThumbnailPlace;
+}
+
+/** The side of a thumbnail's box when the annotation gives none, or one out of
+ * range. */
+export const DEFAULT_THUMBNAIL_SIZE = 40;
+/** The smallest and largest sides a thumbnail's box may be given. */
+export const MIN_THUMBNAIL_SIZE = 16;
+export const MAX_THUMBNAIL_SIZE = 512;
+
+/** What a column whose values come from attachment fields shows when its
+ * annotation names no formatter: thumbnails, with every default. */
+export const DEFAULT_THUMBNAIL: ThumbnailFormatter = {
+  type: "thumbnail",
+  size: DEFAULT_THUMBNAIL_SIZE,
+  fit: "contain",
+  place: "left",
+};
+
+/** The column's thumbnail formatter, when its cells are drawn as thumbnails:
+ * a scalar column whose formatter is `thumbnail`. A list stays text until
+ * lists of thumbnails are drawn. */
+export function thumbnailFormatterOf(column: {
+  meta: { formatter: Formatter | undefined };
+  isList: boolean;
+}): ThumbnailFormatter | undefined {
+  const f = column.meta.formatter;
+  return f?.type === "thumbnail" && !column.isList ? f : undefined;
+}
 
 export const RELATIVE_UNITS: readonly RelativeUnit[] = [
   "minutes",
@@ -52,10 +99,14 @@ export const RELATIVE_UNITS: readonly RelativeUnit[] = [
 /** Parses a `formatter` metadata blob into a {@link Formatter}, or `undefined`
  * when it's malformed or of an unknown type. Mirrors serde's `tag = "type",
  * rename_all = "camelCase"`: `Number.decimalPlaces` and `RelativeTime.units`
- * default when absent; `Timestamp.format` is required. */
+ * default when absent; `Timestamp.format` is required. The bare string `none`
+ * is the `none` formatter: the raw value, with no default formatting. A
+ * `thumbnail`'s keys fall back to their defaults when absent or out of
+ * range. */
 export function parseFormatter(
   blob: AnnotationValue | undefined,
 ): Formatter | undefined {
+  if (blob === "none") return { type: "none" };
   if (blob == null || typeof blob !== "object" || Array.isArray(blob)) {
     return undefined;
   }
@@ -73,9 +124,24 @@ export function parseFormatter(
       return { type: "timestamp", format: o.format };
     case "relativeTime":
       return { type: "relativeTime", units: parseUnits(o.units) };
+    case "thumbnail":
+      return {
+        type: "thumbnail",
+        size: parseThumbnailSize(o.size),
+        fit: o.fit === "cover" ? "cover" : "contain",
+        place: o.place === "right" || o.place === "inline" ? o.place : "left",
+      };
     default:
       return undefined;
   }
+}
+
+function parseThumbnailSize(v: AnnotationValue | undefined): number {
+  return typeof v === "number" &&
+    v >= MIN_THUMBNAIL_SIZE &&
+    v <= MAX_THUMBNAIL_SIZE
+    ? v
+    : DEFAULT_THUMBNAIL_SIZE;
 }
 
 function parseDecimalPlaces(v: AnnotationValue | undefined): DecimalPlaces {
@@ -111,6 +177,11 @@ export function formatValue(
       return formatTimestamp(value, f.format);
     case "relativeTime":
       return formatRelative(value, f.units, nowMs);
+    // Neither reshapes the text: `none` shows the raw value, and a thumbnail's
+    // text, wherever it's shown as text, is the attachment's id.
+    case "none":
+    case "thumbnail":
+      return value;
   }
 }
 
@@ -124,7 +195,7 @@ export const LOCAL_TIMESTAMP: Formatter = {
 /** Applies the column's formatter and prefix/suffix to one raw cell value. A
  * null value has nothing to dress, so it reads as nothing at all. `fallback`
  * is the formatter for a column that names none — {@link LOCAL_TIMESTAMP} for
- * a timestamp column. */
+ * a timestamp column — which `formatter:none` turns down. */
 export function displayText(
   meta: ColumnMetadata,
   value: string | null,

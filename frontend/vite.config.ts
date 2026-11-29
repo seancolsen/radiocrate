@@ -76,26 +76,47 @@ function buildIdFile(): Plugin {
  * harness loads. The harness's stub backend patches `fetch`, which an `<img>`
  * never goes through, so the pictures of its stories come from here. A
  * thumbnail of any size is the picture itself, a PNG where the server makes an
- * AVIF: the stories are about the field, not the encoder. Only for a
- * request from `harness.html`, and only for the fixture's ids
- * (`ATTACHMENT_IDS` in `src/dev/recordFixture.ts`): anything else goes on to
- * the proxied backend, as ever.
+ * AVIF: the stories are about the field and the grid, not the encoder. The
+ * booklet, a PDF, has no thumbnail (`415`, naming its type), and the attachment
+ * that's gone has no content (`404`). Only for a request from `harness.html`,
+ * and only for the fixture's ids (`ATTACHMENT_IDS` in
+ * `src/dev/recordFixture.ts`): anything else goes on to the proxied backend,
+ * as ever.
  */
 function harnessAttachments(): Plugin {
   const files: Record<string, string> = {
     ["c0ffee".padEnd(64, "0")]: "cover.png",
+    ["5ca1ab1e".padEnd(64, "0")]: "wide.png",
   };
+  const booklet = "b00c1e7".padEnd(64, "0");
+  const gone = "dead".padEnd(64, "0");
   return {
     name: "radiocrate:harness-attachments",
     apply: "serve",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const match =
-          /^\/api\/attachments\/([0-9a-f]{64})\/(?:content|thumbnail)\b/.exec(
+          /^\/api\/attachments\/([0-9a-f]{64})\/(content|thumbnail)\b/.exec(
             req.url ?? "",
           );
-        const file = match && files[match[1]];
-        if (!file || !(req.headers.referer ?? "").includes("/harness.html")) {
+        if (!match || !(req.headers.referer ?? "").includes("/harness.html")) {
+          next();
+          return;
+        }
+        const [, id, route] = match;
+        if (id === gone) {
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
+        if (id === booklet && route === "thumbnail") {
+          res.statusCode = 415;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ mime: "application/pdf" }));
+          return;
+        }
+        const file = files[id];
+        if (!file) {
           next();
           return;
         }

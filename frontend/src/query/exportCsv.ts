@@ -18,13 +18,17 @@ import type { QueryResult, ResultColumn } from "./result";
 /** What a list cell's values are joined with into a single field. */
 const LIST_SEPARATOR = ", ";
 
-/** Whether a column's display text can differ from its raw data — a formatter,
- * a prefix or a suffix — so that exporting it offers a choice between them.
- * Pass `QueryResult.displayMeta`, which counts a timestamp column's local time
- * as formatting: its raw data is the stored UTC text. */
+/** Whether a column's display text can differ from its raw data — a formatter
+ * that reshapes it, a prefix or a suffix — so that exporting it offers a
+ * choice between them. Pass `QueryResult.displayMeta`, which counts a
+ * timestamp column's local time as formatting: its raw data is the stored UTC
+ * text. `none` and `thumbnail` leave the text as it is. */
 export function hasFormatting(meta: ColumnMetadata): boolean {
+  const type = meta.formatter?.type;
   return (
-    meta.formatter !== undefined || meta.prefix !== "" || meta.suffix !== ""
+    (type !== undefined && type !== "none" && type !== "thumbnail") ||
+    meta.prefix !== "" ||
+    meta.suffix !== ""
   );
 }
 

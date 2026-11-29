@@ -61,8 +61,20 @@ import {
   type SwipeSample,
 } from "../gestures/swipe";
 import type { Truncate } from "../query/columns";
-import { colSizesOf, type QueryResult } from "../query/result";
-import { createLayoutMemo, type Placement } from "../query/fieldLayout";
+import type { QueryResult } from "../query/result";
+import {
+  createRowLayoutMemo,
+  type FlowColumn,
+  type Placement,
+  type Slot,
+  type SlotRect,
+} from "../query/fieldLayout";
+import {
+  isAttachmentId,
+  thumbnailRungFor,
+  thumbnailUrl,
+} from "../query/attachments";
+import { thumbnailFormatterOf, type ThumbnailFormatter } from "../query/format";
 import {
   BODY_FONT,
   BODY_LINE_H,
@@ -82,6 +94,13 @@ import {
   settle,
 } from "./rowGestures";
 import { RowPress, type PressPoint } from "./rowPress";
+import {
+  glyphFor,
+  glyphPath,
+  GLYPH_GRID,
+  type ThumbnailBitmap,
+  type ThumbnailLoader,
+} from "./thumbnails";
 
 // ── Geometry (logical px == CSS px). The row metrics are shared with the record
 // editor's embedded record widget (see `query/rowGeometry.ts`); what's left here
@@ -166,6 +185,19 @@ const PULL_SPINNER_SPEED = 0.006;
 /** How far in from the edge it uncovers the swipe band's label sits. */
 const SWIPE_LABEL_INSET = 16;
 
+/** The radius of a thumbnail's box's corners. */
+const THUMBNAIL_RADIUS = 3;
+/** How strongly the placeholder (`--edge`) fills a thumbnail's box before its
+ * picture arrives, as the record editor's field fills its own. */
+const THUMBNAIL_PLACEHOLDER_ALPHA = 0.3;
+/** A glyph's side, as a share of its box's, and at most. */
+const GLYPH_SHARE = 0.6;
+const GLYPH_MAX = 24;
+/** How fast a fling can go and still load thumbnails: about a screen per
+ * 100 ms, as a share of the screen per ms. Faster, and loading waits for the
+ * scroll to slow. */
+const THUMBNAIL_FLING_SCREENS_PER_MS = 1 / 100;
+
 /** Theme colors read from CSS custom properties, so canvas paint tracks the
  * live light/dark theme just like the DOM did. Re-read on theme change. */
 interface Theme {
@@ -192,6 +224,9 @@ interface Theme {
   danger: string;
   /** The drop line, in the accent the tree's drop line uses. */
   accent: string;
+  /** A thumbnail's box before its picture arrives, and behind a glyph:
+   * `--edge`, at {@link THUMBNAIL_PLACEHOLDER_ALPHA}. */
+  thumbnailPlaceholder: string;
 }
 
 /** Which way a row is swiped. */
@@ -237,14 +272,24 @@ export interface GridInteraction {
   onPullRefresh?: () => void;
 }
 
+/** Where one visible column is drawn: in the line flow, or in a slot at an
+ * edge of the row (a thumbnail column placed `left` or `right`). `thumbnail`
+ * is its formatter when it's drawn as thumbnails. */
+type CellBox =
+  | { kind: "flow"; placement: Placement; thumbnail?: ThumbnailFormatter }
+  | { kind: "slot"; rect: SlotRect; thumbnail: ThumbnailFormatter };
+
 /** The width-dependent layout, recomputed only on resize or a new result (not
- * per frame): each column's placement, the shared row height, and per-line
- * tops/heights. Mirrors `applyLayout` in the old DOM renderer. */
+ * per frame): where each visible column is drawn, the shared row height, and
+ * per-line tops (from the row's top, padding included) and heights. Mirrors
+ * `applyLayout` in the old DOM renderer. */
 interface GridLayout {
-  placements: Placement[];
+  cells: CellBox[];
   rowH: number;
   lineTops: number[];
   lineHeights: number[];
+  /** Whether any column is drawn as thumbnails. */
+  thumbnails: boolean;
 }
 
 function fontSizeOf(size: "small" | "normal"): number {
@@ -274,6 +319,18 @@ function roundRectPath(
   ctx.closePath();
 }
 
+/** `color`, a computed `rgb(…)` (or a fallback hex), at `alpha`. */
+function withAlpha(color: string, alpha: number): string {
+  const rgb = /^rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(color);
+  if (rgb) return `rgb(${rgb[1]} ${rgb[2]} ${rgb[3]} / ${alpha})`;
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (hex) {
+    const [r, g, b] = hex.slice(1).map((h) => parseInt(h, 16));
+    return `rgb(${r} ${g} ${b} / ${alpha})`;
+  }
+  return color;
+}
+
 /** The grid drawing on each canvas, for the E2E facade (`dev/seed.ts`), which
  * has a canvas from the page and needs its rows' geometry. */
 const gridsByCanvas = new WeakMap<HTMLCanvasElement, CanvasGrid>();
@@ -288,7 +345,9 @@ export function gridOfCanvas(
 export class CanvasGrid {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly memo = createLayoutMemo();
+  private readonly memo = createRowLayoutMemo();
+  /** Where thumbnails come from (see `setThumbnailLoader`). */
+  private thumbnails: ThumbnailLoader | undefined;
 
   private result: QueryResult | undefined;
   private layout: GridLayout | undefined;
@@ -499,6 +558,7 @@ export class CanvasGrid {
     c.removeEventListener("keydown", this.onKeyDown);
     // A drag under way when the grid goes (its tab hidden) drops nothing.
     this.press.cancel();
+    this.thumbnails?.forget(this);
     clearTimeout(this.thumbTimer);
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
@@ -566,6 +626,16 @@ export class CanvasGrid {
 
   /** Registers the owner's row-interaction callbacks (click / double-click /
    * context menu). */
+  /** Hands the grid the loader its thumbnails come from (spec §11.6), which
+   * stories and tests replace with their own. Without one, a thumbnail's box
+   * stays a placeholder. */
+  setThumbnailLoader(loader: ThumbnailLoader | undefined): void {
+    if (loader === this.thumbnails) return;
+    this.thumbnails?.forget(this);
+    this.thumbnails = loader;
+    this.requestDraw();
+  }
+
   setInteraction(interaction: GridInteraction): void {
     this.interaction = interaction;
   }
@@ -868,29 +938,57 @@ export class CanvasGrid {
       this.layout = undefined;
       return;
     }
-    const cols = colSizesOf(result);
-    const avail = Math.max(0, this.vw - TEXT_PAD_X * 2);
-    const fl = this.memo(cols, avail, COL_GAP);
-
-    const lineHeights = new Array<number>(fl.lineCount).fill(0);
+    // Each visible column flows among the others, or, as thumbnails placed
+    // `left` or `right`, leaves the flow for a slot at that edge of the row.
+    const flow: FlowColumn[] = [];
+    const slots: Slot[] = [];
+    const where: ({ flow: number } | { slot: number })[] = [];
+    const formatters = result.visible.map((col) => thumbnailFormatterOf(col));
     result.visible.forEach((col, k) => {
-      const p = fl.placements[k];
-      let h =
+      const thumbnail = formatters[k];
+      if (thumbnail && thumbnail.place !== "inline") {
+        where.push({ slot: slots.length });
+        slots.push({ size: thumbnail.size, place: thumbnail.place });
+        return;
+      }
+      let height =
         fontSizeOf(col.meta.font_size) === SMALL_FONT
           ? SMALL_LINE_H
           : BODY_LINE_H;
-      if (col.isList) h += PILL_LINE_EXTRA;
-      lineHeights[p.line] = Math.max(lineHeights[p.line], h);
+      if (col.isList) height += PILL_LINE_EXTRA;
+      where.push({ flow: flow.length });
+      flow.push(
+        thumbnail
+          ? {
+              min: thumbnail.size,
+              max: thumbnail.size,
+              height: Math.max(height, thumbnail.size),
+            }
+          : { min: col.meta.min_width, max: col.meta.max_width, height },
+      );
     });
-    const lineTops = new Array<number>(fl.lineCount).fill(0);
-    let acc = 0;
-    for (let i = 0; i < fl.lineCount; i++) {
-      lineTops[i] = acc;
-      acc += lineHeights[i];
-    }
-    const contentH = fl.lineCount === 0 ? BODY_LINE_H : acc;
-    const rowH = contentH + ROW_PAD_Y * 2;
-    this.layout = { placements: fl.placements, rowH, lineTops, lineHeights };
+    const row = this.memo(flow, slots, {
+      avail: Math.max(0, this.vw - TEXT_PAD_X * 2),
+      gap: COL_GAP,
+      padY: ROW_PAD_Y,
+      emptyLineH: BODY_LINE_H,
+    });
+    const cells: CellBox[] = where.map((w, k) =>
+      "slot" in w
+        ? { kind: "slot", rect: row.slots[w.slot], thumbnail: formatters[k]! }
+        : {
+            kind: "flow",
+            placement: row.placements[w.flow],
+            thumbnail: formatters[k],
+          },
+    );
+    this.layout = {
+      cells,
+      rowH: row.rowH,
+      lineTops: row.lineTops,
+      lineHeights: row.lineHeights,
+      thumbnails: formatters.some((f) => f !== undefined),
+    };
   }
 
   // ── Scrolling ───────────────────────────────────────────────────────────────
@@ -1532,6 +1630,7 @@ export class CanvasGrid {
     if (typeof this.dropGap === "number") {
       this.drawDropLine(this.dropGap * rowH - top);
     }
+    if (layout.thumbnails) this.wantThumbnails(first, last);
 
     this.drawScrollbar();
     // Readiness signal for tests: the grid has painted a non-empty result. (Row
@@ -1837,12 +1936,47 @@ export class CanvasGrid {
     const result = this.result!;
     const col = result.visible[k];
     const layout = this.layout!;
-    const p = layout.placements[k];
+    const cell = layout.cells[k];
+    if (cell.kind === "slot") {
+      const { x, y, size } = cell.rect;
+      this.drawThumbnail(
+        r,
+        k,
+        cell.thumbnail,
+        TEXT_PAD_X + x,
+        screenY + y,
+        size,
+      );
+      return;
+    }
+    const p = cell.placement;
     const cellX = TEXT_PAD_X + p.x;
     const cellW = p.width;
     if (cellW <= 0) return;
     const lineH = layout.lineHeights[p.line];
-    const cellY = screenY + ROW_PAD_Y + layout.lineTops[p.line];
+    const cellY = screenY + layout.lineTops[p.line];
+
+    if (cell.thumbnail) {
+      // Inline: a box of its own size in the cell, which may be wider, placed
+      // as the column's text would be.
+      const size = cell.thumbnail.size;
+      const align = col.meta.text_align;
+      const x =
+        align === "right"
+          ? cellX + cellW - size
+          : align === "center"
+            ? cellX + (cellW - size) / 2
+            : cellX;
+      this.drawThumbnail(
+        r,
+        k,
+        cell.thumbnail,
+        x,
+        cellY + (lineH - size) / 2,
+        size,
+      );
+      return;
+    }
 
     const fontSize = fontSizeOf(col.meta.font_size);
     const color =
@@ -1880,6 +2014,132 @@ export class CanvasGrid {
     }
 
     ctx.restore();
+  }
+
+  // ── Thumbnails ──────────────────────────────────────────────────────────────
+
+  /** The attachment id in row `r`'s cell of visible column `k`: `null` for a
+   * `NULL`, which draws nothing. */
+  private attachmentIdAt(r: number, k: number): string | null {
+    const result = this.result!;
+    const index = result.visible[k].index;
+    return result.value(r, index) == null ? null : result.keyText(r, index);
+  }
+
+  /** The URL of the thumbnail `id` shows in a box `f` describes, at this
+   * screen's density (spec §11.5). */
+  private thumbnailUrlFor(id: string, f: ThumbnailFormatter): string {
+    return thumbnailUrl(id, thumbnailRungFor(f.size, f.fit, this.dpr));
+  }
+
+  /** Tells the loader which thumbnails the rows near the screen show: those
+   * from `first` to `last`, then a screen's worth below and above, the
+   * nearest first. Nothing while a fling goes faster than about a screen per
+   * 100 ms, so that loading starts as it slows, and what it flung past isn't
+   * fetched. */
+  private wantThumbnails(first: number, last: number): void {
+    const loader = this.thumbnails;
+    const result = this.result;
+    const layout = this.layout;
+    if (!loader || !result || !layout) return;
+    const onLoad = () => this.requestDraw();
+    if (
+      this.flinging &&
+      Math.abs(this.velocity) > this.vh * THUMBNAIL_FLING_SCREENS_PER_MS
+    ) {
+      loader.want(this, [], onLoad);
+      return;
+    }
+    const screen = last - first + 1;
+    const rows: number[] = [];
+    for (let r = first; r <= last; r++) rows.push(r);
+    for (let i = 1; i <= screen; i++) {
+      if (last + i < result.rowCount) rows.push(last + i);
+      if (first - i >= 0) rows.push(first - i);
+    }
+    const urls: string[] = [];
+    for (const r of rows) {
+      layout.cells.forEach((cell, k) => {
+        if (!cell.thumbnail) return;
+        const id = this.attachmentIdAt(r, k);
+        if (id !== null && isAttachmentId(id)) {
+          urls.push(this.thumbnailUrlFor(id, cell.thumbnail));
+        }
+      });
+    }
+    loader.want(this, urls, onLoad);
+  }
+
+  /** Draws row `r`'s thumbnail of visible column `k` in the `size`-wide box
+   * at (x, y): its picture, fit as `f` says, a placeholder until it arrives,
+   * or the glyph standing for it. A `NULL` draws nothing, its box kept. */
+  private drawThumbnail(
+    r: number,
+    k: number,
+    f: ThumbnailFormatter,
+    x: number,
+    y: number,
+    size: number,
+  ): void {
+    const id = this.attachmentIdAt(r, k);
+    if (id === null) return;
+    const ctx = this.ctx;
+    const bx = this.snap(x);
+    const by = this.snap(y);
+    const thumbnail = isAttachmentId(id)
+      ? this.thumbnails?.get(this.thumbnailUrlFor(id, f))
+      : ({ kind: "missing" } as const);
+
+    ctx.save();
+    roundRectPath(ctx, bx, by, size, size, THUMBNAIL_RADIUS);
+    ctx.clip();
+    if (thumbnail?.kind === "picture") {
+      this.drawPicture(thumbnail.bitmap, f.fit, bx, by, size);
+    } else {
+      ctx.fillStyle = this.theme.thumbnailPlaceholder;
+      ctx.fillRect(bx, by, size, size);
+      if (thumbnail) {
+        const side = Math.min(GLYPH_MAX, size * GLYPH_SHARE);
+        const scale = side / GLYPH_GRID;
+        ctx.translate(
+          this.snap(bx + (size - side) / 2),
+          this.snap(by + (size - side) / 2),
+        );
+        ctx.scale(scale, scale);
+        ctx.fillStyle = this.theme.inkWeak;
+        ctx.fill(glyphPath(glyphFor(thumbnail)));
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Draws `bitmap` in the box at (x, y): scaled to fit inside it, centred
+   * (`contain`), or to cover it, the clip cropping what overflows
+   * (`cover`). */
+  private drawPicture(
+    bitmap: ThumbnailBitmap,
+    fit: ThumbnailFormatter["fit"],
+    x: number,
+    y: number,
+    size: number,
+  ): void {
+    const { width, height } = bitmap;
+    if (width <= 0 || height <= 0) return;
+    const scale =
+      fit === "cover"
+        ? Math.max(size / width, size / height)
+        : Math.min(size / width, size / height);
+    const w = width * scale;
+    const h = height * scale;
+    const ctx = this.ctx;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(
+      bitmap as unknown as CanvasImageSource,
+      x + (size - w) / 2,
+      y + (size - h) / 2,
+      w,
+      h,
+    );
   }
 
   private drawText(
@@ -2063,6 +2323,10 @@ export class CanvasGrid {
       currentWash: v("--row-current", "rgb(46 124 246 / 0.063)"),
       danger: v("--danger", "#c0392b"),
       accent: v("--accent", "rgb(46 124 246)"),
+      thumbnailPlaceholder: withAlpha(
+        v("--edge", "#c8c8c8"),
+        THUMBNAIL_PLACEHOLDER_ALPHA,
+      ),
       // No CSS token for the thumb; a mid-gray reads on both themes.
       scrollThumb: "rgba(130, 130, 130, 0.55)",
     };

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  attachmentColumns,
   attachmentKind,
   contentUrl,
   downloadName,
   formatBytes,
   formatDimensions,
+  hasAttachmentFields,
   hasThumbnail,
   isAttachmentColumn,
   isAttachmentId,
@@ -14,10 +16,13 @@ import {
   previewPicture,
   THUMBNAIL_RUNGS,
   thumbnailRung,
+  thumbnailRungFor,
   thumbnailUrl,
   tooLargeMessage,
+  tracesToAttachmentFields,
   viewMode,
 } from "./attachments";
+import type { SchemaTable } from "./schema";
 
 const ID = "9c41".padEnd(64, "e");
 
@@ -58,6 +63,119 @@ describe("thumbnailRung", () => {
 
   it("is the ladder the server makes", () => {
     expect(THUMBNAIL_RUNGS).toEqual([32, 64, 128, 256, 512, 1024, 2048]);
+  });
+});
+
+describe("thumbnailRungFor", () => {
+  it("covers the box at the screen's density for contain", () => {
+    expect(thumbnailRungFor(40, "contain", 1)).toBe(64);
+    expect(thumbnailRungFor(40, "contain", 2)).toBe(128);
+    expect(thumbnailRungFor(32, "contain", 1)).toBe(32);
+  });
+
+  it("goes one rung higher for cover, short of the top", () => {
+    expect(thumbnailRungFor(40, "cover", 1)).toBe(128);
+    expect(thumbnailRungFor(32, "cover", 1)).toBe(64);
+    expect(thumbnailRungFor(512, "cover", 4)).toBe(2048);
+  });
+});
+
+/** A schema with attachment fields on `album` and on `/lastfm/artist`, and a
+ * link of another kind on `track`. */
+const TABLES: SchemaTable[] = [
+  {
+    name: "album",
+    columns: [
+      { name: "id", type: "UUID", nullable: false },
+      {
+        name: "cover",
+        type: "VARCHAR",
+        nullable: true,
+        link: "/app/attachment",
+      },
+      { name: "title", type: "VARCHAR", nullable: true },
+    ],
+    uniqueConstraints: [],
+  },
+  {
+    name: "track",
+    columns: [
+      { name: "album", type: "UUID", nullable: true, link: "album" },
+      { name: "title", type: "VARCHAR", nullable: true },
+    ],
+    uniqueConstraints: [],
+  },
+  {
+    name: "/lastfm/artist",
+    columns: [
+      {
+        name: "picture",
+        type: "VARCHAR",
+        nullable: true,
+        link: "/app/attachment",
+      },
+    ],
+    uniqueConstraints: [],
+  },
+  {
+    name: "/app/attachment",
+    columns: [{ name: "id", type: "VARCHAR", nullable: false }],
+    uniqueConstraints: [],
+  },
+];
+
+describe("tracing to attachment fields", () => {
+  const cover = { table: "album", column: "cover" };
+  const picture = { table: "/lastfm/artist", column: "picture" };
+
+  it("finds attachment fields in a schema", () => {
+    expect(hasAttachmentFields(TABLES)).toBe(true);
+    expect(hasAttachmentFields(TABLES.slice(1, 2))).toBe(false);
+    expect(hasAttachmentFields([])).toBe(false);
+  });
+
+  it("holds for a column whose every source is an attachment field", () => {
+    // `$cover`, `$album.cover`, and one through either of two fields.
+    expect(tracesToAttachmentFields([cover], TABLES)).toBe(true);
+    expect(tracesToAttachmentFields([cover, picture], TABLES)).toBe(true);
+    // Named as lineage may name it.
+    expect(
+      tracesToAttachmentFields([{ table: "Album", column: "COVER" }], TABLES),
+    ).toBe(true);
+  });
+
+  it("needs at least one source", () => {
+    expect(tracesToAttachmentFields([], TABLES)).toBe(false);
+  });
+
+  it("doesn't hold when any source is something else", () => {
+    // `$cover.id` traces to the attachment's own id, not the field.
+    expect(
+      tracesToAttachmentFields(
+        [{ table: "/app/attachment", column: "id" }],
+        TABLES,
+      ),
+    ).toBe(false);
+    expect(
+      tracesToAttachmentFields(
+        [cover, { table: "album", column: "title" }],
+        TABLES,
+      ),
+    ).toBe(false);
+    // A link, but not into `app.attachment`.
+    expect(
+      tracesToAttachmentFields([{ table: "track", column: "album" }], TABLES),
+    ).toBe(false);
+  });
+
+  it("names the output columns that do, by position", () => {
+    expect([
+      ...attachmentColumns(
+        [[cover], [{ table: "album", column: "title" }], [], [picture]],
+        TABLES,
+      ),
+    ]).toEqual([0, 3]);
+    expect(attachmentColumns([[cover]], TABLES.slice(1, 2)).size).toBe(0);
   });
 });
 

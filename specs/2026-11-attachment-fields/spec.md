@@ -1,6 +1,6 @@
 # Attachment fields
 
-**Status:** decided, ready to implement (phases 0–4; §14) · **Drafted:** 2026-11-29 ·
+**Status:** decided; phases 0–4 implemented (§14) · **Drafted:** 2026-11-29 ·
 **Revised:** 2026-11-29, with Sean's decisions, and again to add phase 0
 
 An **attachment field** is a new kind of field: one attachment on one record,
@@ -1417,6 +1417,62 @@ open, or departs from them:
 - Stories and the phase 4 E2E.
 
 Done when `#track $album.cover $title` shows covers with no annotation.
+
+**As built** (2026-11-29). Where phase 4 settled what the sections above left
+open, or departs from them:
+
+- **The default** goes through `resolveColumnMetadata(annotation,
+  attachment)` in `query/columns.ts` (`columnMetadataFromAnnotation` keeps
+  its one argument, since it's passed to `map`). `buildResultFromArrow` and
+  `reannotateResult` take the set of attachment columns
+  (`attachmentColumns` in `query/attachments.ts`, beside
+  `hasAttachmentFields` and `tracesToAttachmentFields`) and apply it to scalar
+  columns only. A `formatter` the annotation names but that doesn't parse
+  (`{type:bogus}`) counts as named: no thumbnails.
+- **Lineage timing:** `runPage` starts `analyzeColumnSources` as soon as it
+  has compiled, when `hasAttachmentFields(schema.allTables)`, awaits it after
+  `runSql`, and lands the rows, then the mapping (`landLineage`, split out of
+  `analyzeLineage`) in the same pass, the mapping under the run token. An
+  edit that keeps the rows on screen (same SQL) reuses the last run's
+  attachment columns, cached by SQL (`lastAttachmentColumns`), rather than
+  waiting on the analysis.
+- **`formatter:none`** keeps the prefix and suffix, which are annotations,
+  not defaults. Neither `none` nor `thumbnail` counts as formatting for the
+  export dialog's display-or-raw choice (`hasFormatting`); a thumbnail
+  column's text, wherever it's shown as text, is the id.
+- **The layout function** is `computeRowLayout(flowColumns, slots, metrics)`
+  (with `createRowLayoutMemo`) in `query/fieldLayout.ts`. A flow column
+  carries its line's height, so the grid passes in the font's, a pill
+  column's and an inline thumbnail's. `lineTops` are now measured from the
+  row's top, padding and centring included. A row of slots alone gets no
+  empty line's height. An inline box sits in its cell as the column's `align`
+  places text, since the cell can be wider than `size` when the line has
+  room to spare.
+- **The placeholder** is `--edge` at 30%, as the record editor's field fills
+  its own box (`bg-edge/30`). That's no new token, so the kitchen sink is
+  unchanged. A glyph sits on the same fill, in `--ink-weak`, at 60% of the
+  box and at most 24 px: the record editor's Material Symbols paths
+  (`broken-image`, `picture-as-pdf`, `draft`).
+- **The loader** (`grid/thumbnails.ts`) is `get(url)`, `want(client, urls,
+  onLoad)`, which replaces that grid's queue, `forget(client)` and `idle()`.
+  The app's grids share one (`thumbnailLoader()`), which `QueryResults` hands
+  to its grid. Any answer but `200` and `415`, such as a `5xx`, a network
+  failure or content that won't decode, is remembered as missing for the
+  page's life. Every grid hears of every arrival and redraws.
+- **What's requested:** the grid calls `want` on every draw, with the visible
+  rows, then a screen's worth below and above, alternating, nearest first.
+  While a fling is faster than a screen per 100 ms, it wants nothing.
+- **The harness** exposes the shared loader as `window.__thumbnails`. Its dev
+  server also serves `wide.png` (480 × 160, `ATTACHMENT_IDS.wide`), a `415`
+  naming `application/pdf` for the booklet's thumbnail, and a `404` for
+  `gone`. The four stories show five albums: a square picture, the wide one,
+  the PDF, none and one gone. `-inline` puts the column after the title, at
+  `size:32`; `-cover` uses `size:48`.
+- **The E2E journey** (`thumbnails.spec.ts`) arranges the field, the upload,
+  Rumours's cover and a saved query of Rumours's and Thriller's tracks
+  through the API. It checks that the column resolved to the default
+  thumbnail formatter, and that the 64 px rung came back as an AVIF. Its
+  pixel baseline, of the grid's canvas, is the suite's third of 12.
 
 **Later, not planned here:** everything in §4.4, plus:
 

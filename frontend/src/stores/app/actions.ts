@@ -309,8 +309,13 @@ import {
   analyzeColumnSources,
   recordKeyColumns,
   trackIdColumn,
+  type ColumnSources,
   type LineageMapping,
 } from "../../query/lineage";
+import {
+  attachmentColumns,
+  hasAttachmentFields,
+} from "../../query/attachments";
 import {
   buildResultFromArrow,
   reannotateResult,
@@ -1607,6 +1612,15 @@ export function createAppActions(
   // renders from it.
   const lastRunSql = new Map<string, string>();
 
+  // Which output columns of the SQL each tab's rows came from carry attachment
+  // fields only (`attachmentColumns`), by that SQL: what an edit compiling to
+  // the same SQL shows its kept rows with, without analyzing it again.
+  // Non-reactive: the columns' metadata is what renders.
+  const lastAttachmentColumns = new Map<
+    string,
+    { sql: string; columns: ReadonlySet<number> }
+  >();
+
   // The run whose rows each tab last put on screen (its `runTokens` token). A
   // run's rows land only if no later run's have, so an edit's rows, kept and
   // landed at once (see `runEdited`), aren't overwritten by an earlier run's
@@ -1898,11 +1912,9 @@ export function createAppActions(
   };
 
   /** Off the critical path: traces the compiled SQL's output columns back to
-   * their source table columns, then caches the two things the rows' affordances
-   * need — which output column carries `track.id` (double-click plays) and,
-   * per table whose primary key the rows carry, which output columns carry it
-   * (right-click edits the record). A positional mapping only: the per-row
-   * values are read back out of `result` on demand, not snapshotted here.
+   * their source table columns, then lands what they say ({@link landLineage}).
+   * `sources` is the analysis when the run already started it (see
+   * `runPage`).
    *
    * Guarded by `token` so a superseded run can't win a race; a query with no
    * traceable ids simply leaves the mapping cleared (`setTabResult` already
@@ -1912,11 +1924,26 @@ export function createAppActions(
     sql: string,
     result: QueryResult,
     token: number,
+    sources: Promise<ColumnSources | undefined> = analyzeColumnSources(sql),
   ) => {
-    const sources = await analyzeColumnSources(sql);
+    const traced = await sources;
     if (runTokens.get(tabId) !== token) return; // a newer run superseded this one
-    if (!sources) return; // unparseable — no affordances
+    landLineage(tabId, traced, result);
+  };
 
+  /** Caches the two things the rows' affordances need from the analysis of
+   * their SQL, `sources` — which output column carries `track.id`
+   * (double-click plays) and, per table whose primary key the rows carry,
+   * which output columns carry it (right-click edits the record). A positional
+   * mapping only: the per-row values are read back out of `result` on demand,
+   * not snapshotted here. `undefined` sources (SQL that couldn't be analyzed)
+   * land nothing. */
+  const landLineage = (
+    tabId: string,
+    sources: ColumnSources | undefined,
+    result: QueryResult,
+  ) => {
+    if (!sources) return; // unparseable — no affordances
     // A list of track ids isn't a playable row (an aggregated `[track.id, …]`).
     const isListColumn = (i: number) => result.columns[i]?.isList ?? false;
     const trackCol = trackIdColumn(sources);
@@ -2060,12 +2087,26 @@ export function createAppActions(
         if (!current || schemaJson === undefined) return;
         compiled = current.live;
         const { sql, columnAnnotations } = compilePage(current, schemaJson);
+        // Where a schema has attachment fields, how a column is shown can
+        // depend on where its values come from (a column of them shows
+        // thumbnails), which is the lineage's to say. So the analysis starts
+        // as the query is sent, rather than once its rows are in, and the rows
+        // land with it, at their height from the first (spec §11.2). Without
+        // any, nothing waits on it.
+        const lineage = hasAttachmentFields(get().schema.allTables)
+          ? analyzeColumnSources(sql)
+          : undefined;
         const onScreen = get().pages[tabId]?.result;
         if (reuseRows && onScreen && lastRunSql.get(tabId) === sql) {
           // The same rows, as a refresh would bring them back: everything
           // pinned to them (selection, scroll, lineage, the playing track's
           // row) still stands. Rows that look no different aren't news.
-          const result = reannotateResult(onScreen, columnAnnotations);
+          const kept = lastAttachmentColumns.get(tabId);
+          const result = reannotateResult(
+            onScreen,
+            columnAnnotations,
+            kept?.sql === sql ? kept.columns : undefined,
+          );
           landedTokens.set(tabId, token);
           if (result !== onScreen) setTabResult(tabId, result, true);
           set((s) => {
@@ -2077,17 +2118,29 @@ export function createAppActions(
           // The analysis of these rows may still have been under way, under
           // the token this run has just superseded.
           if (get().pages[tabId]?.lineage === undefined) {
-            void analyzeLineage(tabId, sql, result, token);
+            void analyzeLineage(tabId, sql, result, token, lineage);
           }
           return;
         }
         const table = await runSql(sql);
+        // Started as the query was sent, so it has had the round trip to
+        // finish in.
+        const sources = await lineage;
         // A run begun after this one has already put its rows on screen
         // (rows it kept, which land at once): these would be older news.
         if ((landedTokens.get(tabId) ?? 0) > token) return;
+        // The columns that show thumbnails unless annotated otherwise. Read
+        // after the awaits: the schema is the one the rows land into.
+        const attachments = sources
+          ? attachmentColumns(sources, get().schema.allTables)
+          : undefined;
         // Decode the result once, here — never per resize/frame (§6). Display
         // text is derived from it on read, not precomputed.
-        const result = buildResultFromArrow(table, columnAnnotations);
+        const result = buildResultFromArrow(
+          table,
+          columnAnnotations,
+          attachments,
+        );
         // A run that compiled to the SQL the rows on screen came from is a
         // *refresh* — the Refresh button, or a pull. (An edit that compiles to
         // it keeps the rows instead, above.) The same
@@ -2104,6 +2157,9 @@ export function createAppActions(
         const refresh =
           page?.result !== undefined && (sameSql || moved !== undefined);
         lastRunSql.set(tabId, sql);
+        if (attachments) {
+          lastAttachmentColumns.set(tabId, { sql, columns: attachments });
+        } else lastAttachmentColumns.delete(tabId);
         landedTokens.set(tabId, token);
         setTabResult(tabId, result, refresh);
         if (moved) selectEntryRows(tabId, result, moved);
@@ -2120,6 +2176,11 @@ export function createAppActions(
           // The *rows* did move, though, so the playing and queued tracks are
           // looked up again.
           relocateTracks(tabId);
+        } else if (lineage) {
+          // The analysis these rows waited for: what they are lands with them.
+          if (runTokens.get(tabId) === token) {
+            landLineage(tabId, sources, result);
+          }
         } else {
           // Off the critical path, figure out what these rows *are* — tracks to
           // play, records to edit. Deliberately not awaited: the results are
@@ -2635,6 +2696,7 @@ export function createAppActions(
     runTokens.delete(id);
     landedTokens.delete(id);
     lastRunSql.delete(id);
+    lastAttachmentColumns.delete(id);
     rearranged.delete(id);
     locateHints.delete(id);
     sweptSelections.delete(id);

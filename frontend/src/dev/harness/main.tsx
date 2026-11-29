@@ -5,6 +5,7 @@ import { createStores } from "../../stores/createStores";
 import { browserEnv } from "../../stores/env";
 import { StoresProvider, useApp, useStores } from "../../stores/react";
 import { STORIES } from "./stories";
+import { thumbnailLoader, type ThumbnailLoader } from "../../grid/thumbnails";
 import "../../app.css";
 
 // The visual-test harness, served at `/harness.html?story=<id>`. It mounts
@@ -18,6 +19,15 @@ import "../../app.css";
 // bundle.
 
 installMockApi();
+
+declare global {
+  interface Window {
+    /** The loader the results grid draws thumbnails from, so a spec can wait
+     * for it to go idle before a snapshot. */
+    __thumbnails?: ThumbnailLoader;
+  }
+}
+window.__thumbnails = thumbnailLoader();
 
 const storyId = new URLSearchParams(window.location.search).get("story") ?? "";
 const story = STORIES[storyId];

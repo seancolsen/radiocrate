@@ -8,7 +8,15 @@
 
 import type { AnnotationSchema } from "querydown-codemirror";
 import type { AnnotationValue } from "querydown-js";
-import { parseFormatter, RELATIVE_UNITS, type Formatter } from "./format";
+import {
+  DEFAULT_THUMBNAIL,
+  DEFAULT_THUMBNAIL_SIZE,
+  MAX_THUMBNAIL_SIZE,
+  MIN_THUMBNAIL_SIZE,
+  parseFormatter,
+  RELATIVE_UNITS,
+  type Formatter,
+} from "./format";
 
 /** Default column min width, in pixels, when none is specified. */
 const DEFAULT_MIN_WIDTH = 0;
@@ -127,8 +135,23 @@ function resolveTextAlign(v: string | undefined): TextAlign {
 export function columnMetadataFromAnnotation(
   meta: AnnotationValue | null,
 ): ColumnMetadata {
+  return resolveColumnMetadata(meta, false);
+}
+
+/** {@link columnMetadataFromAnnotation}, for a column that may come from
+ * attachment fields. `attachment` says its values come from attachment fields
+ * only (`attachmentColumns` in `query/attachments.ts`): with no `formatter`
+ * key, its formatter is then {@link DEFAULT_THUMBNAIL}, so whoever draws the
+ * column never has to tell a default from an annotation (spec §11.2). */
+export function resolveColumnMetadata(
+  meta: AnnotationValue | null,
+  attachment: boolean,
+): ColumnMetadata {
   if (meta === null || typeof meta !== "object" || Array.isArray(meta)) {
-    return defaultColumnMetadata();
+    const defaults = defaultColumnMetadata();
+    return attachment
+      ? { ...defaults, formatter: DEFAULT_THUMBNAIL }
+      : defaults;
   }
   const raw = meta;
   const [minWidth, maxWidth] = resolveWidth(raw.width);
@@ -142,7 +165,10 @@ export function columnMetadataFromAnnotation(
     truncate: asString(raw.truncate) === "start" ? "start" : "end",
     prefix: asString(raw.prefix) ?? "",
     suffix: resolveSuffix(raw.suffix),
-    formatter: parseFormatter(raw.formatter),
+    formatter:
+      attachment && raw.formatter === undefined
+        ? DEFAULT_THUMBNAIL
+        : parseFormatter(raw.formatter),
   };
 }
 
@@ -191,38 +217,73 @@ export const ANNOTATION_SCHEMA: AnnotationSchema = {
         "Text shown after each value that isn't null: `[singular plural]` picks by the value, so `[' play' ' plays']` reads `1 play` and `2 plays`.",
     },
     formatter: {
-      type: "object",
-      description: "Reshapes each value's text. Chosen by its `type`.",
-      properties: {
-        type: {
-          description: "Which formatter.",
-          anyOf: [
-            { const: "number", description: "Rounds a number." },
-            { const: "duration", description: "A count of seconds, as M:SS." },
-            { const: "timestamp", description: "A date or time, by `format`." },
-            {
-              const: "relativeTime",
-              description: "How long ago a time was, e.g. 3 days.",
+      description:
+        "Reshapes each value's text, or draws it as something else. Chosen by its `type`; `none` shows the value as it's stored, with no formatting at all.",
+      anyOf: [
+        {
+          type: "object",
+          properties: {
+            type: {
+              description: "Which formatter.",
+              anyOf: [
+                { const: "number", description: "Rounds a number." },
+                {
+                  const: "duration",
+                  description: "A count of seconds, as M:SS.",
+                },
+                {
+                  const: "timestamp",
+                  description: "A date or time, by `format`.",
+                },
+                {
+                  const: "relativeTime",
+                  description: "How long ago a time was, e.g. 3 days.",
+                },
+                {
+                  const: "thumbnail",
+                  description:
+                    "Attachments, drawn as their thumbnails. The default for an attachment field.",
+                },
+              ],
             },
-          ],
+            decimalPlaces: {
+              anyOf: NUMBER_OR_RANGE,
+              description:
+                "For `number`: the digits after the point, exactly, or `[min max]` (trailing zeros past `min` dropped). Unset, none.",
+            },
+            format: {
+              type: "string",
+              description:
+                "For `timestamp`: the pattern, with %Y %y %m %d %H %M %S standing for the parts, and %% for a %.",
+            },
+            units: {
+              type: "array",
+              items: { enum: RELATIVE_UNITS },
+              description:
+                "For `relativeTime`: the units it may count in; the largest that reaches 1 is used. Unset, all of them.",
+            },
+            size: {
+              type: "number",
+              description: `For \`thumbnail\`: the side of the box the picture fits, in pixels, from ${MIN_THUMBNAIL_SIZE} to ${MAX_THUMBNAIL_SIZE}. Unset, ${DEFAULT_THUMBNAIL_SIZE}.`,
+            },
+            fit: {
+              enum: ["contain", "cover"],
+              description:
+                "For `thumbnail`: `contain` shows the whole picture in the box, `cover` fills the box and crops what overflows. Unset, `contain`.",
+            },
+            place: {
+              enum: ["left", "right", "inline"],
+              description:
+                "For `thumbnail`: `left` or `right` puts the box at that edge of the row, as tall as the row; `inline` keeps it among the other columns. Unset, `left`.",
+            },
+          },
         },
-        decimalPlaces: {
-          anyOf: NUMBER_OR_RANGE,
+        {
+          const: "none",
           description:
-            "For `number`: the digits after the point, exactly, or `[min max]` (trailing zeros past `min` dropped). Unset, none.",
+            "The value as it's stored: no formatting, and no thumbnails for an attachment field.",
         },
-        format: {
-          type: "string",
-          description:
-            "For `timestamp`: the pattern, with %Y %y %m %d %H %M %S standing for the parts, and %% for a %.",
-        },
-        units: {
-          type: "array",
-          items: { enum: RELATIVE_UNITS },
-          description:
-            "For `relativeTime`: the units it may count in; the largest that reaches 1 is used. Unset, all of them.",
-        },
-      },
+      ],
     },
     hide: {
       enum: ["yes"],

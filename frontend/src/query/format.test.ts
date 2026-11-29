@@ -185,6 +185,16 @@ describe("displayText's fallback formatter", () => {
       displayText(defaultColumnMetadata(), "soon", undefined, LOCAL_TIMESTAMP),
     ).toBe("soon");
   });
+
+  it("is turned down by `formatter:none`, which shows the stored text", () => {
+    const meta = {
+      ...defaultColumnMetadata(),
+      formatter: { type: "none" } as Formatter,
+    };
+    expect(
+      displayText(meta, "2026-06-07 14:30:45", undefined, LOCAL_TIMESTAMP),
+    ).toBe("2026-06-07 14:30:45");
+  });
 });
 
 describe("relativeBetween", () => {
@@ -235,6 +245,55 @@ describe("parseFormatter", () => {
       type: "timestamp",
       format: "%Y",
     });
+  });
+
+  it("parses the string `none` as the none formatter", () => {
+    expect(parseFormatter("none")).toEqual({ type: "none" });
+    // The object form isn't how it's written.
+    expect(parseFormatter({ type: "none" })).toBeUndefined();
+  });
+
+  it("parses a thumbnail with every default", () => {
+    expect(parseFormatter({ type: "thumbnail" })).toEqual({
+      type: "thumbnail",
+      size: 40,
+      fit: "contain",
+      place: "left",
+    });
+  });
+
+  it("parses a thumbnail's size, fit and place", () => {
+    expect(
+      parseFormatter({
+        type: "thumbnail",
+        size: 48,
+        fit: "cover",
+        place: "right",
+      }),
+    ).toEqual({ type: "thumbnail", size: 48, fit: "cover", place: "right" });
+    expect(parseFormatter({ type: "thumbnail", place: "inline" })).toEqual({
+      type: "thumbnail",
+      size: 40,
+      fit: "contain",
+      place: "inline",
+    });
+  });
+
+  it("takes a thumbnail's values out of range as the defaults", () => {
+    for (const size of [15, 513, -40, "48"]) {
+      expect(parseFormatter({ type: "thumbnail", size })).toMatchObject({
+        size: 40,
+      });
+    }
+    expect(parseFormatter({ type: "thumbnail", size: 16 })).toMatchObject({
+      size: 16,
+    });
+    expect(parseFormatter({ type: "thumbnail", size: 512 })).toMatchObject({
+      size: 512,
+    });
+    expect(
+      parseFormatter({ type: "thumbnail", fit: "fill", place: "top" }),
+    ).toMatchObject({ fit: "contain", place: "left" });
   });
 
   it("returns undefined for unknown/malformed blobs", () => {

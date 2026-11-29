@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   computeFieldLayout,
+  computeRowLayout,
   createLayoutMemo,
+  createRowLayoutMemo,
   type ColSize,
   type FieldLayout,
+  type FlowColumn,
+  type RowMetrics,
 } from "./fieldLayout";
 
 const col = (min: number, max: number): ColSize => ({ min, max });
@@ -120,5 +124,106 @@ describe("createLayoutMemo", () => {
     // A meaningful width change recomputes.
     const c = memo(cols, 400, 16);
     expect(c).not.toBe(a);
+  });
+});
+
+describe("computeRowLayout", () => {
+  const metrics: RowMetrics = { avail: 600, gap: 10, padY: 6, emptyLineH: 20 };
+  const flow = (min: number, max: number, height = 20): FlowColumn => ({
+    min,
+    max,
+    height,
+  });
+
+  it("lays out a row with no slots as the field layout does", () => {
+    const cols = [flow(200, 300, 16), flow(200, 300, 16), flow(300, 400)];
+    const row = computeRowLayout(cols, [], metrics);
+    const fl = computeFieldLayout(cols, metrics.avail, metrics.gap);
+    expect(row.placements).toEqual(fl.placements);
+    expect(row.slots).toEqual([]);
+    // Two lines, each as tall as its tallest column.
+    expect(fl.lineCount).toBe(2);
+    expect(row.lineHeights).toEqual([16, 20]);
+    expect(row.lineTops).toEqual([6, 22]);
+    expect(row.rowH).toBe(36 + 12);
+  });
+
+  it("gives an empty row a line's height", () => {
+    expect(computeRowLayout([], [], metrics).rowH).toBe(20 + 12);
+  });
+
+  it("puts slots at their edges and flows the rest in the width left", () => {
+    const cols = [flow(100, 1000)];
+    const row = computeRowLayout(
+      cols,
+      [
+        { size: 40, place: "left" },
+        { size: 30, place: "right" },
+        { size: 48, place: "left" },
+        { size: 20, place: "right" },
+      ],
+      metrics,
+    );
+    // Left: 40 then 48, in query order; right: 30 then 20, ending at the
+    // content's edge.
+    expect(row.slots.map((r) => r.x)).toEqual([0, 600 - 20 - 10 - 30, 50, 580]);
+    // The flow starts past the left slots and ends short of the right ones.
+    expect(row.placements[0].x).toBe(40 + 10 + 48 + 10);
+    expect(row.placements[0].width).toBe(600 - 108 - 70);
+  });
+
+  it("is as tall as its tallest slot, the lines centred against it", () => {
+    const row = computeRowLayout(
+      [flow(50, 100)],
+      [
+        { size: 40, place: "left" },
+        { size: 64, place: "left" },
+      ],
+      metrics,
+    );
+    expect(row.rowH).toBe(64 + 12);
+    expect(row.slots.map((r) => r.y)).toEqual([6 + 12, 6]);
+    expect(row.lineTops).toEqual([6 + (64 - 20) / 2]);
+  });
+
+  it("centres the slots against lines taller than they are", () => {
+    const row = computeRowLayout(
+      [flow(400, 500), flow(400, 500)],
+      [{ size: 32, place: "right" }],
+      metrics,
+    );
+    expect(row.lineHeights).toEqual([20, 20]);
+    expect(row.rowH).toBe(40 + 12);
+    expect(row.slots[0].y).toBe(6 + 4);
+    expect(row.lineTops).toEqual([6, 26]);
+  });
+
+  it("lays out slots alone at the slots' height", () => {
+    const row = computeRowLayout([], [{ size: 40, place: "left" }], metrics);
+    expect(row.rowH).toBe(40 + 12);
+    expect(row.slots).toEqual([{ x: 0, y: 6, size: 40 }]);
+  });
+
+  it("makes an inline thumbnail's line at least as tall as it", () => {
+    const row = computeRowLayout(
+      [flow(48, 48, 48), flow(100, 200)],
+      [],
+      metrics,
+    );
+    expect(row.placements[0].width).toBeGreaterThanOrEqual(48);
+    expect(row.lineHeights).toEqual([48]);
+    expect(row.rowH).toBe(48 + 12);
+  });
+});
+
+describe("createRowLayoutMemo", () => {
+  it("recomputes only when what it's given changes", () => {
+    const memo = createRowLayoutMemo();
+    const m: RowMetrics = { avail: 600, gap: 10, padY: 6, emptyLineH: 20 };
+    const cols: FlowColumn[] = [{ min: 50, max: 100, height: 20 }];
+    const a = memo(cols, [{ size: 40, place: "left" }], m);
+    expect(memo([...cols], [{ size: 40, place: "left" }], { ...m })).toBe(a);
+    expect(memo(cols, [{ size: 40, place: "right" }], m)).not.toBe(a);
+    expect(memo([{ min: 50, max: 100, height: 26 }], [], m)).not.toBe(a);
   });
 });

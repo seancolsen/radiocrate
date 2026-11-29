@@ -6,12 +6,74 @@
 // one.
 
 import { APP_TABLES } from "./appTables";
-import type { SchemaColumn } from "./schema";
+import type { ColumnSource, ColumnSources } from "./lineage";
+import type { SchemaColumn, SchemaTable } from "./schema";
 
 /** Whether `column` is an attachment field: one that links to
  * `/app/attachment`, which is what makes a column one, whatever its type. */
 export const isAttachmentColumn = (column: SchemaColumn): boolean =>
   column.link === APP_TABLES.attachment;
+
+/** Whether any of `tables` has an attachment field. Only then does a query's
+ * lineage decide how its columns are shown, and so have to land with its rows
+ * (spec §11.2). */
+export function hasAttachmentFields(tables: readonly SchemaTable[]): boolean {
+  return tables.some((t) => t.columns.some(isAttachmentColumn));
+}
+
+/** The attachment fields of `tables`, each as `table.column`, lowercased, as
+ * lineage matches names. */
+function attachmentFieldKeys(tables: readonly SchemaTable[]): Set<string> {
+  const keys = new Set<string>();
+  for (const table of tables) {
+    for (const column of table.columns) {
+      if (isAttachmentColumn(column)) {
+        keys.add(`${table.name}.${column.name}`.toLowerCase());
+      }
+    }
+  }
+  return keys;
+}
+
+/** Whether an output column whose values trace to `sources` traces to
+ * attachment fields only: it has at least one source, and every one of them
+ * is an attachment field of `tables` (spec §11.2). So `$cover` and
+ * `$album.cover` do, and `$cover.id`, which traces to `app.attachment.id`,
+ * doesn't. */
+export function tracesToAttachmentFields(
+  sources: readonly ColumnSource[],
+  tables: readonly SchemaTable[],
+): boolean {
+  return attachmentColumnsIn([sources], attachmentFieldKeys(tables)).has(0);
+}
+
+/** The output columns, by position, whose values come from attachment fields
+ * only ({@link tracesToAttachmentFields}): those that show thumbnails when
+ * their annotation names no formatter. Whether a column is a list, which
+ * stays text, is for whoever reads its values to say. */
+export function attachmentColumns(
+  sources: ColumnSources,
+  tables: readonly SchemaTable[],
+): Set<number> {
+  return attachmentColumnsIn(sources, attachmentFieldKeys(tables));
+}
+
+function attachmentColumnsIn(
+  sources: ColumnSources,
+  fields: ReadonlySet<string>,
+): Set<number> {
+  const found = new Set<number>();
+  if (fields.size === 0) return found;
+  sources.forEach((column, i) => {
+    if (
+      column.length > 0 &&
+      column.every((s) => fields.has(`${s.table}.${s.column}`.toLowerCase()))
+    ) {
+      found.add(i);
+    }
+  });
+  return found;
+}
 
 /** Whether `value` has the form of an attachment's id: 64 lowercase hex
  * characters. The server answers anything else `404` without looking. */
@@ -29,6 +91,21 @@ export type ThumbnailRung = (typeof THUMBNAIL_RUNGS)[number];
  * scales down; the largest for anything bigger. */
 export function thumbnailRung(px: number): ThumbnailRung {
   return THUMBNAIL_RUNGS.find((rung) => rung >= Math.ceil(px)) ?? 2048;
+}
+
+/** The rung a thumbnail drawn in a box of `size` CSS px asks for, on a screen
+ * of `dpr` device pixels to the CSS px (spec §11.5): the one covering the box
+ * for `contain`, and one higher for `cover`, which crops, so that it's sharp
+ * for a picture up to 2:1. */
+export function thumbnailRungFor(
+  size: number,
+  fit: "contain" | "cover",
+  dpr: number,
+): ThumbnailRung {
+  const rung = thumbnailRung(size * dpr);
+  if (fit === "contain") return rung;
+  const next = THUMBNAIL_RUNGS.indexOf(rung) + 1;
+  return THUMBNAIL_RUNGS[Math.min(next, THUMBNAIL_RUNGS.length - 1)];
 }
 
 /** Where attachment `id`'s thumbnail fitting `rung` × `rung` is served. */

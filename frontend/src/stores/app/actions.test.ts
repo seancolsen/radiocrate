@@ -29,7 +29,10 @@ import {
   structureFieldId,
   tableSettingPath,
 } from "../../query/structure";
-import { FIXTURE_SCHEMA_JSON } from "../../dev/recordFixture";
+import {
+  FIXTURE_ATTACHMENT_SCHEMA_JSON,
+  FIXTURE_SCHEMA_JSON,
+} from "../../dev/recordFixture";
 import { PLAYLIST_SOURCE } from "../../dev/fixtures";
 import { castDraft } from "immer";
 import { cloneDefinition, type QueryDefinition } from "../../query/definition";
@@ -188,7 +191,11 @@ import {
   DiagnosticError,
   type QueryDiagnostic,
 } from "../../query/diagnostics";
-import { analyzeColumnSources, recordKeyColumns } from "../../query/lineage";
+import {
+  analyzeColumnSources,
+  recordKeyColumns,
+  trackIdColumn,
+} from "../../query/lineage";
 import { buildResultFromArrow } from "../../query/result";
 import { rowEntry, type EntryWrites } from "../../query/playlistEntries";
 import { SETTINGS } from "../../state/settings";
@@ -3042,6 +3049,121 @@ describe("a superseded run token", () => {
     resolvers[0](1);
     await new Promise((r) => setTimeout(r, 0));
     expect(bundle.store.getState().pages["a"]?.lineage?.trackIdColumn).toBe(2);
+  });
+});
+
+describe("a run in a schema with attachment fields", () => {
+  // `$album.cover`'s lineage, and its `title`'s beside it.
+  const SOURCES = [
+    [{ table: "album", column: "cover" }],
+    [{ table: "album", column: "title" }],
+  ];
+
+  beforeEach(() => {
+    vi.mocked(compileSavedQuery).mockReturnValue({
+      sql: "select 1",
+      columnAnnotations: [],
+      queryAnnotation: null,
+    });
+    vi.mocked(buildResultFromArrow).mockClear();
+    vi.mocked(buildResultFromArrow).mockReturnValue(
+      buildResultFromStringRows([["c", "t"]]),
+    );
+    vi.mocked(runSql).mockClear();
+    vi.mocked(analyzeColumnSources).mockReset();
+    vi.mocked(trackIdColumn).mockReturnValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.mocked(runSql).mockImplementation(() => Promise.resolve({} as never));
+    vi.mocked(analyzeColumnSources).mockReset();
+    vi.mocked(trackIdColumn).mockImplementation(
+      (sources: unknown) => sources as number | undefined,
+    );
+  });
+
+  /** Holds `runSql`'s answer until `release` is called. */
+  function holdRows() {
+    let release = () => {};
+    vi.mocked(runSql).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({} as never);
+        }),
+    );
+    return () => release();
+  }
+
+  it("starts the analysis as the query is sent, and lands the rows with it", async () => {
+    const bundle = createAppStore(fakeEnv());
+    openQueryTab(bundle, "a");
+    bundle.actions.setSchemaJson(FIXTURE_ATTACHMENT_SCHEMA_JSON);
+    const release = holdRows();
+    let traced: (sources: unknown) => void = () => {};
+    vi.mocked(analyzeColumnSources).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          traced = resolve as (value: unknown) => void;
+        }),
+    );
+
+    bundle.actions.runQuery("a");
+    // Asked before the rows are in.
+    await vi.waitFor(() => expect(analyzeColumnSources).toHaveBeenCalled());
+    expect(runSql).toHaveBeenCalled();
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    // The rows wait for the analysis.
+    expect(bundle.store.getState().pages["a"]?.result).toBeUndefined();
+
+    traced(SOURCES);
+    await vi.waitFor(() =>
+      expect(bundle.store.getState().pages["a"]?.result).toBeDefined(),
+    );
+    // The cover's column is the attachment field's: it shows thumbnails
+    // unless annotated otherwise.
+    expect(vi.mocked(buildResultFromArrow).mock.calls[0][2]).toEqual(
+      new Set([0]),
+    );
+    // And what the rows are landed with them.
+    expect(bundle.store.getState().pages["a"]?.lineage).toEqual({
+      trackIdColumn: undefined,
+      records: [],
+    });
+  });
+
+  it("lands the rows with no thumbnails when the analysis fails", async () => {
+    const bundle = createAppStore(fakeEnv());
+    openQueryTab(bundle, "a");
+    bundle.actions.setSchemaJson(FIXTURE_ATTACHMENT_SCHEMA_JSON);
+    vi.mocked(analyzeColumnSources).mockResolvedValue(undefined);
+    bundle.actions.runQuery("a");
+    await vi.waitFor(() =>
+      expect(bundle.store.getState().pages["a"]?.result).toBeDefined(),
+    );
+    expect(vi.mocked(buildResultFromArrow).mock.calls[0][2]).toBeUndefined();
+    expect(bundle.store.getState().pages["a"]?.lineage).toBeUndefined();
+  });
+
+  it("doesn't wait on the analysis without attachment fields", async () => {
+    const bundle = createAppStore(fakeEnv());
+    openQueryTab(bundle, "a");
+    bundle.actions.setSchemaJson(FIXTURE_SCHEMA_JSON);
+    // An analysis that never finishes holds nothing up.
+    vi.mocked(analyzeColumnSources).mockImplementation(
+      () => new Promise(() => {}),
+    );
+    const release = holdRows();
+    bundle.actions.runQuery("a");
+    await vi.waitFor(() => expect(runSql).toHaveBeenCalled());
+    // Not asked until the rows are in.
+    expect(analyzeColumnSources).not.toHaveBeenCalled();
+    release();
+    await vi.waitFor(() =>
+      expect(bundle.store.getState().pages["a"]?.result).toBeDefined(),
+    );
+    expect(vi.mocked(buildResultFromArrow).mock.calls[0][2]).toBeUndefined();
+    expect(analyzeColumnSources).toHaveBeenCalled();
   });
 });
 

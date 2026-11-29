@@ -461,6 +461,26 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
+  // Albums with their covers (spec `specs/2026-11-attachment-fields` §11.4),
+  // a story per place and fit: at the row's left, the default; at its right;
+  // inline, among the other columns; and filling a larger box, cropped. Each
+  // shows a square picture, a wide one, a PDF's document glyph, an empty box
+  // for none, and the missing glyph. The thumbnails load after the rows
+  // paint, so the shot waits for the loader to go idle.
+  for (const story of [
+    "results/thumbnails-left",
+    "results/thumbnails-right",
+    "results/thumbnails-inline",
+    "results/thumbnails-cover",
+  ]) {
+    test(`${story} - ${colorScheme}`, async ({ page }) => {
+      const stage = await openStory(page, story, colorScheme);
+      await expect(page.locator("canvas[data-rows]")).toBeVisible();
+      await page.evaluate(() => window.__thumbnails?.idle());
+      await expect(stage).toHaveScreenshot(snapshot(story, colorScheme));
+    });
+  }
+
   // The now-playing track's row: a blue rectangle drawn around it, over the
   // cells, plus the faint wash across the row inside it.
   test(`results/playing-row - ${colorScheme}`, async ({ page }) => {

@@ -531,6 +531,25 @@ served by the dev server (`harnessAttachments` in `vite.config.ts`), for the
 content and every thumbnail alike, since an `<img>` doesn't go through
 `mockApi.ts`'s `fetch`.
 
+**In query results,** a column whose lineage traces to attachment fields only
+(`attachmentColumns`) shows thumbnails unless its annotation names a
+formatter: `buildResultFromArrow` resolves its formatter to `DEFAULT_THUMBNAIL`
+(`resolveColumnMetadata`), so the grid only ever sees a `thumbnail` formatter.
+`@{formatter:{type:thumbnail size:48 fit:cover place:right}}` adjusts them, on
+any column of ids, and `@{formatter:none}` shows the raw value, turning down
+every default (a timestamp's local time too). For that to be known before the
+rows are laid out, a schema with attachment fields starts the lineage analysis
+as the query is sent and lands the rows with it (`runPage` in
+`stores/app/actions.ts`); a schema without any doesn't wait. A thumbnail placed
+`left` or `right` sits in a slot at that edge of the row, the other columns
+flowing beside it (`computeRowLayout` in `query/fieldLayout.ts`); `inline` is a
+cell of its own size. The grid asks `grid/thumbnails.ts`'s loader for the rows
+near the screen as it draws (at most 4 requests in flight, a 500-thumbnail
+cache, `404` and `415` remembered as glyphs) and redraws as each arrives. In
+the harness, `window.__thumbnails.idle()` says when they've all landed, which a
+snapshot waits for; the dev server also serves `wide.png`, a `415` for the PDF
+and a `404` for the one gone.
+
 ## Tracks that are part of a file, and the timeline manager
 
 A track needn't be a whole audio file. `track.start_position` and

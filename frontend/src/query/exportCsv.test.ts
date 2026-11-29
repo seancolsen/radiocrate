@@ -86,4 +86,22 @@ describe("hasFormatting", () => {
       true,
     );
   });
+
+  it("isn't true of `none` or thumbnails, whose text is the value", () => {
+    const plain = defaultColumnMetadata();
+    expect(hasFormatting({ ...plain, formatter: { type: "none" } })).toBe(
+      false,
+    );
+    expect(
+      hasFormatting({
+        ...plain,
+        formatter: {
+          type: "thumbnail",
+          size: 40,
+          fit: "contain",
+          place: "left",
+        },
+      }),
+    ).toBe(false);
+  });
 });

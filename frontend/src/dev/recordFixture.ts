@@ -380,10 +380,12 @@ export const FIXTURE_APP_SCHEMA_JSON = JSON.stringify({
 /** The ids of the fixture's attachments: 64 hex characters each, as a BLAKE3
  * hash is, though they're no hash of anything. `cover` is the picture in
  * `harness/attachments/cover.png`, which the harness's dev server serves for
- * its content (`vite.config.ts`); `booklet` is a PDF with no content behind
- * it, and `gone` names no record at all. */
+ * its content and thumbnails (`vite.config.ts`), and `wide` the 3:1 one in
+ * `wide.png`; `booklet` is a PDF with no content behind it, whose thumbnail
+ * the server refuses (`415`), and `gone` names no record and no content. */
 export const ATTACHMENT_IDS = {
   cover: "c0ffee".padEnd(64, "0"),
+  wide: "5ca1ab1e".padEnd(64, "0"),
   booklet: "b00c1e7".padEnd(64, "0"),
   gone: "dead".padEnd(64, "0"),
 } as const;

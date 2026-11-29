@@ -29,8 +29,8 @@ import {
   stringifyArrowValue,
 } from "../api/query";
 import {
-  columnMetadataFromAnnotation,
   defaultColumnMetadata,
+  resolveColumnMetadata,
   type ColumnMetadata,
 } from "./columns";
 import { displayText, LOCAL_TIMESTAMP, type Formatter } from "./format";
@@ -237,12 +237,12 @@ export function colSizesOf(result: QueryResult): ColSize[] {
 }
 
 /** Classifies every column of `table` (list vs. scalar) and pairs it with its
- * metadata, in Arrow column order. Shared by {@link buildResultFromArrow} and
- * {@link buildResultFromCells}, which differ only in where the metadata comes
- * from. */
+ * metadata, in Arrow column order: `metaOf(i, isList)`. Shared by
+ * {@link buildResultFromArrow} and {@link buildResultFromCells}, which differ
+ * only in where the metadata comes from. */
 function buildResult(
   table: Table,
-  metas: readonly ColumnMetadata[],
+  metaOf: (index: number, isList: boolean) => ColumnMetadata,
 ): QueryResult {
   const fields = table.schema.fields;
   const rowCount = table.numRows;
@@ -268,36 +268,48 @@ function buildResult(
         }
       }
     }
-    return { index: i, meta: metas[i], isList };
+    return { index: i, meta: metaOf(i, isList), isList };
   });
   return new QueryResult(table, columns);
 }
 
+/** No columns: what a query with no attachment columns has of them. */
+const NO_COLUMNS: ReadonlySet<number> = new Set();
+
 /** Builds a {@link QueryResult} from a decoded Arrow table plus the compiler's
  * positional `columnAnnotations`. Resolves each column's metadata; every
- * column is kept (hidden ones included — see {@link QueryResult}). */
+ * column is kept (hidden ones included — see {@link QueryResult}).
+ * `attachments` names the columns whose values come from attachment fields
+ * only, which show thumbnails unless their annotation names a formatter —
+ * a scalar one, since a list stays text (spec §11.2). */
 export function buildResultFromArrow(
   table: Table,
   annotations: readonly (AnnotationValue | null)[],
+  attachments: ReadonlySet<number> = NO_COLUMNS,
 ): QueryResult {
-  return buildResult(
-    table,
-    table.schema.fields.map((_, i) =>
-      columnMetadataFromAnnotation(annotations[i] ?? null),
+  return buildResult(table, (i, isList) =>
+    resolveColumnMetadata(
+      annotations[i] ?? null,
+      !isList && attachments.has(i),
     ),
   );
 }
 
 /** `result` shown as `annotations` says, over the rows it already holds — see
  * {@link QueryResult.withMetadata}. For annotations compiled with the SQL
- * those rows came from: the columns are matched up by position. */
+ * those rows came from: the columns are matched up by position, and so are
+ * `attachments`, as {@link buildResultFromArrow} takes them. */
 export function reannotateResult(
   result: QueryResult,
   annotations: readonly (AnnotationValue | null)[],
+  attachments: ReadonlySet<number> = NO_COLUMNS,
 ): QueryResult {
   return result.withMetadata(
-    result.columns.map((_, i) =>
-      columnMetadataFromAnnotation(annotations[i] ?? null),
+    result.columns.map((c, i) =>
+      resolveColumnMetadata(
+        annotations[i] ?? null,
+        !c.isList && attachments.has(i),
+      ),
     ),
   );
 }
@@ -310,7 +322,7 @@ export function buildResultFromCells(
   table: Table,
   metas: readonly ColumnMetadata[],
 ): QueryResult {
-  return buildResult(table, metas);
+  return buildResult(table, (i) => metas[i]);
 }
 
 /** Builds a {@link QueryResult} from rows of plain strings (and nulls) — what a

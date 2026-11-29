@@ -11,6 +11,7 @@ import { defaultColumnMetadata, type ColumnMetadata } from "../query/columns";
 import type { Formatter } from "../query/format";
 import type { LineageMapping, RecordKeyColumns } from "../query/lineage";
 import { buildResultFromCells, type QueryResult } from "../query/result";
+import { ATTACHMENT_IDS } from "./recordFixture";
 
 /** The fixed row count of the canned Lemonade grid. */
 export const ROW_COUNT = 5;
@@ -241,4 +242,65 @@ export function emptyCountResult(rowCount: number): QueryResult {
   return buildResultFromCells(table, [
     { ...defaultColumnMetadata(), hide: true },
   ]);
+}
+
+/** Five albums with their covers, for the stories about thumbnails in the
+ * grid (spec `specs/2026-11-attachment-fields` §11.4): a square picture, a
+ * wide one, a PDF (which the server makes no thumbnail of), none at all, and
+ * one gone missing. `cover` is how the cover column is shown; it comes first,
+ * or with `afterTitle`, between the title and the artist. */
+export function albumCoversGridResult(
+  cover: Formatter,
+  afterTitle = false,
+): QueryResult {
+  const albums = [
+    ["Kind of Blue", "Miles Davis", 1959, 5, ATTACHMENT_IDS.cover],
+    ["Lemonade", "Beyoncé", 2016, 12, ATTACHMENT_IDS.wide],
+    ["Rumours", "Fleetwood Mac", 1977, 11, ATTACHMENT_IDS.booklet],
+    ["Thriller", "Michael Jackson", 1982, 9, null],
+    ["Abbey Road", "The Beatles", 1969, 17, ATTACHMENT_IDS.gone],
+  ] as const;
+  const column = <T>(i: number) => albums.map((a) => a[i] as T);
+  const columns: [string, arrow.Vector, ColumnMetadata][] = [
+    [
+      "cover",
+      arrow.vectorFromArray(column<string | null>(4), new arrow.Utf8()),
+      meta({ formatter: cover }),
+    ],
+    [
+      "title",
+      arrow.vectorFromArray(column<string>(0)),
+      meta({ min_width: 120, max_width: 300 }),
+    ],
+    [
+      "artist",
+      arrow.vectorFromArray(column<string>(1)),
+      meta({ min_width: 100, max_width: 220, font_color: "light" }),
+    ],
+    [
+      "year",
+      arrow.vectorFromArray(column<number>(2), new arrow.Int32()),
+      meta({ min_width: 40, max_width: 44, text_align: "right" }),
+    ],
+    [
+      "tracks",
+      arrow.vectorFromArray(column<number>(3), new arrow.Int32()),
+      meta({
+        min_width: 60,
+        max_width: 80,
+        font_size: "small",
+        font_color: "light",
+        text_align: "right",
+        suffix: [" track", " tracks"],
+      }),
+    ],
+  ];
+  if (afterTitle) columns.splice(1, 0, ...columns.splice(0, 1));
+  const table = new arrow.Table(
+    Object.fromEntries(columns.map(([name, vector]) => [name, vector])),
+  );
+  return buildResultFromCells(
+    table,
+    columns.map(([, , m]) => m),
+  );
 }

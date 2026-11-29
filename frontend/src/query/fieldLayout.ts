@@ -232,3 +232,141 @@ function distributeWidths(
   }
   return line.map((c) => c.min);
 }
+
+// ── The row's layout, slots included ────────────────────────────────────────
+//
+// A column of thumbnails placed `left` or `right` leaves the line flow (spec
+// `specs/2026-11-attachment-fields` §11.4): its box sits in a slot at that edge
+// of the row, as tall as the row, and the other columns flow in the width
+// that's left, their block centred vertically against the slots. With no
+// slots, this is the row as it always was.
+
+/** One column in the line flow: its width bounds, and the height of the line
+ * it sits on, at least. */
+export interface FlowColumn extends ColSize {
+  height: number;
+}
+
+/** One column out of the flow, in a slot at an edge of the row: the side of
+ * its square box. Several slots on one side sit side by side, in order. */
+export interface Slot {
+  size: number;
+  place: "left" | "right";
+}
+
+/** Where a slot's box is: `x` from the left of the content area, `y` from the
+ * top of the row. */
+export interface SlotRect {
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** The row's layout: a {@link Placement} per flow column (`x` from the left of
+ * the content area, slots on the left included), the top of each line from
+ * the top of the row, padding included, and each line's height; a
+ * {@link SlotRect} per slot; and the row's height. */
+export interface RowLayout {
+  placements: Placement[];
+  lineTops: number[];
+  lineHeights: number[];
+  slots: SlotRect[];
+  rowH: number;
+}
+
+/** The measures a row is laid out with: the content area's width, the gap
+ * between columns (and between a slot and what's beside it), the padding above
+ * and below the content, and the height of a row with nothing in it. */
+export interface RowMetrics {
+  avail: number;
+  gap: number;
+  padY: number;
+  emptyLineH: number;
+}
+
+/** Lays out one row (they're all the same height, so one is all of them):
+ * the slots at their edges, and the flow columns in the width the slots leave,
+ * through {@link computeFieldLayout}. The row is as tall as its lines or its
+ * tallest slot, whichever is taller, plus `padY` above and below; whichever
+ * is shorter is centred against the other. */
+export function computeRowLayout(
+  cols: readonly FlowColumn[],
+  slots: readonly Slot[],
+  m: RowMetrics,
+): RowLayout {
+  const taken = (place: "left" | "right") =>
+    slots
+      .filter((s) => s.place === place)
+      .reduce((acc, s) => acc + s.size + m.gap, 0);
+  const leftW = taken("left");
+  const rightW = taken("right");
+  const flow = computeFieldLayout(
+    cols,
+    Math.max(0, m.avail - leftW - rightW),
+    m.gap,
+  );
+
+  const lineHeights = new Array<number>(flow.lineCount).fill(0);
+  cols.forEach((col, i) => {
+    const line = flow.placements[i].line;
+    lineHeights[line] = Math.max(lineHeights[line], col.height);
+  });
+  const linesH = lineHeights.reduce((acc, h) => acc + h, 0);
+  const flowH =
+    flow.lineCount > 0 ? linesH : slots.length > 0 ? 0 : m.emptyLineH;
+  const slotH = slots.reduce((acc, s) => Math.max(acc, s.size), 0);
+  const innerH = Math.max(flowH, slotH);
+
+  const lineTops: number[] = [];
+  let top = m.padY + (innerH - flowH) / 2;
+  for (const h of lineHeights) {
+    lineTops.push(top);
+    top += h;
+  }
+
+  let left = 0;
+  let right = m.avail - rightW + m.gap;
+  const rects = slots.map((s) => {
+    const y = m.padY + (innerH - s.size) / 2;
+    if (s.place === "left") {
+      const rect = { x: left, y, size: s.size };
+      left += s.size + m.gap;
+      return rect;
+    }
+    const rect = { x: right, y, size: s.size };
+    right += s.size + m.gap;
+    return rect;
+  });
+
+  return {
+    placements: flow.placements.map((p) => ({ ...p, x: p.x + leftW })),
+    lineTops,
+    lineHeights,
+    slots: rects,
+    rowH: innerH + m.padY * 2,
+  };
+}
+
+/** {@link computeRowLayout}, recomputed only when what it's given changes
+ * (rounded, as {@link layoutKey} rounds), so a resize that moves nothing and a
+ * repaint don't lay the row out again. */
+export function createRowLayoutMemo(): (
+  cols: readonly FlowColumn[],
+  slots: readonly Slot[],
+  m: RowMetrics,
+) => RowLayout {
+  let cache: { key: string; layout: RowLayout } | undefined;
+  return (cols, slots, m) => {
+    const key = [
+      layoutKey(cols, m.avail, m.gap),
+      cols.map((c) => c.height).join(","),
+      slots.map((s) => `${s.place}${s.size}`).join(","),
+      m.padY,
+      m.emptyLineH,
+    ].join("|");
+    if (cache && cache.key === key) return cache.layout;
+    const layout = computeRowLayout(cols, slots, m);
+    cache = { key, layout };
+    return layout;
+  };
+}

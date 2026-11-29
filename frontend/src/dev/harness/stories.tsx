@@ -33,7 +33,12 @@ import { failDml, holdUploads, refuseUploads, STUB_VERSION } from "./mockApi";
 import { STUB_WAVEFORM_SECS } from "../waveformFixture";
 import type { TimelineTrack } from "../../audio/timeline";
 import { useApp } from "../../stores/react";
-import { emptyCountResult, lemonadeGridResult } from "../gridFixture";
+import {
+  albumCoversGridResult,
+  emptyCountResult,
+  lemonadeGridResult,
+} from "../gridFixture";
+import { DEFAULT_THUMBNAIL, type Formatter } from "../../query/format";
 import {
   ATTACHMENT_IDS,
   ATTACHMENTS_FIXTURE,
@@ -267,6 +272,27 @@ function openLemonade(stores: Stores): string {
     definition: "",
   });
   return LEMONADE.id;
+}
+
+/** A story of the results grid showing albums with their covers, the cover
+ * column shown as `cover` says (see `albumCoversGridResult`). The thumbnails
+ * come from the harness's dev server (`harnessAttachments` in
+ * `vite.config.ts`). */
+function thumbnailsStory(cover: Formatter, afterTitle = false): Story {
+  return {
+    width: 720,
+    height: 300,
+    frame: "flex flex-col",
+    setup: (stores) => {
+      const id = openLemonade(stores);
+      stores.app.actions.setResults(
+        id,
+        albumCoversGridResult(cover, afterTitle),
+        { records: [] },
+      );
+    },
+    render: () => <QueryResults tabId={LEMONADE.id} />,
+  };
 }
 
 /** Opens the "Road Trip" fixture playlist in a tab and returns its id. */
@@ -2507,6 +2533,28 @@ export const STORIES: Record<string, Story> = {
     },
     render: () => <QueryResults tabId={LEMONADE.id} />,
   },
+  // Albums with their covers, as a column of an attachment field shows them
+  // by default: a slot at the row's left, as tall as the row, the other
+  // columns beside it. A square picture, a wide one, a PDF (a document
+  // glyph), none (an empty box) and one gone missing (the missing glyph).
+  "results/thumbnails-left": thumbnailsStory(DEFAULT_THUMBNAIL),
+  // The same, `place:right`: the slot at the row's right edge.
+  "results/thumbnails-right": thumbnailsStory({
+    ...DEFAULT_THUMBNAIL,
+    place: "right",
+  }),
+  // `place:inline size:32`, the column after the title: a cell among the
+  // others, its line as tall as it.
+  "results/thumbnails-inline": thumbnailsStory(
+    { ...DEFAULT_THUMBNAIL, size: 32, place: "inline" },
+    true,
+  ),
+  // `fit:cover size:48`: each picture fills its box, the wide one cropped.
+  "results/thumbnails-cover": thumbnailsStory({
+    ...DEFAULT_THUMBNAIL,
+    size: 48,
+    fit: "cover",
+  }),
   // The same rows in multi-select mode: the floating toolbar over them, two
   // rows selected, and the first rows scrolled clear of the bar.
   "results/multi-select": {

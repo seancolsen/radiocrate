@@ -10,6 +10,7 @@ import type { JSX } from "react";
 import { createPortal } from "react-dom";
 import { shallow } from "zustand/vanilla/shallow";
 import { CanvasGrid } from "../grid/canvasGrid";
+import { thumbnailLoader } from "../grid/thumbnails";
 import {
   queuedRowPositions,
   recordGroupsForRows,
@@ -257,6 +258,7 @@ export default function QueryResults(props: { tabId: string }): JSX.Element {
     const el = canvasRef.current;
     if (!el) return;
     const grid = new CanvasGrid(el);
+    grid.setThumbnailLoader(thumbnailLoader());
     gridRef.current = grid;
 
     // Observe the *container*, not the canvas, for backing-store resizes. The
