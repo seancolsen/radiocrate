@@ -1,7 +1,7 @@
 # Attachment fields
 
-**Status:** decided, ready to implement (phases 1–4; §13) · **Drafted:** 2026-11-29 ·
-**Revised:** 2026-11-29, with Sean's decisions
+**Status:** decided, ready to implement (phases 0–4; §14) · **Drafted:** 2026-11-29 ·
+**Revised:** 2026-11-29, with Sean's decisions, and again to add phase 0
 
 An **attachment field** is a new kind of field: one attachment on one record,
 in a field the user made. The user adds it to any table on the Data structure
@@ -25,8 +25,14 @@ are fields a user would make with it, and the design has to leave room for
 them. Importing cover art embedded in audio files is planned, which is why
 attachments are deduplicated by content.
 
+It starts with a prerequisite of its own, **phase 0** (§3): the record editor
+follows links across schemas, which today it doesn't. An attachment field is a
+link from the user's table into `app`, so phase 0 lets it be an ordinary link
+rather than a special case. Phase 0 is also useful by itself: a track's form
+lists its entries in `app.playlist_track`.
+
 The earlier draft compared the approaches. That comparison is kept, with the
-reasons for each choice, in the decision log (§14). The rest of the spec states
+reasons for each choice, in the decision log (§15). The rest of the spec states
 only what was decided.
 
 ---
@@ -58,6 +64,8 @@ only what was decided.
   `@{formatter:{type:thumbnail size:48}}` adjusts them, and `@{formatter:none}`
   shows the raw id instead. A thumbnail sits in a slot at the left of the row,
   as tall as the row, and the other columns flow beside it.
+- **First, phase 0:** the record editor works over every schema's tables and
+  links, not only `main`'s.
 
 ```
  album (the user's table)       app.attachment                    <db-dir>/
@@ -109,9 +117,158 @@ talk about, in the UI and in the code.
 
 ---
 
-## 3. What the user gets
+## 3. Phase 0: the record editor follows links across schemas
 
-### 3.1 Making an attachment field
+The record editor works over `main`'s tables only (`s.schema.tables`), and a
+link to or from a table in another schema is dropped (`schemaLinks` keeps
+only links whose target is among the tables it's given). Phase 0 has it work
+over every schema's tables (`s.schema.allTables`), so it follows every
+declared link, wherever its ends are.
+
+**Why it's in this spec** (decision D26). An attachment field is a link from
+the user's table into `app.attachment`. Without phase 0, the form would have
+to recognize that one link by name, outside its link handling. With phase 0,
+an attachment field is a link whose target happens to be `/app/attachment`.
+Phase 0 has no attachment code and is useful alone, so it lands first, with
+its own tests. If it grows, it can move to a spec of its own unchanged.
+
+### 3.1 What the user gets
+
+A record's form shows its links in every schema.
+
+**Today's links** (migration 0019) that cross or sit outside `main`:
+
+| Link | What the form gains |
+| --- | --- |
+| `app.playlist_track.track` → `track` | a track's form lists its **playlist tracks**: each is an entry of the track in a playlist, with that playlist and the entry's `position` |
+| `app.playlist_track.playlist` → `app.playlist` | an entry shows its playlist as an embedded record |
+| `app.source.playlist`, `.query`, `.source_folder` → `app.*` | these show when a source's record is open |
+| `app.source_folder.parent` → `app.source_folder` | these show when a source's record is open |
+
+A user's own schemas follow the same way. For example, a
+`/lastfm/scrobble.track` link would list a track's scrobbles.
+
+**In the form:**
+
+- **Expanding** an embedded record from another schema shows its fields, as
+  for any record.
+- **Editing and saving** it works too: the DML API already takes a `schema`.
+- **Deleting** it from the form works through the delete planner, which
+  already follows relationships in every schema.
+
+**On the Data structure page,** a table's field list shows these fields too.
+Today `FieldNodes` passes `allTables` only for tables outside `main`; it uses
+`allTables` for all of them.
+
+### 3.2 What stays as it is
+
+- **Which records a row of results offers to edit.** `recordKeyColumns` stays
+  on `main`'s tables (decision D27). A playlist page's rows still offer "Edit
+  track", never "Edit playlist track". A record of another schema is reached
+  from within a form: open a track, expand its playlist tracks.
+- **Contextual queries** stay on `main`'s tables (decision D28).
+  `contextual_query.table_name` has no schema. A form on a table outside
+  `main` shows none, and the Data structure page offers none for it. The
+  contextual-query sites keep `s.schema.tables`: `contextKeyColumn`,
+  `FieldQueryEditor`, `ProvisionalQueryRow`, `seedDefinition`.
+- **No guard on editing app tables' records,** as decision D25 says for
+  `app.attachment`. A user can now edit, say, `app.source.created_at` from a
+  form. DML permissions, when they come, cover it.
+
+### 3.3 Changes
+
+1. **The form's tables.** Go through each use of `s.schema.tables` (31
+   today). Those for the record form, field metadata, computed columns and the
+   Data structure field list take `allTables` instead. Sites:
+   - `stores/recordForm/model.ts`: `buildFormFields`, `computedFields`,
+     `embedSpec`, `embeddedRecordQuery`, `recordDataQuery`, `keyConditions`,
+     and the column lists;
+   - `RecordEditorPanel.tsx`;
+   - `FieldNodes.tsx`;
+   - `takenComputedNames`;
+   - the record descriptors in `stores/app/actions.ts`.
+
+   Contextual queries keep the main-only list (§3.2). Table names in
+   `allTables` are already the app's names: bare in `main`, `/app/playlist_track`
+   elsewhere. Code that compares names keeps working.
+2. **Compiling a record query.** `runViaApi` in `query/recordData.ts` passes
+   `query.base` to `compile_sections` as it is, and a qualified name doesn't
+   compile there. Pass `querydownTableName(query.base)`, as `compileSections`
+   in `query/compile.ts` does. Look for any other direct `compile_sections`
+   call with a table name and fix it the same way.
+
+   Querydown text the form writes can name a table as `#/app/playlist_track`.
+   That's valid, and it was probed in Querydown 8a8c792 along with
+   `$#/app/playlist_track` on a track and `$playlist.name` on an entry.
+3. **Saving.** `record/formSave.ts` writes `table: node.table` into insert,
+   update and delete operations. Use `...dmlTable(node.table)`, which adds the
+   `schema` off `main`. The same goes for any other DML the form builds: for
+   example, `model.ts`'s `{ table: field.table, … }` edits, when they reach
+   DML.
+4. **Field metadata of a multi-record field.** `metadata.field`'s `multi_link`
+   names a related table with no schema (`related_table_name`, `fk_column_name`).
+   - It names it by **the app's name:** bare in `main`, `/schema/table`
+     elsewhere, as `preset.base_table` already does (decision D29). The
+     frontend writes `field.table` there already (`fieldMetadata.ts`,
+     `recordForm.ts`), so nothing changes in the frontend.
+   - **No migration is needed:** no row can name another schema yet.
+   - **`ddl.rs`** carries `multi_link` rows on a table rename, a table drop
+     and a column rename only `if table.schema == CURRENT_SCHEMA` (four
+     places, around lines 637, 681, 855 and 885). Make each match the table's
+     app name instead, so renaming or dropping a user's table in another
+     schema, or one of its link columns, carries its rows too.
+   - Update the doc comments on `MultiLink` (`api-schema`) and on `ddl.rs`'s
+     `CURRENT_SCHEMA`.
+5. **Live data after a save.** The app's own writes aren't echoed back to it
+   as live updates. A form that saves a record of a live table leaves that
+   table's live data stale until the user refreshes. For example, saving
+   `app.source` (a playlist's name) leaves the explorer stale, and saving
+   `rating` leaves the rating menus stale.
+   - After a form save, reload the live data of each table it wrote that has a
+     topic, as `afterRecordDelete` does after a deletion (decision D30). The
+     topics are those of `TABLE_TOPICS` in `dml.rs`.
+   - This already happens for `rating`. Phase 0 makes it more likely.
+6. **A name for playlists.** An `/app/playlist` record holds only `id` and
+   `definition`. Its name is in `app.source`, so an entry's embedded playlist
+   would otherwise show an id.
+   - Add a built-in computed column to `BUILT_IN_COMPUTED_COLUMNS`:
+     `/app/playlist.name = #/app/source.name%min`. It compiles, as probed.
+   - Give `/app/playlist` and `/app/query` built-in record displays naming
+     them by it, in `BUILT_IN_TABLE_QUERYDOWN`.
+   - Check that both built-in maps take a qualified table name as their key.
+     Generated definitions already cover `allTables`.
+7. **The record picker** for a scalar link into another schema (an entry's
+   `playlist`, say) compiles through `compileSections`, so its base works. Its
+   settings are keyed by schema already (`metadata."table"`). Check it in a
+   story.
+
+### 3.4 Tests and acceptance
+
+- **Vitest:**
+  - `buildFormFields` over `allTables` gives `track` a multi-record field for
+    `/app/playlist_track`, and gives `/app/playlist_track` scalar links to
+    `/app/playlist` and `track`;
+  - `formSave` operations carry `schema: "app"`;
+  - a record query with a qualified base compiles;
+  - a save that writes `app.source` asks for sources to be reloaded.
+- **Backend:** renaming and dropping a table in a user's schema, and renaming
+  its link column, carry the `multi_link` rows that name it as `/s/t`.
+- **Harness:** a story of a track's form with its playlist tracks expanded.
+  The fixture (`recordFixture.ts`) gains the `app` tables and their links.
+- **E2E** (`record.spec.ts`, or a new `playlistEntries.spec.ts`):
+  1. Arrange through the API: put a track in a playlist.
+  2. Open the track's form. It lists the entry, with the playlist by name.
+  3. Change the entry's position and save. After a reload, the playlist's page
+     shows the new order.
+
+**Done when** a track's form lists its playlist entries, with their playlists
+by name, and an edit to one saves.
+
+---
+
+## 4. What the user gets
+
+### 4.1 Making an attachment field
 
 The Data structure page's new-column dialog offers **Attachment** among its
 types (Text, Whole number, …, Id). Choosing Attachment hides "Links to",
@@ -139,7 +296,7 @@ for this: `addColumn` with a `link` already exists.
   chosen as a type. (`linkTargets` may already leave out tables outside
   `main`. If it doesn't, filter this one out.)
 
-### 3.2 The attachment field in the record editor
+### 4.2 The attachment field in the record editor
 
 Attachment fields are a sixth `FormField` kind, `attachment`. It's a
 `DataField`: its value is the column's value (the hash, or null), loaded with
@@ -158,8 +315,8 @@ the record and saved by the same path as a primitive field.
 
 | Action | Offered for | What it does |
 | --- | --- | --- |
-| **View attachment** | images and PDFs | opens the lightbox or a tab (§3.3) |
-| **Download attachment** | every attachment | §3.3 |
+| **View attachment** | images and PDFs | opens the lightbox or a tab (§4.3) |
+| **Download attachment** | every attachment | §4.3 |
 | **Replace…** | every attachment | uploads, then sets the value |
 | **Remove attachment** | every attachment | sets the value to null |
 
@@ -173,7 +330,7 @@ star, they happen on Save, and they can be undone.
 - Choosing or dropping content starts the upload at once. When it finishes,
   the field's value becomes the new id, as an unsaved edit.
 - Discarding the form leaves the attachment unreferenced, and collection
-  removes it later (§8).
+  removes it later (§9).
 - **Bulk edit** uploads once and sets the same id on every record.
 - **A failed upload** leaves the value as it was and shows the error under the
   field. For `413` the copy is "Too large to upload: the server takes up to
@@ -189,10 +346,10 @@ its record:
   details without a reload.
 
 **The thumbnail** in the field asks the ladder for `64 × devicePixelRatio`,
-rounded up (§7.1). Until phase 3, the field shows the original instead, scaled
+rounded up (§8.1). Until phase 3, the field shows the original instead, scaled
 by CSS. Browsers draw JPEG, PNG, GIF, WebP and AVIF themselves.
 
-### 3.3 Viewing and downloading
+### 4.3 Viewing and downloading
 
 **The lightbox** opens for an image. It's a portal, with:
 
@@ -211,7 +368,7 @@ two things hold:
 **A PDF** opens in a new browser tab (`target="_blank"`), served inline, where
 the browser's own viewer has room. Other types have no View action.
 
-**Download** is a link to the content route with a `download` name (§6.2):
+**Download** is a link to the content route with a `download` name (§7.2):
 
 - The name is "<record> – <field>": the record's title as the form's header
   shows it, then the field's label. Example: `Kind of Blue – cover`.
@@ -220,7 +377,7 @@ the browser's own viewer has room. Other types have no View action.
 - Nothing about the attachment carries a name. Every download name is made up
   this way (decision D5).
 
-### 3.4 Not in the first pass
+### 4.4 Not in the first pass
 
 - **Thumbnails in embedded records and the record picker.** Phase 4 covers the
   results grid only.
@@ -239,9 +396,9 @@ the browser's own viewer has room. Other types have no View action.
 
 ---
 
-## 4. Data model
+## 5. Data model
 
-### 4.1 `app.attachment`
+### 5.1 `app.attachment`
 
 Migration `0025.sql`:
 
@@ -252,7 +409,7 @@ Migration `0025.sql`:
 -- attachment. Nothing records a name. See specs/2026-11-attachment-fields.
 create table app.attachment (
   id text primary key check (regexp_full_match(id, '[0-9a-f]{64}')),
-  mime text not null,      -- worked out at upload (spec §6.1)
+  mime text not null,      -- worked out at upload (spec §7.1)
   size bigint not null,    -- bytes
   width integer,           -- an image's pixels; null for anything else, or
   height integer,          --   until phase 3 has looked
@@ -266,7 +423,7 @@ create table app.attachment (
 - **`mime`** is a bare `type/subtype`, lowercased, with parameters dropped.
 - **`size`** is informational. Responses take their `Content-Length` from the
   disk, since `size` can be edited (decision D25).
-- **`width` and `height`** are filled in phase 3 (§7.4).
+- **`width` and `height`** are filled in phase 3 (§8.4).
 - **`added`** is when this content first arrived. Uploading content that
   already exists changes nothing about the record.
 
@@ -283,7 +440,7 @@ create table app.attachment (
 - The migration inserts no `metadata.relationship` rows. The user's attachment
   fields make their own.
 
-### 4.2 An attachment field's column
+### 5.2 An attachment field's column
 
 A nullable `VARCHAR` on the user's table, with a `metadata.relationship` row
 whose target is `app.attachment`. A column **is** an attachment field when it
@@ -297,8 +454,8 @@ How each layer recognizes one:
 | --- | --- |
 | Introspection SQL | nothing new: the link is already in its `links` |
 | Frontend schema | `column.link === APP_TABLES.attachment` (`SchemaColumn.link` carries the target's app name) |
-| Record form | that test, in `buildFormFields`, **before** the scalar-link test. `s.schema.tables` holds `main` only, so `schemaLinks(tables)` drops a link into `app`. Without this check the column would come out as a primitive text field. |
-| Backend | only collection (§8) and `dml`'s delete of attachment records care. Both read `metadata.relationship`. |
+| Record form | that test, in `buildFormFields`: of the links it finds (over `allTables`, from phase 0), one whose target is `/app/attachment` makes an attachment field rather than a scalar link |
+| Backend | only collection (§9) and `dml`'s delete of attachment records care. Both read `metadata.relationship`. |
 
 Querydown follows the link like any other. These were checked against the
 vendored compiler (Querydown 8a8c792), with the lineage it produces:
@@ -311,22 +468,22 @@ vendored compiler (Querydown 8a8c792), with the lineage it produces:
 | `#/app/attachment $id $#album` | how many albums use each attachment | — |
 
 The compiler doesn't shortcut `cover.id` to `album.cover`. That matters to
-§10.2: `$cover.id` traces to `app.attachment.id`, which is not an attachment
+§11.2: `$cover.id` traces to `app.attachment.id`, which is not an attachment
 field, so it shows as text.
 
 ---
 
-## 5. The store on disk
+## 6. The store on disk
 
 ```
 <db-dir>/
   attachments/
     9c/9c41…e2            one attachment's content: named by its id, no extension
     .incoming/<uuid>      an upload in progress
-    .trash/9c41…e2        collected (§8), kept 30 days
+    .trash/9c41…e2        collected (§9), kept 30 days
   thumbnails/
     v1/9c/9c41…e2/128.avif
-    v1/9c/9c41…e2/failed  the content didn't decode (§7.3)
+    v1/9c/9c41…e2/failed  the content didn't decode (§8.3)
 ```
 
 - **`<db-dir>`** is the database directory: `.radiocrate` in the collection,
@@ -345,7 +502,7 @@ field, so it shows as text.
 
 ---
 
-## 6. The HTTP API
+## 7. The HTTP API
 
 A new module, `backend/src/attachments.rs`, with three routes on the
 `/api` router in `server.rs`:
@@ -375,7 +532,7 @@ pub struct AttachmentRow {
 **An `{id}`** that isn't 64 lowercase hex characters is answered `404`. It's
 checked before any path is built from it.
 
-### 6.1 Upload
+### 7.1 Upload
 
 `POST /api/attachments`. The body is the content itself, not
 `multipart/form-data` (decision D11). `Content-Type` is the browser's guess,
@@ -406,7 +563,7 @@ which may be absent. No name is sent.
    written it.
 
    If the insert fails, the content stays on disk with no record, and
-   collection sweeps it (§8).
+   collection sweeps it (§9).
 
 **The limit** is `--max-upload-size <MB>`, in megabytes of 10⁶ bytes,
 **default 100**. It goes on `serve` in both binaries' `ServeArgs`
@@ -431,14 +588,14 @@ and counts for itself, since it reads the body as a stream.
    | `II*\0`, `MM\0*` | `image/tiff` |
    | `%PDF-` | `application/pdf` |
 
-   The same function serves §7.3, so the two can't disagree.
+   The same function serves §8.3, so the two can't disagree.
 2. **Otherwise the browser's `Content-Type`**, if it parses as
    `type/subtype`. It's lowercased and its parameters are dropped.
 3. **Otherwise `application/octet-stream`.**
 
 There's no guess from a name, since none is sent (decision D13).
 
-### 6.2 Content
+### 7.2 Content
 
 `GET /api/attachments/{id}/content[?download=<name>]`, and `HEAD` the same.
 
@@ -463,7 +620,7 @@ There's no guess from a name, since none is sent (decision D13).
 | `Accept-Ranges` | `bytes` |
 | `ETag` | `"<id>"`. `If-None-Match` naming it is answered `304` before `ServeFile` runs. |
 | `Cache-Control` | `private, max-age=31536000, immutable` |
-| `Content-Security-Policy` | `sandbox`, on every response but a PDF's (see the "not checked" list, §15) |
+| `Content-Security-Policy` | `sandbox`, on every response but a PDF's (see the "not checked" list, §16) |
 
 **The inline list** is the types served under their own type and shown in
 place: `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/avif`,
@@ -500,9 +657,9 @@ could still go stale:
 - **The table is our own.** `mime_guess` is only in the lockfile through
   tower-http, and using it directly would mean editing `backend/Cargo.toml`.
 
-### 6.3 Thumbnail
+### 7.3 Thumbnail
 
-`GET /api/attachments/{id}/thumbnail?size=N`. See §7 for what's made. The
+`GET /api/attachments/{id}/thumbnail?size=N`. See §8 for what's made. The
 route itself:
 
 - **No database.** The content's path follows from the id, and so does the
@@ -528,9 +685,9 @@ route itself:
 
 ---
 
-## 7. Thumbnails
+## 8. Thumbnails
 
-### 7.1 Sizes and fit
+### 8.1 Sizes and fit
 
 - **The ladder:** 32, 64, 128, 256, 512, 1024, 2048. Any other `size` is `400`,
   never rounded, so one thumbnail has one URL. The client rounds up
@@ -538,17 +695,17 @@ route itself:
   down.
 - **Fit:** scaled, keeping its proportions, so neither side exceeds N. There's
   no crop and no padding: 1000 × 500 at 128 is 128 × 64. Cropping for
-  `fit:cover` happens in the browser (§10.4).
+  `fit:cover` happens in the browser (§11.4).
 - **Never enlarged.** An image already inside the box is re-encoded at its own
   size.
 
-### 7.2 The cache
+### 8.2 The cache
 
 - **The path:** `thumbnails/v1/<id[0..2]>/<id>/<N>.avif`, written to
   `<N>.avif.<uuid>.tmp` beside it and renamed in.
 - **`v1`** is the encoder settings' version, a constant in `attachments.rs`.
   When the settings change, bump it. Collection removes the folders of other
-  versions (§8).
+  versions (§9).
 - **Concurrency:**
   - encoding runs on blocking threads behind a semaphore of
     `available_parallelism() − 1`, at least 1;
@@ -558,9 +715,9 @@ route itself:
   - a client that goes away doesn't cancel a job in progress, whose result is
     cached for next time.
 
-### 7.3 Making one
+### 8.3 Making one
 
-1. **Sniff the content's first bytes (§6.1).** Only JPEG, PNG, GIF, WebP, BMP
+1. **Sniff the content's first bytes (§7.1).** Only JPEG, PNG, GIF, WebP, BMP
    and TIFF are decodable, and anything else is `415`. AVIF can't be decoded
    without a native AV1 decoder (`image`'s `avif-native` feature needs dav1d).
    An AVIF upload therefore has no thumbnail, though the lightbox shows its
@@ -585,7 +742,7 @@ route itself:
    - log the error with the id;
    - answer `415` with the sniffed type.
 
-### 7.4 Width and height
+### 8.4 Width and height
 
 From phase 3:
 
@@ -596,7 +753,7 @@ From phase 3:
   covers uploads from before phase 3. An image that won't decode stays null
   and is tried again next time. There won't be many.
 
-### 7.5 Dependencies
+### 8.5 Dependencies
 
 Only phase 3 adds any. The line:
 
@@ -625,7 +782,7 @@ image = { version = "0.25", default-features = false, features = [
 
 ---
 
-## 8. Lifecycle
+## 9. Lifecycle
 
 **Two rules.**
 
@@ -636,7 +793,7 @@ image = { version = "0.25", default-features = false, features = [
    records can hold the same id. An attachment nothing holds is found by
    **collection**, never by deleting the record that last held it.
 
-### 8.1 Deleting attachment records
+### 9.1 Deleting attachment records
 
 When a `dml` request deletes records of `app.attachment`, their content and
 thumbnail folders go too. That happens whether the deletion came from the
@@ -655,7 +812,7 @@ The DML API already refuses a delete that leaves a link dangling. So deleting
 an attachment that a field still holds needs the referencing choice the
 planner already offers: empty the field, or delete the record.
 
-### 8.2 The delete planner
+### 9.2 The delete planner
 
 `record/deletePlan.ts` offers, for each outgoing relationship, to delete
 "orphans": targets that nothing refers to *through that relationship* any
@@ -672,7 +829,7 @@ Two reasons:
 
 Collection handles unreferenced attachments instead.
 
-### 8.3 Collection
+### 9.3 Collection
 
 **When it runs:**
 
@@ -693,7 +850,7 @@ Collection handles unreferenced attachments instead.
    now() - INTERVAL 7 DAY AND NOT EXISTS (…) AND NOT EXISTS (…)`, with one
    `NOT EXISTS` per relationship. The grace period covers an attachment
    uploaded into a form that hasn't been saved yet.
-3. **Delete them as in §8.1,** except that content goes to
+3. **Delete them as in §9.1,** except that content goes to
    `attachments/.trash/<id>` rather than being removed. Set its modified time
    to now on the way (`File::set_modified`), since a rename keeps the old one.
 4. **Sweep the disk:**
@@ -722,7 +879,7 @@ lost, and this needs all three at once.
 
 ---
 
-## 9. The frontend's record editor and Data structure page
+## 10. The frontend's record editor and Data structure page
 
 **New pure modules (no React, no store):**
 
@@ -757,8 +914,9 @@ uploadAttachment(
 
 - `AttachmentField { kind: "attachment"; key; label; column; nullable }` joins
   `FormField` and `DataField`.
-- `buildFormFields` makes one for a column where `isAttachmentColumn` holds,
-  checked before the link lookup (§4.2).
+- `buildFormFields` makes one, in place of a scalar link field, for a link
+  whose target is `/app/attachment` (§5.2). It finds that link like any other,
+  since phase 0 has it work over `allTables`.
 - Its value is text. Saving, bulk editing, varied values, the modified star
   and undo all go through the paths a primitive field's value takes. Check
   every `switch` on `field.kind`. The compiler will find most of them.
@@ -771,7 +929,7 @@ uploadAttachment(
 
 **Components** (`components/record/`):
 
-- `AttachmentValue.tsx`, for the states of §3.2, and the drop target:
+- `AttachmentValue.tsx`, for the states of §4.2, and the drop target:
   - `dragover` and `drop` listeners take the first item of
     `dataTransfer.files`;
   - the target gets an accent outline while something is dragged over it.
@@ -784,7 +942,7 @@ uploadAttachment(
 - `query/ddl.ts`: an attachment choice in the column draft. Add it outside
   `COLUMN_TYPES`, since it isn't a SQL type, and make it the draft's
   `link: "/app/attachment"`. Then:
-  - `addColumnOperation` makes the §3.1 operation;
+  - `addColumnOperation` makes the §4.1 operation;
   - `columnChangeOperations` handles changing to and from it.
 - `SchemaDialogs.tsx`: Attachment in the type select, hiding Links to,
   Required and Default when chosen.
@@ -795,18 +953,18 @@ outline to `KitchenSink.tsx`, and update its baselines.
 
 ---
 
-## 10. Thumbnails in query results
+## 11. Thumbnails in query results
 
 Phase 4.
 
-### 10.1 From a cell to a thumbnail
+### 11.1 From a cell to a thumbnail
 
 A cell's value is the attachment's id, and that's all the URL needs:
 `thumbnailUrl(value, rung)`. The grid needs no lookup and the server no
 database. A value that isn't 64 lowercase hex characters draws the missing
 glyph with no request.
 
-### 10.2 When a column shows thumbnails
+### 11.2 When a column shows thumbnails
 
 | The column's annotation | What's drawn |
 | --- | --- |
@@ -823,8 +981,8 @@ glyph with no request.
   `isAttachmentColumn` holds for, looked up in `allTables`.
 
 So `$cover` and `$album.cover` qualify, and `$cover.id`, which traces to
-`app.attachment.id`, does not (§4.2). Neither does a list
-(`$#album.cover%list`), which `isList` marks: until lists are drawn (§3.4), a
+`app.attachment.id`, does not (§5.2). Neither does a list
+(`$#album.cover%list`), which `isList` marks: until lists are drawn (§4.4), a
 list column stays text.
 
 **The default needs lineage before the layout.** Lineage
@@ -842,7 +1000,7 @@ then jump.
 The analysis takes milliseconds and the query takes a round trip, so in
 practice it won't hold the rows up. The run token guards it as now.
 
-### 10.3 The annotation
+### 11.3 The annotation
 
 ```qd
 #album $cover @{formatter:{type:thumbnail size:48 fit:cover}} $title $year
@@ -855,7 +1013,7 @@ practice it won't hold the rows up. The run token guards it as now.
 | `type` | `thumbnail` | — | this formatter |
 | `size` | a number, CSS px | `40` | the side of the box the thumbnail fits |
 | `fit` | `contain`, `cover` | `contain` | `contain` shows the whole picture centred in the box. `cover` fills the box and crops what overflows. |
-| `place` | `left`, `right`, `inline` | `left` | where the box goes (§10.4) |
+| `place` | `left`, `right`, `inline` | `left` | where the box goes (§11.4) |
 
 `formatter:none` is the bare string `none`. In Querydown's annotation syntax
 that's the string `"none"`.
@@ -874,7 +1032,7 @@ const: "none" }`, so the editors complete them.
 `ColumnMetadata` resolves an attachment column's default to the thumbnail
 formatter, so the grid never has to tell the two cases apart.
 
-### 10.4 Layout
+### 11.4 Layout
 
 **`place: left` (the default) or `right`:**
 
@@ -902,7 +1060,7 @@ formatter, so the grid never has to tell the two cases apart.
   `computeFieldLayout` in `query/fieldLayout.ts`, so it's unit-tested. Given
   column sizes and slot sizes, it returns placements, slot rectangles and the
   row height.
-- `EmbeddedRecord.tsx` shares this layout, but it's left for later (§3.4).
+- `EmbeddedRecord.tsx` shares this layout, but it's left for later (§4.4).
 
 **Drawing:**
 
@@ -920,7 +1078,7 @@ formatter, so the grid never has to tell the two cases apart.
   the loader's module.
 - **A click** on a thumbnail is the row's ordinary click.
 
-### 10.5 Resolution
+### 11.5 Resolution
 
 The user writes CSS pixels. The grid asks for:
 
@@ -930,7 +1088,7 @@ The user writes CSS pixels. The grid asks for:
 
 No annotation is about resolution.
 
-### 10.6 Loading thumbnails into the canvas
+### 11.6 Loading thumbnails into the canvas
 
 A framework-free loader, `grid/thumbnails.ts`, handed to the grid
 (`setThumbnailLoader`) so that stories and tests inject their own:
@@ -958,7 +1116,9 @@ service worker doesn't answer `/api`, so thumbnails aren't offline.
 
 ---
 
-## 11. Tests
+## 12. Tests
+
+Phase 0's are in §3.4.
 
 **Backend** (`cargo test -p backend`, phases 1 and 3):
 
@@ -976,12 +1136,12 @@ service worker doesn't answer `/api`, so thumbnails aren't offline.
     content;
   - `Range` gives `206` and `416`;
   - `If-None-Match` gives `304`;
-  - each header of §6.2;
+  - each header of §7.2;
   - an `image/svg+xml` record is served as `application/octet-stream` with
     `attachment`;
   - `download` is sanitized and gets its extension.
 - **Thumbnail:**
-  - each status of §6.3;
+  - each status of §7.3;
   - fit with no enlargement;
   - EXIF orientation;
   - transparency kept;
@@ -1014,7 +1174,7 @@ service worker doesn't answer `/api`, so thumbnails aren't offline.
 
 **Harness stories and snapshots:**
 
-- `attachment-field/<state>` for each state of §3.2;
+- `attachment-field/<state>` for each state of §4.2;
 - `attachment-lightbox/image`;
 - `schema-dialogs/new-column-attachment`;
 - in phase 4, `results/thumbnails-left`, `-right`, `-inline` and `-cover`.
@@ -1039,10 +1199,11 @@ service worker doesn't answer `/api`, so thumbnails aren't offline.
 
 ---
 
-## 12. Where the code changes
+## 13. Where the code changes
 
 | Area | Files |
 | --- | --- |
+| Phase 0 | `stores/recordForm/model.ts`, `RecordEditorPanel.tsx`, `structure/FieldNodes.tsx`, `query/recordData.ts`, `record/formSave.ts`, `stores/app/actions.ts` (save → reload live data; descriptors), `query/computedColumns.ts` and `query/tableSettings.ts` (playlist name and displays), `backend/src/ddl.rs` (`multi_link` carries), `api-schema/src/lib.rs` (`MultiLink` docs), `dev/recordFixture.ts` (§3.3) |
 | Migration | `backend/src/migrations/0025.sql`, `db.rs` (`MIGRATIONS`) |
 | Locked list, API types | `api-schema/src/locked.rs`, `api-schema/src/lib.rs` (`AttachmentRow`), `cargo xtask gen-api` → `api-client/` |
 | Routes, store, thumbnails, collection | `backend/src/attachments.rs` (new), `server.rs` (`router`, `AppState`), `lib.rs` |
@@ -1067,20 +1228,30 @@ The app's other rules still apply:
 
 ---
 
-## 13. Phases
+## 14. Phases
 
 Each phase ends working, tested and committed.
 
+**0. The record editor across schemas (frontend, plus `ddl.rs`'s
+`multi_link` carries; no new dependencies).**
+
+- Everything in §3.3.
+- Its tests, in §3.4.
+
+Done when a track's form lists its playlist entries, with their playlists by
+name, and an edit to one saves. Phase 0 can land and ship before any
+attachment code exists.
+
 **1. The store (backend; no new dependencies, so cargo stays runnable).**
 
-- Migration 0025 and the names (§4.1).
+- Migration 0025 and the names (§5.1).
 - Upload and content routes, and `--max-upload-size`.
 - `dml`'s deletion of attachment content.
 - Collection and the sweep.
 - The scanner skip.
 - Its tests.
 
-Done when `cargo test -p backend` covers §11's backend items for these, and a
+Done when `cargo test -p backend` covers §12's backend items for these, and a
 `curl` upload and download round-trips against `cargo xtask e2e-build`'s
 binary.
 
@@ -1103,7 +1274,7 @@ Done when the E2E journey passes.
 
 Ends with:
 
-- encode timings for 128 and 1024 on the release build, written into §7.5;
+- encode timings for 128 and 1024 on the release build, written into §8.5;
 - the speed and quality settled.
 
 **4. Thumbnails in results.**
@@ -1115,7 +1286,7 @@ Ends with:
 
 Done when `#track $album.cover $title` shows covers with no annotation.
 
-**Later, not planned here:** everything in §3.4, plus:
+**Later, not planned here:** everything in §4.4, plus:
 
 - making small rungs from a larger cached one rather than from the original,
   if encoding proves slow;
@@ -1125,7 +1296,7 @@ Done when `#track $album.cover $title` shows covers with no annotation.
 
 ---
 
-## 14. Decision log
+## 15. Decision log
 
 Each entry gives the question, what was considered, what was decided, and why.
 "Sean" marks his decisions. Those without it were leanings in the first draft,
@@ -1172,7 +1343,7 @@ which Sean accepted as a whole ("unless I've said otherwise, I agree").
 
 **D5. Storing names.** *Sean.*
 - **Considered:** keeping the name each upload came with, and keeping none.
-- **Decided:** **keep none.** Downloads get a made-up name (§6.2).
+- **Decided:** **keep none.** Downloads get a made-up name (§7.2).
 - **Why:** there's no concrete use for it yet, and leaving it out lets the
   hash be the key. Two uploads of the same content under two names would
   otherwise need two records, or would lose one name.
@@ -1230,7 +1401,7 @@ apart.**
     purpose;
   - a value prefix, because an empty column says nothing.
 - **Cost:** like any relationship, the link breaks when the column is renamed
-  from a DuckDB client. §8.3 step 1 keeps that from losing data.
+  from a DuckDB client. §9.3 step 1 keeps that from losing data.
 
 **D9. Which schema.** *Sean.*
 - **Considered:** `main` and `app`.
@@ -1238,9 +1409,10 @@ apart.**
 - **Why:** `main` is where the user makes tables now, so a migration there
   could collide with one of theirs.
 - **Checked:** a link from `main` into `app` compiles and joins in Querydown,
-  and lineage traces through it (§4.2).
-- **The cost:** `s.schema.tables` holds `main` only, so the record form
-  recognizes the field by its link's name rather than through `schemaLinks`.
+  and lineage traces through it (§5.2).
+- **What it needed:** the record form follows links only within `main`, so it
+  couldn't see this one. Phase 0 (§3) makes it follow links across schemas
+  (decision D26), rather than special-casing this one link.
 
 **D10. When content is uploaded.** *Sean.*
 - **Considered:** when it's chosen, and on Save.
@@ -1276,7 +1448,7 @@ apart.**
   name.
 
 **D14. What's shown inline.**
-- **Decided:** **an allowlist of types that can't carry script** (§6.2), plus
+- **Decided:** **an allowlist of types that can't carry script** (§7.2), plus
   `nosniff` and `Content-Security-Policy: sandbox`. Everything else downloads.
 - **Why:** attachments are served from the app's own origin, so inline HTML
   or SVG would run as the app.
@@ -1339,7 +1511,7 @@ apart.**
 - **Decided:** **thumbnails, by lineage.** `formatter:none` shows the raw
   value. `$cover.id` shows the id, since it traces to `app.attachment.id`.
 - **Consequence:** lineage moves ahead of the layout when the schema has
-  attachment fields (§10.2).
+  attachment fields (§11.2).
 
 **D22. Connecting a cell to the thumbnail route.**
 - **Considered:**
@@ -1376,25 +1548,73 @@ apart.**
   - responses take sizes from the disk;
   - the inline allowlist makes an edited `mime` harmless.
 
+**D26. A record editor across schemas, in this spec.** *Sean asked for it.*
+- **Considered:**
+  - recognizing attachment fields by their link's name, outside the form's
+    link handling (the previous revision);
+  - a separate spec for the cross-schema refactor;
+  - the refactor as phase 0 here.
+- **Decided:** **phase 0 here** (§3).
+- **Why:** attachment fields are its first user, and it removes their special
+  case. It's small and self-contained, since the DML API, the delete planner,
+  `metadata.field`'s keys and the app's table names are already
+  schema-aware. It's useful by itself: a track's playlist entries.
+- **If it grows,** it can move out unchanged. Nothing in §3 refers to
+  attachments.
+
+**D27. Which records a row of results offers to edit.**
+- **Considered:** every table whose key the row carries, and `main`'s only,
+  as now.
+- **Decided:** **`main`'s only, unchanged.**
+- **Why:** a playlist page's rows carry `app.playlist_track`'s key. Offering
+  "Edit playlist track" beside "Edit track" on every row would be noise. The
+  existing code says so on purpose. Records of other schemas are reached
+  through a form.
+
+**D28. Contextual queries outside `main`.**
+- **Decided:** **not in phase 0.**
+- **Why:** `contextual_query.table_name` has no schema column. Its `@id`
+  prelude and seeded filters assume `main` too. Extending it means deciding
+  between the qualified-name convention of D29 and a column. That's separate
+  work, with no use for it yet.
+
+**D29. How `metadata.field` names a related table in another schema.**
+- **Considered:**
+  - a `related_schema_name` field added to the `multi_link` struct;
+  - the app's qualified name (`/app/playlist_track`) in `related_table_name`.
+- **Decided:** **the qualified name.**
+- **Why:** it's what `preset.base_table` already does, and what the frontend
+  already writes. It needs no migration. Changing the union's struct would mean
+  altering a column type on a table with an index (`field_key`), which DuckDB
+  refuses, and rebuilding an app table is ruled out.
+- **The cost:** `ddl.rs`'s carries have to compare qualified names (§3.3
+  item 4).
+
+**D30. Live data after a form save.**
+- **Decided:** **reload the live data of each table a save writes**, as after
+  a deletion.
+- **Why:** the app's own writes aren't echoed. With other schemas in the form,
+  a save can rename a playlist (`app.source`) and leave the explorer stale.
+
 ### Defaults chosen without being asked
 
 Each is easy to change. None blocks implementation.
 
 | Default | Value | Where |
 | --- | --- | --- |
-| Thumbnail size in results with no annotation | 40 px | §10.3 |
-| `fit` | `contain` | §10.3 |
-| Collection grace, trash retention | 7 days, 30 days | §8.3 |
-| Thumbnail in the record editor | 64 px box | §3.2 |
+| Thumbnail size in results with no annotation | 40 px | §11.3 |
+| `fit` | `contain` | §11.3 |
+| Collection grace, trash retention | 7 days, 30 days | §9.3 |
+| Thumbnail in the record editor | 64 px box | §4.2 |
 | The key column's name | `id` | D7 |
-| Thumbnail encoder | speed 8, quality 75, to tune in phase 3 | §7.3 |
-| Loader | 500 bitmaps, 4 in flight | §10.6 |
+| Thumbnail encoder | speed 8, quality 75, to tune in phase 3 | §8.3 |
+| Loader | 500 bitmaps, 4 in flight | §11.6 |
 
 No questions remain open.
 
 ---
 
-## 15. What was checked, and what wasn't
+## 16. What was checked, and what wasn't
 
 **Checked:**
 
@@ -1402,11 +1622,11 @@ No questions remain open.
   - `CREATE TYPE x AS VARCHAR` is erased in `information_schema.columns`,
     `duckdb_columns()` and `typeof`;
   - a column comment survives `RENAME COLUMN` but not `CREATE TABLE … AS`;
-  - `app.attachment`'s DDL as written in §4.1 works, its `CHECK` refuses a bad
+  - `app.attachment`'s DDL as written in §5.1 works, its `CHECK` refuses a bad
     id, and `ON CONFLICT DO NOTHING` skips a repeated one;
   - `DEFAULT now()` gives a `TIMESTAMP`.
 - **Querydown** (the vendored compiler, 8a8c792) and **track-lineage**, from a
-  Bun probe: the four rows of §4.2's table.
+  Bun probe: the four rows of §5.2's table.
 - **`ddl.rs`:**
   - `addColumn` with a `link` takes the target key's type;
   - the target is read by schema and name, with no rule against `app`;
@@ -1416,7 +1636,17 @@ No questions remain open.
   - a delete that leaves a link dangling is refused;
   - `TABLE_TOPICS` lists every app table.
 - **`buildFormFields`:** it finds links through `schemaLinks(tables)` over
-  `main` only.
+  `main` only, which is what phase 0 changes. `query/recordData.ts` passes a
+  record query's base to `compile_sections` unconverted, and `formSave.ts`
+  writes `table: node.table` with no schema.
+- **The seeded links** include `app.playlist_track.track → track`, which
+  crosses schemas (migration 0019).
+- **Querydown 8a8c792** compiles every phase 0 query probed: `$#/app/playlist_track`
+  on a track, `$playlist.name` on an entry, and the computed column
+  `#/app/playlist.name = #/app/source.name%min`.
+- **`app.playlist_track`** orders by `position`, not `order`. So from a track,
+  its entries aren't taken for a hand-ordered list, which would renumber them
+  across playlists.
 - **The scanner:** `get_audio_files` recurses into everything and goes by
   extension.
 - **Lineage:** `analyzeLineage` runs after the rows land.
