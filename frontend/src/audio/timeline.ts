@@ -219,8 +219,9 @@ function gapAround(
 }
 
 /** What adding a track at `seconds` would do: `"split"` the track there in
- * two, `"fill"` the stretch there that no track covers, or nothing (`null`),
- * because either piece would come out shorter than {@link MIN_TRACK_SECS}. */
+ * two, `"fill"` the stretch there that no track covers from there on, or
+ * nothing (`null`), because a piece would come out shorter than
+ * {@link MIN_TRACK_SECS}. */
 export function addKindAt(
   tracks: readonly TimelineTrack[],
   seconds: number,
@@ -234,7 +235,7 @@ export function addKindAt(
     return roomBefore && roomAfter ? "split" : null;
   }
   const gap = gapAround(tracks, at, duration);
-  return gap.end - gap.start >= MIN_TRACK_SECS ? "fill" : null;
+  return gap.end - at >= MIN_TRACK_SECS ? "fill" : null;
 }
 
 /** A track number, or `null` for none, or `undefined` for text that isn't
@@ -273,11 +274,12 @@ export function nextTrackNumber(
   return trackNumberText(tenths / 10);
 }
 
-/** The tracks with a new one, `id`, added at `seconds`: the second half of
- * the track there, cut in two at that point, or the whole of the stretch
- * there that no track covers. `opened` is the track the timeline manager was
- * opened on, which a track filling a gap takes after. `undefined` when
- * nothing can be added there (see {@link addKindAt}). */
+/** The tracks with a new one, `id`, starting at `seconds`: the second half
+ * of the track there, cut in two at that point, or, where no track is, the
+ * stretch from there to the next track (or the end of the file). `opened` is
+ * the track the timeline manager was opened on, which a track filling a gap
+ * takes after. `undefined` when nothing can be added there (see
+ * {@link addKindAt}). */
 export function addTrackAt(
   tracks: readonly TimelineTrack[],
   seconds: number,
@@ -320,7 +322,7 @@ export function addTrackAt(
     splitFrom: null,
     title: NEW_TRACK_TITLE,
     trackNumber: nextTrackNumber(source?.trackNumber ?? "", tracks),
-    start: asStart(gap.start),
+    start: asStart(at),
     end: asEnd(gap.end, duration),
   };
   return inFileOrder([...tracks, filler]);

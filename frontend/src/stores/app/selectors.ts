@@ -909,6 +909,15 @@ export function selectTimelineDuration(s: AppState): number | null {
   return known !== null && known > 0 ? known : s.playback.duration;
 }
 
+/** Where the track whose markers the timeline manager is setting ends, in
+ * seconds into its file: `null` when it runs to the end of the file, or
+ * there's no such track yet. Where playback in the dialog stops. */
+export function selectTimelineStop(s: AppState): number | null {
+  const timeline = s.timeline;
+  if (timeline?.status !== "ready") return null;
+  return timeline.tracks.find((t) => t.id === timeline.selected)?.end ?? null;
+}
+
 /** How many tracks are queued. */
 export function selectQueueLength(s: AppState): number {
   return s.queuedTracks.length;

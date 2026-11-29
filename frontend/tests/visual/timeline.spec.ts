@@ -77,8 +77,8 @@ test.describe("on a phone", () => {
     for (const name of [
       "Set start here",
       "Set end here",
-      "Play from start",
-      "Play to end",
+      "Go to start",
+      "Go to end",
       "Split track here",
       "Zoom in",
       "Save",

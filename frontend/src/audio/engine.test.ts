@@ -1435,17 +1435,17 @@ describe("a track that is part of its file", () => {
       expect(el.src).toBe("/api/tracks/t3/stream");
     });
 
-    it("plays a stretch and stops on its end", () => {
+    it("stops at the end marker it's told of, and plays on from there", () => {
       const { engine, events } = setupRegions();
       engine.setQueue([], "t3", ["t1"]);
       const el = created[0]!;
       loaded(el, 200);
       engine.pause();
       engine.inspect(true);
+      engine.setStopMarker(80);
 
-      engine.playRange(75, 80);
-      expect(el.currentTime).toBe(75);
-      expect(el.paused).toBe(false);
+      engine.seek(75);
+      engine.play();
       playTo(el, 78);
       expect(el.paused).toBe(false);
       playTo(el, 80.1);
@@ -1461,27 +1461,56 @@ describe("a track that is part of its file", () => {
       expect(el.paused).toBe(false);
     });
 
-    it("plays on from a start with no stop", () => {
+    it("plays on from past the end marker, and stops again from before it", () => {
       const { engine } = setupRegions();
       engine.setQueue([], "t3", []);
       const el = created[0]!;
       loaded(el, 200);
       engine.inspect(true);
-      engine.playRange(20, null);
-      expect(el.currentTime).toBe(20);
+      engine.setStopMarker(80);
+      engine.seek(120);
       playTo(el, 150);
+      expect(el.paused).toBe(false);
+
+      engine.seek(60);
+      playTo(el, 80.1);
+      expect(el.paused).toBe(true);
+    });
+
+    it("follows the end marker as it moves", () => {
+      const { engine } = setupRegions();
+      engine.setQueue([], "t3", []);
+      const el = created[0]!;
+      loaded(el, 200);
+      engine.inspect(true);
+      playTo(el, 50);
+      // Moved ahead of the playhead: it stops there.
+      engine.setStopMarker(70);
+      playTo(el, 70.1);
+      expect(el.paused).toBe(true);
+
+      // Moved behind it: it plays on.
+      engine.play();
+      engine.setStopMarker(60);
+      playTo(el, 90);
+      expect(el.paused).toBe(false);
+
+      // Taken away: it plays on too.
+      engine.seek(50);
+      engine.setStopMarker(null);
+      playTo(el, 90);
       expect(el.paused).toBe(false);
     });
 
-    it("forgets a stop once the user seeks", () => {
-      const { engine } = setupRegions();
-      engine.setQueue([], "t3", []);
+    it("forgets the end marker once the whole file isn't played", () => {
+      const { engine } = setupRegions({});
+      engine.setQueue([], "t1", []);
       const el = created[0]!;
       loaded(el, 200);
       engine.inspect(true);
-      engine.playRange(75, 80);
-      engine.seek(60);
-      playTo(el, 85);
+      engine.setStopMarker(80);
+      engine.inspect(false);
+      playTo(el, 100);
       expect(el.paused).toBe(false);
     });
 

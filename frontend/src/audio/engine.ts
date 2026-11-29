@@ -135,6 +135,8 @@
 // is, so the user can listen either side of where they're putting a marker.
 // {@link AudioEngine.inspect} turns the stretch off: positions are the file's,
 // and the file's end is just a stop (nothing moves on, no play is counted).
+// So is the end marker of the track being edited, for playback that sets off
+// from before it (see {@link AudioEngine.setStopMarker}).
 //
 // Alternatives considered: starting the next track before the current one
 // ends is fragile (it must be audible and already playing at `ended`); a
@@ -520,7 +522,7 @@ export type Player = Pick<
   | "seek"
   | "stop"
   | "inspect"
-  | "playRange"
+  | "setStopMarker"
   | "regionsChanged"
   | "setMetadata"
   | "logSettings"
@@ -630,8 +632,13 @@ export class AudioEngine {
   /** Whether the whole file is being played, whatever stretch of it the
    * current track is (see {@link inspect}). */
   private inspecting = false;
-  /** Where in the file playback is to stop, while {@link inspecting} (see
-   * {@link playRange}); `null` to play on. */
+  /** The end marker of the track the timeline manager is setting markers
+   * for, in seconds into the file, while {@link inspecting} (see
+   * {@link setStopMarker}); `null` for none. */
+  private stopMarker: number | null = null;
+  /** Where in the file playback is to stop, while {@link inspecting}: the
+   * {@link stopMarker}, when playback set off from before it; `null` to play
+   * on. */
   private stopAt: number | null = null;
   /** The timer set for the moment playback reaches a boundary that's close
    * (see {@link watchBoundary}). */
@@ -864,6 +871,7 @@ export class AudioEngine {
       this.events.onTransport();
       return;
     }
+    this.armStop();
     this.wantPlaying = true;
     void this.startPlaying(this.audio, "resume").catch(() => {});
     this.holdSession();
@@ -890,9 +898,9 @@ export class AudioEngine {
    *
    * For the timeline manager, where the user listens either side of the
    * markers they're placing. While it's on, `position`, `duration` and
-   * {@link seek} are the file's; reaching the file's end stops playback there
-   * rather than moving on, and counts as no play; and next and previous do
-   * nothing. Turning it on or off doesn't interrupt the sound. Turning it off
+   * {@link seek} are the file's; reaching the file's end, or the
+   * {@link setStopMarker} from before it, stops playback there rather than
+   * moving on, and counts as no play; and next and previous do nothing. Turning it on or off doesn't interrupt the sound. Turning it off
    * with the playhead outside the track puts it at the track's start. */
   inspect(on: boolean): void {
     if (this.inspecting === on || this.current === undefined) return;
@@ -918,23 +926,34 @@ export class AudioEngine {
 
   private endInspection(): void {
     this.inspecting = false;
+    this.stopMarker = null;
     this.stopAt = null;
     this.clearBoundaryTimer();
   }
 
-  /** Plays the file from `from` seconds into it, stopping at `until` (or
-   * playing on, when `null`): the timeline manager's previews of how a track
-   * will start and end. Only while {@link inspect}ing. */
-  playRange(from: number, until: number | null): void {
-    if (!this.inspecting || this.current === undefined) return;
-    this.log(
-      `Asked to play from ${formatSeconds(from, true)}${until !== null ? ` to ${formatSeconds(until, true)}` : ""}`,
-    );
-    this.resumedFrom = null;
-    this.seekFile(from);
-    this.stopAt = until;
-    this.play();
+  /** Where the track whose markers the timeline manager is setting ends, in
+   * seconds into the file (`null` when it runs to the file's end, or there's
+   * no such track). Playback that sets off from before it (a play, or a seek
+   * while playing) stops when it gets there; from on or past it, playback
+   * plays on, so the user can still listen beyond the track. Only while
+   * {@link inspect}ing. */
+  setStopMarker(at: number | null): void {
+    if (!this.inspecting || at === this.stopMarker) return;
+    this.stopMarker = at;
+    this.armStop();
     this.watchBoundary();
+  }
+
+  /** Sets where playback is to stop from here: at the {@link stopMarker},
+   * when the playhead is short of it. */
+  private armStop(): void {
+    const at = this.stopMarker;
+    this.stopAt =
+      this.inspecting &&
+      at !== null &&
+      this.filePosition < at - SAME_POSITION_SECS
+        ? at
+        : null;
   }
 
   /** The stretch a track is has changed, perhaps the current one's: the
@@ -1354,9 +1373,9 @@ export class AudioEngine {
   }
 
   /** Where in the file playback is to stop of the engine's own accord, short
-   * of the file's end: the end of the current track's stretch, or the stop a
-   * preview asked for. `null` when only the file's end stops it, which the
-   * browser reports itself. */
+   * of the file's end: the end of the current track's stretch, or, while
+   * {@link inspecting}, the end marker playback set off from before. `null`
+   * when only the file's end stops it, which the browser reports itself. */
   private boundary(): number | null {
     if (this.inspecting) return this.stopAt;
     const { end } = this.region();
@@ -1390,7 +1409,7 @@ export class AudioEngine {
 
   private reachBoundary(at: number): void {
     if (this.inspecting) {
-      this.log(`Stopping at ${formatSeconds(at, true)}, as asked`);
+      this.log(`Stopping at the end marker, ${formatSeconds(at, true)}`);
       this.stopAt = null;
       this.haltPlayback();
       // On the mark exactly, wherever the timer let it get to.
@@ -1468,12 +1487,12 @@ export class AudioEngine {
   seek(seconds: number): void {
     this.log(`Asked to seek to ${formatSeconds(seconds, true)}`);
     this.resumedFrom = null;
-    // A preview's stop was for the stretch it was playing.
-    this.stopAt = null;
     const duration = this.duration;
     let target = Math.max(seconds, 0);
     if (duration !== null) target = Math.min(target, duration);
     this.seekFile(this.region().start + target);
+    // Set off from before the end marker, or from past it.
+    this.armStop();
     this.watchBoundary();
   }
 

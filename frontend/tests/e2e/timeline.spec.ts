@@ -178,22 +178,41 @@ test("a track cropped in the timeline manager plays only what's left", async ({
   const start = await marker(page, "start");
   const end = await marker(page, "end");
 
-  await test.step("the previews play from the start, and up to the end", async () => {
-    await dialog(page).getByRole("button", { name: "Play from start" }).click();
-    await expect(
-      dialog(page).getByRole("button", { name: "Pause", exact: true }),
-    ).toBeVisible();
-    await expect.poll(() => playhead(page)).toBeGreaterThan(start + 0.3);
-    expect(await playhead(page)).toBeLessThan(start + 5);
+  await test.step("playback stops at the end marker, and plays on past it", async () => {
+    const play = dialog(page).getByRole("button", {
+      name: "Play",
+      exact: true,
+    });
+    const pause = dialog(page).getByRole("button", {
+      name: "Pause",
+      exact: true,
+    });
+    await dialog(page).getByRole("button", { name: "Go to start" }).click();
+    await expect.poll(() => playhead(page)).toBeCloseTo(start, 1);
 
-    // Five seconds of the track, stopping on the marker of its own accord.
-    await dialog(page).getByRole("button", { name: "Play to end" }).click();
-    await expect.poll(() => playhead(page)).toBeGreaterThan(end - 5.2);
-    await expect(
-      dialog(page).getByRole("button", { name: "Play", exact: true }),
-    ).toBeVisible();
+    // Two seconds short of the end, played: it stops on the marker.
+    await dialog(page).getByRole("button", { name: "Go to end" }).click();
+    await expect.poll(() => playhead(page)).toBeCloseTo(end, 1);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => playhead(page)).toBeCloseTo(end - 2, 1);
+    await play.click();
+    await expect(pause).toBeVisible();
+    await expect(play).toBeVisible();
     expect(await playhead(page)).toBeCloseTo(end, 1);
-    await look(page, "previewed");
+    await look(page, "stopped-at-end");
+
+    // Played from the marker, or from past it, it plays on.
+    await play.click();
+    await expect.poll(() => playhead(page)).toBeGreaterThan(end + 0.5);
+    await expect(pause).toBeVisible();
+    await pause.click();
+    await goTo(page, 0.95);
+    await play.click();
+    await expect
+      .poll(() => playhead(page))
+      .toBeGreaterThan(LENGTH * 0.95 + 0.5);
+    await pause.click();
   });
 
   await test.step("saving stores the markers and gives the bar back", async () => {

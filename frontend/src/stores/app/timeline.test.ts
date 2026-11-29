@@ -184,11 +184,20 @@ describe("the timeline manager", () => {
       expect(player.current).toBe("a");
     });
 
-    it("plays the stretch a preview asks for", async () => {
+    it("stops at the selected track's end marker, wherever it's moved", async () => {
+      fileHolds([track("a", null, 100), track("b", 100, 250)]);
       await open();
-      bundle.actions.playTimelineRange(95, 100);
-      expect(player.range).toEqual({ from: 95, until: 100 });
-      expect(state().playback.position).toBe(95);
+      expect(player.stopMarker).toBe(100);
+      bundle.actions.setTimelineMarker("a", "end", 80);
+      expect(player.stopMarker).toBe(80);
+      bundle.actions.selectTimelineTrack("b");
+      expect(player.stopMarker).toBe(250);
+      // A track that runs to the end of the file has only the file's end.
+      bundle.actions.resetTimelineMarker("b", "end");
+      expect(player.stopMarker).toBeNull();
+      bundle.actions.selectTimelineTrack("a");
+      bundle.actions.closeTimeline();
+      expect(player.stopMarker).toBeNull();
     });
 
     it("goes when another track is played", async () => {

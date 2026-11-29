@@ -139,10 +139,9 @@ import Timeline from "~icons/material-symbols/graphic-eq";
 import ZoomIn from "~icons/material-symbols/zoom-in";
 import ZoomOut from "~icons/material-symbols/zoom-out";
 import SplitTrack from "~icons/material-symbols/content-cut";
-import MarkerStart from "~icons/material-symbols/line-start";
-import MarkerEnd from "~icons/material-symbols/line-end";
-import PlayFrom from "~icons/material-symbols/start";
-import PlayTo from "~icons/material-symbols/keyboard-tab";
+import SetMarker from "~icons/material-symbols/flag-2";
+import GoToStart from "~icons/material-symbols/text-select-jump-to-beginning";
+import GoToEnd from "~icons/material-symbols/text-select-jump-to-end";
 
 /** What every icon in {@link Icons} is: a component taking ordinary SVG props
  * (`className` chief among them — every call site sizes and colors an icon
@@ -307,8 +306,7 @@ export const Icons = {
   ZoomIn, // timeline manager: magnify the waveform
   ZoomOut, // timeline manager: show more of the file
   SplitTrack, // timeline manager: cut the track at the playhead in two
-  MarkerStart, // timeline manager: put the track's start at the playhead
-  MarkerEnd, // timeline manager: put the track's end at the playhead
-  PlayFrom, // timeline manager: play from the start marker
-  PlayTo, // timeline manager: play up to the end marker
+  SetMarker, // timeline manager: put a track's start or end at the playhead
+  GoToStart, // timeline manager: move the playhead to the start marker
+  GoToEnd, // timeline manager: move the playhead to the end marker
 } satisfies Record<string, IconComponent>;

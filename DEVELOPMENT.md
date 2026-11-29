@@ -124,8 +124,8 @@ trace and the server's log under `frontend/test-results/e2e/`.
 
 The **kitchen sink** is a dev-only page that puts every piece of UI that carries
 color on one screen, with the light and dark themes side by side. Use it to tune
-the palette. The industry also calls this kind of page a *living style guide* or
-*UI inventory*. Plain grayscale chrome is deliberately left out.
+the palette. The industry also calls this kind of page a _living style guide_ or
+_UI inventory_. Plain grayscale chrome is deliberately left out.
 
 ### Running it
 
@@ -140,11 +140,11 @@ If you're already running `bun run dev`, go to
 `http://localhost:5173/kitchen-sink.html` on that server instead (or whatever
 port Vite reports).
 
-| URL | Shows |
-| --- | --- |
-| `/kitchen-sink.html` | Light and dark side by side, scrolling together |
-| `/kitchen-sink.html?theme=light` | Light only, full width |
-| `/kitchen-sink.html?theme=dark` | Dark only, full width |
+| URL                              | Shows                                           |
+| -------------------------------- | ----------------------------------------------- |
+| `/kitchen-sink.html`             | Light and dark side by side, scrolling together |
+| `/kitchen-sink.html?theme=light` | Light only, full width                          |
+| `/kitchen-sink.html?theme=dark`  | Dark only, full width                           |
 
 ### What's on it
 
@@ -223,10 +223,10 @@ isn't the point, but you see it all in place.
 bun run mockup   # vite, opening /mockup.html in your browser
 ```
 
-| URL | Shows |
-| --- | --- |
-| `/mockup.html` | Light and dark side by side |
-| `/mockup.html?theme=light` / `?theme=dark` | One theme, full width |
+| URL                                        | Shows                       |
+| ------------------------------------------ | --------------------------- |
+| `/mockup.html`                             | Light and dark side by side |
+| `/mockup.html?theme=light` / `?theme=dark` | One theme, full width       |
 
 It's [`mockup.html`](frontend/mockup.html) →
 [`src/dev/mockup/main.tsx`](frontend/src/dev/mockup/main.tsx) →
@@ -256,11 +256,11 @@ Notes specific to the dev container:
 
 - Rebuild the image after changing the `Dockerfile`:
 
-    `docker compose build`
-  
+  `docker compose build`
+
 - Wipe the cached build artifacts and crates (forces a clean rebuild):
 
-    `docker compose down -v`
+  `docker compose down -v`
 
 - Bump the Rust version by editing the `FROM rust:1.91-bookworm` line in the `Dockerfile` to match a new host toolchain.
 
@@ -297,7 +297,7 @@ Two practical consequences:
 
 - Querying the database by hand (`duckdb radiocrate.db`, or through
   `--duckdb-server`): the CLI has ICU built in, so `now()::timestamp` there is
-  *your* local time, not the server's UTC. Compare stored values against
+  _your_ local time, not the server's UTC. Compare stored values against
   `now() AT TIME ZONE 'UTC'` instead.
 - `--duckdb-server` downloads its Quack extension into the library's
   `extensions/` directory, once per library.
@@ -365,16 +365,17 @@ whole deletion before it writes anything, and sends it as one `dml` request.
   the introspected tables and `metadata.relationship` rows of every schema, so
   a table of the user's own is followed like the app's. From the records being
   deleted it follows each link both ways, loading what it finds:
-  - *Records that refer to a deleted record.* They're deleted with it where the
+  - _Records that refer to a deleted record._ They're deleted with it where the
     referring column is `NOT NULL`. Where it's nullable there's a choice,
     defaulting to keeping them with the column set to NULL.
-  - *Records a deleted record referred to*, where no record refers to one
+  - _Records a deleted record referred to_, where no record refers to one
     through that link any more (a file with no track left). Deleting such an
     orphan is a choice, defaulting to leaving it.
 
   A choice is made once per link, not per record, and whatever it adds to the
   deletion is followed in turn. Planning again after a choice reuses what's
   loaded.
+
 - **The dialog** (`RecordDeleteModal.tsx`, state in `s.recordDelete`) shows a
   checkbox per link reached, checked and disabled where there's no choice. The
   checkboxes are a tree: each plan line has a `parent`, the line whose deleted
@@ -472,7 +473,7 @@ its extension, and the scanner skips `<db-dir>` besides. Back up
   type; anything else, SVG and HTML included, goes out as
   `application/octet-stream` to download, since these responses come from the
   app's own origin. Every response carries `Content-Security-Policy:
-  sandbox` (Chrome still shows a PDF under it).
+sandbox` (Chrome still shows a PDF under it).
 - `GET /api/attachments/{id}/thumbnail?size=N`: an AVIF fitting N × N, never
   enlarged, for N on the ladder 32, 64, … 2048 (anything else is `400`). Made
   on first request from JPEG, PNG, GIF, WebP, BMP or TIFF content (EXIF
@@ -581,8 +582,11 @@ marker.
   opens on the playing track's file and takes the bar's place. Playback isn't
   interrupted either way: opening it only switches the engine to the whole file
   (`inspect`), where positions are the file's, the file's end is a stop rather
-  than the next track, and nothing is logged as played. Closing it puts the
-  playhead back inside the track if it was left outside.
+  than the next track, and nothing is logged as played. The selected track's
+  end marker is a stop too, for playback that gets there from before it
+  (`setStopMarker`), so the track's end is heard as it will play; from past
+  the marker, playback plays on. Closing it puts the playhead back inside the
+  track if it was left outside.
 - **The waveform** comes from `GET /api/tracks/{id}/waveform`
   (`backend/src/waveform.rs`): a lowest and highest sample for every 5 ms of
   the file, sent as the server decodes it, so a long file draws from the left
@@ -591,10 +595,12 @@ marker.
   canvas and takes the gestures.
 - **The playhead stays in the middle** and the audio scrolls under it. Dragging
   the waveform, pressing it, or pressing the strip of the whole file under it
-  all move the playhead. So "Set start here" and "Split track here" act at the
-  one place the eye is already on, and no marker has to be dragged (though the
-  selected track's can be, by the grips at their feet). That is also what
-  makes it work on a phone.
+  all move the playhead, and so do "Go to start" and "Go to end". So "Set
+  start here" and "Split track here" (or "Add track here", where no track is:
+  the new track starts at the playhead either way) act at the one place the
+  eye is already on, and no marker has to be dragged (though the selected
+  track's can be, by the grips at their feet). That is also what makes it
+  work on a phone.
 - **Saving** is one `dml` request (`timelineOperations`): an update for each
   track that changed, and for each new track an insert of the track and of the
   credits it copies. A new track takes its album, disc number and credits from
@@ -612,7 +618,7 @@ stories, and the real thing in `tests/e2e/timeline.spec.ts`.
 ## Live updates: what a change on one device does on another
 
 Each device in the foreground holds open `GET /api/events`, a Server-Sent
-Events stream that says which kind of data (a *topic*) changed, and refetches
+Events stream that says which kind of data (a _topic_) changed, and refetches
 that topic's list. The design is `specs/2026-11-live-updates/spec.md`; the
 parts to know when you add to the app:
 
@@ -660,11 +666,11 @@ logs`, or a file, and it means `grep` sees whole records.
 
 ### Controlling it
 
-| | |
-| --- | --- |
-| `--log-level <error\|warn\|info\|debug\|trace>` | Lowest level to log. Default `info`. |
-| `--color <auto\|always\|never>` | Default `auto`: color only when stderr is a terminal and `NO_COLOR` is unset, so a redirected or piped log is plain text. |
-| `RUST_LOG` | Per-module override, e.g. `RUST_LOG=info,backend::server=debug`. Takes precedence over `--log-level`. |
+|                                                 |                                                                                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--log-level <error\|warn\|info\|debug\|trace>` | Lowest level to log. Default `info`.                                                                                      |
+| `--color <auto\|always\|never>`                 | Default `auto`: color only when stderr is a terminal and `NO_COLOR` is unset, so a redirected or piped log is plain text. |
+| `RUST_LOG`                                      | Per-module override, e.g. `RUST_LOG=info,backend::server=debug`. Takes precedence over `--log-level`.                     |
 
 `RUST_LOG=backend::server=debug` turns on the per-request access log
 (method, path, status, latency). It's off by default because streaming audio
@@ -709,7 +715,7 @@ Docker image with the right armhf gcc/g++ and sysroot wired up for
 **Why a custom image, and why glibc instead of musl.** This took two false
 starts, worth recording so nobody re-treads them:
 
-1. The obvious approach is `cross`'s *default* image for
+1. The obvious approach is `cross`'s _default_ image for
    `armv7-unknown-linux-gnueabihf` (glibc). But that image links against a
    newer glibc (2.38) than Raspberry Pi OS Bookworm ships (2.36) — the
    resulting binary fails at runtime with
@@ -733,7 +739,7 @@ starts, worth recording so nobody re-treads them:
 3. So: **glibc, via [a custom Docker image](../docker/cross-armv7-gnueabihf.Dockerfile)**
    based on `debian:bookworm-slim` — the same OS release Raspberry Pi OS is
    built on, so its glibc (2.36) matches exactly. This also keeps Rust and
-   DuckDB's C++ sharing the *same* system `libgcc_s` unwinder instead of two
+   DuckDB's C++ sharing the _same_ system `libgcc_s` unwinder instead of two
    incompatible ones, which structurally avoids the musl crash rather than
    patching around one symptom of it. Bonus: glibc's allocator is more mature
    than musl's for DuckDB's allocation-heavy query engine, so this also
@@ -750,7 +756,7 @@ exception-handling problem specifically if it ever becomes a real ask.
 
 **Confirming the target triple: don't trust `uname -m` alone.** Raspberry Pi
 OS's 32-bit image still boots a 64-bit-capable kernel (the `-v8` kernel
-variant), and `uname -m` reports the *kernel's* architecture, not the
+variant), and `uname -m` reports the _kernel's_ architecture, not the
 userland's — so it prints `aarch64` even on a fully 32-bit userland. The
 reliable check is the actual bitness of an installed binary:
 
@@ -777,9 +783,9 @@ directly on your laptop.
 1. Install Docker (if you don't already have it).
 2. Install `cross` (the crates.io release lags behind fixes, so install from git):
 
-    ```sh
-    cargo install cross --git https://github.com/cross-rs/cross --locked
-    ```
+   ```sh
+   cargo install cross --git https://github.com/cross-rs/cross --locked
+   ```
 
 3. That's it — `cross` installs the `armv7-unknown-linux-gnueabihf` Rust
    target itself inside its build container; you don't need
@@ -823,7 +829,7 @@ invoking `cross` — our custom image doesn't have `sccache` installed, and
   sets `-C target-cpu=cortex-a72` for the `armv7-unknown-linux-gnueabihf`
   target, matching the Pi 4's Cortex-A72 cores. If you ever deploy to
   different hardware (e.g. a Pi 5's Cortex-A76, or a 64-bit Raspberry Pi OS
-  install), both this flag *and* the target triple need to change — CPU
+  install), both this flag _and_ the target triple need to change — CPU
   tuning is per-microarchitecture, and a mismatch can make LLVM emit
   instructions the actual CPU doesn't support, not just miss optimizations.
 - **`release-pi` profile** (root `Cargo.toml`) enables fat LTO,
@@ -850,15 +856,15 @@ invoking `cross` — our custom image doesn't have `sccache` installed, and
 - **Why a custom image instead of extending cross-rs's default one.** We
   build entirely from `debian:bookworm-slim` rather than
   `FROM ghcr.io/cross-rs/armv7-unknown-linux-gnueabihf:main` because the
-  glibc-version problem lives in the *base OS*, not something layered on top
+  glibc-version problem lives in the _base OS_, not something layered on top
   of it — extending the default image would keep its newer Ubuntu-based
   glibc. `cross` mounts your host's rustup/cargo installation into whatever
   image you use, so the custom image only needs the OS/libc and C/C++
   cross-toolchain, not Rust itself.
-- **The image needs a *native* compiler too, not just the ARM cross-toolchain.**
+- **The image needs a _native_ compiler too, not just the ARM cross-toolchain.**
   `crossbuild-essential-armhf` only provides `arm-linux-gnueabihf-gcc` and
   friends. Build scripts and proc-macros (`libc`, `proc-macro2`, `quote`, …)
-  compile and run for the *host* platform (x86_64), not the Pi, so without a
+  compile and run for the _host_ platform (x86_64), not the Pi, so without a
   native `build-essential` too, the build fails with `linker `cc` not found`
   even though the actual Pi target build never touches that compiler.
 
@@ -872,9 +878,8 @@ To inspect the return value of this API, do the following:
 1. Paste into your terminal, appending "-o response.arrow" to run the API request and save the response to an arrow file.
 1. Start duckdb in the same directory and run:
 
-    ```
-    INSTALL arrow FROM community;
-    LOAD arrow
-    SELECT * FROM read_arrow('response.arrow');
-    ```
-
+   ```
+   INSTALL arrow FROM community;
+   LOAD arrow
+   SELECT * FROM read_arrow('response.arrow');
+   ```

@@ -26,7 +26,7 @@ import {
 } from "../../api/timeline";
 import { castDraft } from "immer";
 import type { TimelineState } from "./state";
-import { selectTimelineDuration } from "./selectors";
+import { selectTimelineDuration, selectTimelineStop } from "./selectors";
 import type { AppVanillaStore } from "./vanillaStore";
 
 export interface TimelineActions {
@@ -56,10 +56,6 @@ export interface TimelineActions {
   removeTimelineTrack: (id: string) => void;
   setTimelineTitle: (id: string, title: string) => void;
   setTimelineTrackNumber: (id: string, text: string) => void;
-  /** Plays the file from `from` seconds into it, stopping at `until` when
-   * that's given: the previews of how a track starts and ends. Called from
-   * the click itself. */
-  playTimelineRange: (from: number, until: number | null) => void;
   /** Saves the tracks as edited, then closes the timeline manager. A save
    * that fails leaves it open, saying why. */
   saveTimeline: () => Promise<void>;
@@ -159,6 +155,10 @@ export function createTimelineActions(deps: TimelineDeps): {
         track.id === id ? { ...track, ...patch } : track,
       ),
     }));
+
+  // Playback in the dialog stops at the end marker of the track being edited,
+  // wherever that's moved to, and whichever track that is.
+  store.subscribe(selectTimelineStop, (at) => deps.player()?.setStopMarker(at));
 
   const dropTimeline = () => {
     openRun++;
@@ -290,12 +290,6 @@ export function createTimelineActions(deps: TimelineDeps): {
 
     setTimelineTitle: (id, title) => patchTrack(id, { title }),
     setTimelineTrackNumber: (id, text) => patchTrack(id, { trackNumber: text }),
-
-    playTimelineRange: (from, until) => {
-      if (get().timeline === null) return;
-      deps.player()?.playRange(from, until);
-      deps.syncTransport();
-    },
 
     saveTimeline: async () => {
       const s = get();

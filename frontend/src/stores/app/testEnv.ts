@@ -87,18 +87,16 @@ export class FakePlayer implements Player {
   /** Whether the whole file is being played (the timeline manager is
    * open). */
   inspecting = false;
-  /** The last stretch the timeline manager asked to hear. */
-  range: { from: number; until: number | null } | undefined;
+  /** Where the timeline manager last said playback is to stop. */
+  stopMarker: number | null = null;
   /** How many times the engine was told the tracks' stretches changed. */
   regionChanges = 0;
 
   inspect(on: boolean): void {
     this.inspecting = on;
   }
-  playRange(from: number, until: number | null): void {
-    this.range = { from, until };
-    this.position = from;
-    this.isPlaying = true;
+  setStopMarker(at: number | null): void {
+    this.stopMarker = at;
   }
   regionsChanged(): void {
     this.regionChanges++;

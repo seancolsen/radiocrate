@@ -48,12 +48,13 @@ import { cx } from "./ui/cx";
 // be done on the canvas, and every marker can be set from a button, at the
 // playhead.
 //
+// Playback here is of the whole file, but it stops at the selected track's
+// end marker when it gets there from before it, so the end of the track can
+// be heard as it will play. From past the marker it plays on.
+//
 // Nothing is written until Save. Closing with changes unsaved asks first.
 
 const EMPTY_TRACKS: readonly TimelineTrack[] = [];
-
-/** How much of the track leads up to its end in the "Play to end" preview. */
-const END_PREVIEW_SECS = 5;
 
 /** How far an arrow key moves the playhead, and how far with Shift held. */
 const NUDGE_SECS = 1;
@@ -429,8 +430,9 @@ function TimelineStage(): JSX.Element {
   );
 }
 
-/** The selected track's two markers: where each is, and the buttons that put
- * it at the playhead, play up to (or on from) it, and clear it. */
+/** The selected track's two markers, a row each: where it is, and the
+ * buttons that put it at the playhead, put the playhead at it, and clear
+ * it. */
 function MarkerControls(): JSX.Element | null {
   const track = useApp((s) =>
     s.timeline?.tracks.find((t) => t.id === s.timeline?.selected),
@@ -449,7 +451,8 @@ function MarkerControls(): JSX.Element | null {
           <span className="text-ink">{track.title || "this track"}</span>
         </div>
       )}
-      <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+      {/* One grid for both rows, so their buttons line up. */}
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]">
         <MarkerRow
           edge="start"
           track={track}
@@ -474,29 +477,29 @@ const MARKER_TEXT: Record<
   {
     name: string;
     set: string;
-    setIcon: IconComponent;
-    preview: string;
-    previewIcon: IconComponent;
+    goTo: string;
+    goToIcon: IconComponent;
     clear: string;
   }
 > = {
   start: {
     name: "Start",
     set: "Set start here",
-    setIcon: Icons.MarkerStart,
-    preview: "Play from start",
-    previewIcon: Icons.PlayFrom,
+    goTo: "Go to start",
+    goToIcon: Icons.GoToStart,
     clear: "Clear start marker",
   },
   end: {
     name: "End",
     set: "Set end here",
-    setIcon: Icons.MarkerEnd,
-    preview: "Play to end",
-    previewIcon: Icons.PlayTo,
+    goTo: "Go to end",
+    goToIcon: Icons.GoToEnd,
     clear: "Clear end marker",
   },
 };
+
+/** A marker's text buttons: halves of their line on a narrow screen. */
+const MARKER_BUTTON_CLASS = "max-sm:flex-1 max-sm:justify-center";
 
 function MarkerRow(props: {
   edge: Edge;
@@ -508,7 +511,7 @@ function MarkerRow(props: {
   const { edge, track, tracks, duration, disabled } = props;
   const actions = useAppActions();
   const text = MARKER_TEXT[edge];
-  const SetIcon = text.setIcon;
+  const GoToIcon = text.goToIcon;
   const at =
     duration === null
       ? null
@@ -517,47 +520,53 @@ function MarkerRow(props: {
         : trackEnd(track, duration);
   const clear =
     duration === null || markerIsClear(tracks, track.id, edge, duration);
-  const preview = () => {
-    if (duration === null) return;
-    const start = trackStart(track);
-    const end = trackEnd(track, duration);
-    if (edge === "start") actions.playTimelineRange(start, null);
-    else {
-      actions.playTimelineRange(Math.max(end - END_PREVIEW_SECS, start), end);
-    }
-  };
   return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-ink-weak w-9 shrink-0 text-xs">{text.name}</span>
+    // A line to a marker; on a narrow screen, its buttons take a second line,
+    // under the rest.
+    <div className="col-span-3 grid grid-cols-subgrid items-center gap-y-1 sm:col-span-5">
+      <span className="text-ink-weak w-9 text-xs">{text.name}</span>
       <span
         data-testid={`timeline-${edge}`}
-        className="text-ink min-w-0 flex-1 truncate text-sm tabular-nums"
+        className="text-ink min-w-0 truncate text-sm tabular-nums"
       >
         {at === null ? "-:--" : formatPosition(at)}
       </span>
-      <button
-        type="button"
-        className={BUTTON_CLASS}
-        disabled={disabled}
-        onClick={() =>
-          actions.setTimelineMarker(track.id, edge, actions.playbackPosition())
-        }
-      >
-        <SetIcon className="size-4" />
-        {text.set}
-      </button>
-      <IconButton
-        icon={text.previewIcon}
-        label={text.preview}
-        disabled={disabled}
-        onClick={preview}
-      />
-      <IconButton
-        icon={Icons.Clear}
-        label={text.clear}
-        disabled={disabled || clear}
-        onClick={() => actions.resetTimelineMarker(track.id, edge)}
-      />
+      <div className="col-span-3 flex gap-1.5 sm:contents">
+        <button
+          type="button"
+          className={cx(BUTTON_CLASS, MARKER_BUTTON_CLASS)}
+          disabled={disabled}
+          onClick={() =>
+            actions.setTimelineMarker(
+              track.id,
+              edge,
+              actions.playbackPosition(),
+            )
+          }
+        >
+          <Icons.SetMarker className="size-4" />
+          {text.set}
+        </button>
+        <button
+          type="button"
+          className={cx(BUTTON_CLASS, MARKER_BUTTON_CLASS)}
+          disabled={at === null}
+          onClick={() => {
+            if (at !== null) actions.seek(at);
+          }}
+        >
+          <GoToIcon className="size-4" />
+          {text.goTo}
+        </button>
+      </div>
+      <span className="col-start-3 row-start-1 flex sm:col-start-auto sm:row-start-auto">
+        <IconButton
+          icon={Icons.Clear}
+          label={text.clear}
+          disabled={disabled || clear}
+          onClick={() => actions.resetTimelineMarker(track.id, edge)}
+        />
+      </span>
     </div>
   );
 }

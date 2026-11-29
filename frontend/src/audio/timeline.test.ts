@@ -156,7 +156,7 @@ describe("adding a track", () => {
     expect(tracks[1]).toMatchObject({ start: 100, end: 250 });
   });
 
-  it("fills a stretch no track covers", () => {
+  it("fills a stretch no track covers, from the playhead on", () => {
     const tracks = addTrackAt(
       [track("a", null, 100, { trackNumber: "3" }), track("b", 200, null)],
       150,
@@ -166,7 +166,7 @@ describe("adding a track", () => {
     )!;
     expect(tracks.map((t) => t.id)).toEqual(["a", "new", "b"]);
     expect(tracks[1]).toMatchObject({
-      start: 100,
+      start: 150,
       end: 200,
       copyOf: "a",
       splitFrom: null,
@@ -175,8 +175,10 @@ describe("adding a track", () => {
   });
 
   it("fills up to the ends of the file with no marker there", () => {
-    const tracks = addTrackAt([track("a", 100, 200)], 250, FILE, "new", "a")!;
-    expect(tracks[1]).toMatchObject({ start: 200, end: null });
+    const after = addTrackAt([track("a", 100, 200)], 250, FILE, "new", "a")!;
+    expect(after[1]).toMatchObject({ start: 250, end: null });
+    const before = addTrackAt([track("a", 100, 200)], 0, FILE, "new", "a")!;
+    expect(before[0]).toMatchObject({ id: "new", start: null, end: 100 });
   });
 
   it("takes after a saved track even when cut from a new one", () => {
@@ -196,6 +198,8 @@ describe("adding a track", () => {
     expect(
       addKindAt([track("a", null, 100), track("b", 100.3, null)], 100.1, FILE),
     ).toBeNull();
+    // Or too little of one left after the playhead.
+    expect(addKindAt(tracks, 99.8, FILE)).toBeNull();
   });
 
   it("numbers each new track after the last tenth taken", () => {
