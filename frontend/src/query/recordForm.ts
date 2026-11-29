@@ -10,6 +10,7 @@
 import type { FieldRef } from "api-client";
 import { isInstantType } from "./timestamps";
 import { pluralOrRaw } from "./entityNames";
+import { APP_TABLES } from "./appTables";
 import {
   identifyingColumns,
   schemaLinks,
@@ -73,6 +74,17 @@ export interface ScalarLinkField extends FieldBase {
   table: string;
   /** The column identifying a record there — `id`, by the FK convention. */
   keyColumn: string;
+  nullable: boolean;
+}
+
+/** A field holding one attachment (`query/attachments.ts`): a column linking to
+ * `/app/attachment`, whose value is the attachment's id (its content's hash),
+ * or null. It's a link like any other in the schema, but the form shows what it
+ * holds as an attachment, never as a record of `app.attachment`: its value is
+ * loaded, edited and saved as a primitive field's is. */
+export interface AttachmentField extends FieldBase {
+  kind: "attachment";
+  column: string;
   nullable: boolean;
 }
 
@@ -141,6 +153,7 @@ export interface ComputedField extends FieldBase {
 export type FormField =
   | PrimitiveField
   | ScalarLinkField
+  | AttachmentField
   | MultiRecordField
   | ContextQueryField
   | ComputedField;
@@ -226,7 +239,16 @@ export function buildFormFields(
       (l) => l.fromTable === tableName && l.fromColumn === column.name,
     );
     const target = link && byName.get(link.toTable);
-    if (link && target) {
+    if (link?.toTable === APP_TABLES.attachment) {
+      // An attachment field: the link is what makes it one (spec §5.2).
+      fields.push({
+        kind: "attachment",
+        key: column.name,
+        label: column.name,
+        column: column.name,
+        nullable: column.nullable,
+      });
+    } else if (link && target) {
       fields.push({
         kind: "scalarLink",
         key: column.name,

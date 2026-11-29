@@ -23,6 +23,7 @@ import { columnMetadataFromAnnotation } from "../query/columns";
 import { setRecordQueryRunner } from "../query/recordData";
 import { querydownTableName } from "../query/schema";
 import type { RecordQuery } from "../query/recordForm";
+import type { AttachmentRow } from "api-client";
 
 const T = (
   name: string,
@@ -376,6 +377,78 @@ export const FIXTURE_APP_SCHEMA_JSON = JSON.stringify({
   ],
 });
 
+/** The ids of the fixture's attachments: 64 hex characters each, as a BLAKE3
+ * hash is, though they're no hash of anything. `cover` is the picture in
+ * `harness/attachments/cover.png`, which the harness's dev server serves for
+ * its content (`vite.config.ts`); `booklet` is a PDF with no content behind
+ * it, and `gone` names no record at all. */
+export const ATTACHMENT_IDS = {
+  cover: "c0ffee".padEnd(64, "0"),
+  booklet: "b00c1e7".padEnd(64, "0"),
+  gone: "dead".padEnd(64, "0"),
+} as const;
+
+/** The records of `app.attachment` the fixture has: the cover (whose
+ * dimensions are left for the picture to tell, as before thumbnails a real
+ * upload's are) and the booklet. */
+export const ATTACHMENTS_FIXTURE: readonly AttachmentRow[] = [
+  {
+    id: ATTACHMENT_IDS.cover,
+    mime: "image/png",
+    size: 1518,
+    width: null,
+    height: null,
+    added: "2016-04-23 19:04:00",
+  },
+  {
+    id: ATTACHMENT_IDS.booklet,
+    mime: "application/pdf",
+    size: 2_400_000,
+    width: null,
+    height: null,
+    added: "2016-04-23 19:04:00",
+  },
+];
+
+/** The fixture's schema once the user has made an attachment field, `cover`,
+ * on `album` (spec §4.1): a column linking to `app.attachment`. For the
+ * stories about attachment fields. Each album's cover is in `TABLE_ROWS`. */
+export const FIXTURE_ATTACHMENT_SCHEMA_JSON = JSON.stringify({
+  tables: [
+    ...(FIXTURE_SCHEMA.tables as { name: string; columns: unknown[] }[]).map(
+      (table) =>
+        table.name === "album"
+          ? {
+              ...table,
+              columns: [
+                ...table.columns,
+                { name: "cover", type: "VARCHAR", nullable: true },
+              ],
+            }
+          : table,
+    ),
+    {
+      ...T(
+        "attachment",
+        [
+          ["id", "VARCHAR"],
+          ["mime", "VARCHAR"],
+          ["size", "BIGINT"],
+          ["width", "INTEGER", true],
+          ["height", "INTEGER", true],
+          ["added", "TIMESTAMP"],
+        ],
+        [["id"]],
+      ),
+      schema: ["app"],
+    },
+  ],
+  links: [
+    ...FIXTURE_SCHEMA.links,
+    L([undefined, "album", "cover"], ["app", "attachment"]),
+  ],
+});
+
 /** One fixture row: column → value, `null` for NULL. */
 type Row = Record<string, string | null>;
 
@@ -405,6 +478,15 @@ const TABLE_ROWS: Record<string, Row[]> = {
     id: `album-${i + 1}`,
     title: "Lemonade",
     year: "2016",
+    // Each state of an attachment field (`FIXTURE_ATTACHMENT_SCHEMA_JSON`):
+    // a picture, a PDF, none, and one gone missing.
+    cover: [
+      ATTACHMENT_IDS.cover,
+      ATTACHMENT_IDS.booklet,
+      null,
+      ATTACHMENT_IDS.gone,
+      ATTACHMENT_IDS.cover,
+    ][i],
   })),
   artist: [
     { id: "artist-1", name: "Beyoncé" },

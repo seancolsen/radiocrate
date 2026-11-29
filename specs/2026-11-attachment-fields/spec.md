@@ -370,8 +370,11 @@ the browser's own viewer has room. Other types have no View action.
 
 **Download** is a link to the content route with a `download` name (§7.2):
 
-- The name is "<record> – <field>": the record's title as the form's header
-  shows it, then the field's label. Example: `Kind of Blue – cover`.
+- The name is "<record> – <field>": the record's title, then the field's
+  label. Example: `Kind of Blue – cover`. The form's header says only "Edit
+  album", so the title is the record's descriptor, as a tab named for a record
+  takes it (`recordDescriptor`: its `name`, else its `title`, else another
+  short text field), and the table's noun when it has none.
 - The server sanitizes the name and adds an extension from the media type, so
   the saved name is `Kind of Blue – cover.jpg`.
 - Nothing about the attachment carries a name. Every download name is made up
@@ -1177,10 +1180,16 @@ Phase 0's are in §3.4.
 
 - `attachment-field/<state>` for each state of §4.2;
 - `attachment-lightbox/image`;
-- `schema-dialogs/new-column-attachment`;
+- `schema-dialog/new-column-attachment` (singular, as the other
+  `schema-dialog/*` stories are);
 - in phase 4, `results/thumbnails-left`, `-right`, `-inline` and `-cover`.
 
-`mockApi.ts` serves a few small canned PNGs for thumbnail URLs.
+The canned picture (`src/dev/harness/attachments/cover.png`) can't come from
+`mockApi.ts`: it patches `fetch`, and an `<img>` never goes through it. The
+dev server serves it instead (`harnessAttachments` in `vite.config.ts`), for
+requests from `harness.html` to the fixture's id, at both the content and the
+thumbnail routes. `mockApi.ts` answers the SQL reading `app.attachment` and
+stands in for the upload (`stubUploadAttachment`).
 
 **E2E**, one journey per phase where the server's answer is what's tested:
 
@@ -1265,6 +1274,42 @@ binary.
 - Stories, snapshots, kitchen sink, and the phase 2 E2E journey.
 
 Done when the E2E journey passes.
+
+**As built** (2026-11-29). Where phase 2 settled what the sections above left
+open, or departs from them:
+
+- **Dimensions before phase 3.** The server records no width or height yet,
+  so the field and the lightbox show the dimensions the picture measured as
+  it loaded (`naturalWidth`), for a record without them.
+- **View** is offered for the images the browser draws (JPEG, PNG, GIF,
+  WebP, AVIF) and for PDFs. BMP and TIFF wait for phase 3's thumbnails.
+- **Records that disagree.** The field reads "N different attachments" and
+  expands, as other varied fields do, into the attachments they hold, each
+  with how many records hold it and "Use this attachment for all records".
+  Upload and Remove aren't offered on it: the form edits a field the records
+  disagree on only through those values (`selectBeyondBulk`).
+- **The field's context menu** has "Remove attachment" and "Copy id", then
+  the column's own entries. Upload, View and Download are buttons in the
+  value.
+- **A refused upload's message** has a × that dismisses it; the next upload
+  clears it too.
+- **Uploads are kept per field** (`FormState.uploads`, by field item id), so
+  two fields can upload at once. Reset and disposing the form abort them.
+- **`formatBytes`** is its own, in decimal units, as the upload limit is
+  given; `log/log.ts`'s counts in binary ones.
+- **Embedded record previews** never pick an attachment field's columns
+  (`cover.mime`) to show.
+- **`linkTargets`** offered tables of every schema, so it now leaves
+  `/app/attachment` out. The Attachment type is disabled on a primary-key
+  column, which can't be nullable.
+- **The E2E browser runs under a UTF-8 locale** (`attachments.spec.ts`):
+  in the container's bare C locale, Chromium names a download whose name
+  holds a non-ASCII character (the en dash) "download", whatever the
+  `Content-Disposition` says.
+- **Phase 3 hooks:** the field's `<img>` and the lightbox's take
+  `contentUrl(id)` in `AttachmentValue.tsx` (`HeldAttachment`,
+  `AttachmentSummary`) and `AttachmentLightbox.tsx`'s `src`. Phase 3 points
+  them at `thumbnailUrl(id, thumbnailRung(…))`.
 
 **3. Thumbnails (backend; dependency change: Sean builds).**
 

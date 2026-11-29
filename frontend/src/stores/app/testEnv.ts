@@ -138,6 +138,9 @@ export function fakeEnv(overrides: Partial<AppEnv> = {}): AppEnv {
     saveTextFile: vi.fn(() => Promise.resolve(true)),
     createPlayer: (events) => new FakePlayer(events),
     describeEnvironment: () => ["Test environment"],
+    uploadAttachment: vi.fn(() =>
+      Promise.reject(new Error("No uploads in store tests")),
+    ),
     ...overrides,
   };
 }

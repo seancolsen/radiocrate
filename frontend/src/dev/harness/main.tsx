@@ -1,6 +1,6 @@
 import { StrictMode, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { installMockApi } from "./mockApi";
+import { installMockApi, stubUploadAttachment } from "./mockApi";
 import { createStores } from "../../stores/createStores";
 import { browserEnv } from "../../stores/env";
 import { StoresProvider, useApp, useStores } from "../../stores/react";
@@ -88,8 +88,13 @@ function UnknownStory() {
 }
 
 // No change stream: the stub backend has nothing to announce, and a story's
-// state is its own to set.
-const stores = createStores({ ...browserEnv(), openChangeStream: undefined });
+// state is its own to set. Uploads are the stub's too: an upload goes out by
+// `XMLHttpRequest`, which the `fetch` patch doesn't see.
+const stores = createStores({
+  ...browserEnv(),
+  openChangeStream: undefined,
+  uploadAttachment: stubUploadAttachment,
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,4 +1,6 @@
-import type { AppVersion, DmlResult } from "api-client";
+import { tableFromJSON, tableToIPC } from "apache-arrow";
+import type { AppVersion, AttachmentRow, DmlResult } from "api-client";
+import { ATTACHMENTS_FIXTURE } from "../recordFixture";
 import {
   PRESETS_FIXTURE,
   SOURCES_FIXTURE,
@@ -96,6 +98,54 @@ function rpcResult(method: string, params: unknown): unknown {
   }
 }
 
+/** How the stub answers an upload (`AppEnv.uploadAttachment`, which the
+ * harness hands its stores in place of the real one): with the fixture's
+ * cover, at once; or held at `progress`, forever, for the story about the
+ * upload under way; or refused with `error`. */
+let uploadStub:
+  | { kind: "answer" }
+  | { kind: "hold"; progress: number }
+  | { kind: "refuse"; error: string } = { kind: "answer" };
+
+/** Makes every subsequent upload hang at `progress` (0–1) of the way. */
+export function holdUploads(progress: number): void {
+  uploadStub = { kind: "hold", progress };
+}
+
+/** Makes every subsequent upload fail with `error`. */
+export function refuseUploads(error: string): void {
+  uploadStub = { kind: "refuse", error };
+}
+
+/** The harness's upload: no request, just the answer the story asked for. */
+export function stubUploadAttachment(
+  content: Blob,
+  onProgress: (sent: number, total: number) => void,
+  signal: AbortSignal,
+): Promise<AttachmentRow> {
+  const stub = uploadStub;
+  return new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () =>
+      reject(new DOMException("The upload was cancelled.", "AbortError")),
+    );
+    if (stub.kind === "refuse") reject(new Error(stub.error));
+    else if (stub.kind === "hold") {
+      onProgress(Math.round(content.size * stub.progress), content.size);
+    } else resolve(ATTACHMENTS_FIXTURE[0]);
+  });
+}
+
+/** The answer to the SQL reading `app.attachment` (`api/attachment.ts`): the
+ * fixture's records that the query names, as Arrow, which is what the query
+ * route answers. `undefined` for any other SQL. */
+function attachmentRows(sql: string): Uint8Array | undefined {
+  if (!/from app\.attachment/.test(sql)) return undefined;
+  const rows = ATTACHMENTS_FIXTURE.filter((row) => sql.includes(`'${row.id}'`));
+  // An empty table still needs its columns, which JSON alone can't give it.
+  if (rows.length === 0) return undefined;
+  return tableToIPC(tableFromJSON(rows.map((row) => ({ ...row }))));
+}
+
 /** Points the app's two endpoints at the fixtures for the rest of the page's
  * life. `/api/query` — the SQL runner behind introspection and every compiled
  * query — answers empty: stories seed the results they show directly, and a
@@ -133,7 +183,10 @@ export function installMockApi(): void {
         headers: { "content-type": "application/json" },
       });
     }
-    if (url.includes("/api/query")) return new Response("");
+    if (url.includes("/api/query")) {
+      const answer = attachmentRows(String(init?.body ?? ""));
+      return new Response(answer ? (answer.slice().buffer as ArrayBuffer) : "");
+    }
     if (/\/api\/tracks\/[^/]+\/waveform/.test(url)) {
       return new Response(stubWaveform(STUB_WAVEFORM_SECS));
     }

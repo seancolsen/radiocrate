@@ -32,6 +32,7 @@ import IconButton from "./ui/IconButton";
 import { Menu, MenuItem, MenuSeparator } from "./ui/Menu";
 import ScrollArea from "./ui/ScrollArea";
 import SidebarResizeHandle from "./ui/SidebarResizeHandle";
+import { loadAttachments } from "../api/attachment";
 import { cx } from "./ui/cx";
 import { usePersistentSidebar } from "./ui/usePersistentSidebar";
 
@@ -445,6 +446,10 @@ function PanelForm(props: {
           stores.app.actions.openContextualQueryTab(tabId, queryId, value),
         computedColumns: {
           list: () => stores.app.store.getState().computedColumns.data,
+        },
+        attachments: {
+          load: loadAttachments,
+          upload: stores.env.uploadAttachment,
         },
         // The save is a write *from* result rows, so it goes through the
         // store: what it changed is read back into the rows the editor was

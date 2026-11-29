@@ -1499,6 +1499,31 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
+  test(`schema-dialog/new-column-attachment - ${colorScheme}`, async ({
+    page,
+  }) => {
+    await openStory(page, "schema-dialog/new-column-attachment", colorScheme);
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name").fill("poster");
+    // Never a target to link to: Attachment is chosen as a type.
+    await expect(
+      dialog.getByLabel("Links to").getByRole("option", { name: /attachment/ }),
+    ).toHaveCount(0);
+    await dialog.getByLabel("Type").selectOption("Attachment");
+    await expect(dialog.getByLabel("Type")).toHaveValue("attachment");
+    await expect(dialog.getByLabel("Links to")).toHaveCount(0);
+    await expect(dialog.getByLabel("Default")).toHaveCount(0);
+    await expect(
+      dialog.getByRole("checkbox", { name: "Required" }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "Add column" }),
+    ).toBeEnabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("schema-dialog/new-column-attachment", colorScheme),
+    );
+  });
+
   test(`schema-dialog/edit-column - ${colorScheme}`, async ({ page }) => {
     await openStory(page, "schema-dialog/edit-column", colorScheme);
     const dialog = page.getByRole("dialog");

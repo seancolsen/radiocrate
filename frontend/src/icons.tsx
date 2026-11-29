@@ -109,6 +109,15 @@ import FieldBoolean from "~icons/material-symbols/check-box";
 import FieldOther from "~icons/material-symbols/data-object";
 import FieldQuery from "~icons/material-symbols/saved-search";
 import FieldComputed from "~icons/material-symbols/function";
+import Attachment from "~icons/material-symbols/attach-file";
+import Upload from "~icons/material-symbols/upload";
+import ViewAttachment from "~icons/material-symbols/open-in-full";
+import AttachmentImage from "~icons/material-symbols/image";
+import AttachmentPdf from "~icons/material-symbols/picture-as-pdf";
+import AttachmentVideo from "~icons/material-symbols/video-file";
+import AttachmentText from "~icons/material-symbols/description";
+import AttachmentGeneric from "~icons/material-symbols/draft";
+import AttachmentMissing from "~icons/material-symbols/broken-image";
 import LightMode from "~icons/material-symbols/light-mode";
 import DarkMode from "~icons/material-symbols/dark-mode";
 import SystemTheme from "~icons/material-symbols/settings-brightness";
@@ -272,6 +281,16 @@ export const Icons = {
   FieldOther, // record editor: a field of any other type
   FieldQuery, // record editor: a contextual query's field
   FieldComputed, // record editor: a computed column's field
+  Attachment, // a paperclip: an attachment field (Data structure page, record editor)
+  Upload, // record editor: upload into an attachment field ("Upload…", "Replace…")
+  ViewAttachment, // record editor: view an attachment (the lightbox, or a PDF's tab)
+  AttachmentImage, // record editor: an image attachment with nothing to draw
+  AttachmentPdf, // record editor: a PDF attachment
+  AttachmentAudio: AudioFile, // record editor: an audio attachment
+  AttachmentVideo, // record editor: a video attachment
+  AttachmentText, // record editor: a text attachment
+  AttachmentGeneric, // record editor: an attachment of any other type
+  AttachmentMissing, // record editor: an attachment gone missing
   LightMode, // Settings footer: Light theme option
   DarkMode, // Settings footer: Dark theme option
   SystemTheme, // Settings footer: System theme option

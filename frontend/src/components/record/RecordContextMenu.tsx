@@ -210,6 +210,19 @@ function menuEntries(
       clear,
     ];
   }
+  // An attachment field's uploads, views and downloads are buttons in its
+  // value; what's left for the menu is taking it out, and its id.
+  if (field.kind === "attachment") {
+    return [
+      {
+        icon: Icons.Clear,
+        label: "Remove attachment",
+        disabled: blocked || value === null || value === "",
+        run: () => model.clearField(recordId, field),
+      },
+      { ...copy, label: "Copy id" },
+    ];
+  }
   // A primary key is issued by the database, not the user — nothing here
   // offers to change it, only to read it.
   if (field.kind === "primitive" && field.readOnly) return [copy];
@@ -271,7 +284,9 @@ export default function RecordContextMenu(props: {
       return selectComputedValue(s, recordId, fieldKey);
     }
     return target &&
-      (target.kind === "primitive" || target.kind === "scalarLink")
+      (target.kind === "primitive" ||
+        target.kind === "scalarLink" ||
+        target.kind === "attachment")
       ? selectSharedValue(s, recordId, target.column)
       : undefined;
   });
@@ -312,7 +327,9 @@ export default function RecordContextMenu(props: {
     open.target.kind === "field" &&
     field &&
     table !== undefined &&
-    (field.kind === "primitive" || field.kind === "scalarLink")
+    (field.kind === "primitive" ||
+      field.kind === "scalarLink" ||
+      field.kind === "attachment")
   ) {
     const column = field.column;
     const locked = isColumnLocked(table, column);

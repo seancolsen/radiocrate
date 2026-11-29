@@ -33,6 +33,9 @@ export interface Stores {
   menus: MenusStoreBundle;
   commands: CommandsStoreBundle;
   update: UpdateStoreBundle;
+  /** The browser environment the stores were built over, for what a component
+   * hands on to a model of its own (a record form's uploads). */
+  env: AppEnv;
   /** Tears down everything `createStores()` installed: the cross-store
    * subscriptions below, the global keydown, visibility and logging
    * listeners, and the app store's own `dispose` (the "system" theme
@@ -345,5 +348,14 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     app.dispose();
   }
 
-  return { app, forms, recordExpansion, menus, commands, update, dispose };
+  return {
+    app,
+    forms,
+    recordExpansion,
+    menus,
+    commands,
+    update,
+    env,
+    dispose,
+  };
 }

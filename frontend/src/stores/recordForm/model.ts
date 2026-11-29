@@ -44,6 +44,7 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 import {
   dml,
+  type AttachmentRow,
   type ComputedColumnRow,
   type DmlOperation,
   type DmlResult,
@@ -59,6 +60,7 @@ import {
 import {
   buildFormFields,
   fieldRef,
+  type AttachmentField,
   isDataField,
   keySignature,
   keyConditions,
@@ -255,6 +257,22 @@ export interface RecordFormOptions {
    * defines them). A change reaches the form through `syncComputedColumns`. Absent,
    * records have none. */
   computedColumns?: ComputedColumnSource;
+  /** How the form reads the records of the attachments its fields hold, and
+   * uploads into them. Absent, attachment fields show the ids they hold and
+   * take no uploads. */
+  attachments?: AttachmentSource;
+}
+
+/** Where attachments come from and go to (see `RecordFormOptions.attachments`):
+ * their records, read by id (`api/attachment.ts`), and the upload
+ * (`AppEnv.uploadAttachment`). */
+export interface AttachmentSource {
+  load: (ids: readonly string[]) => Promise<Map<string, AttachmentRow>>;
+  upload: (
+    content: Blob,
+    onProgress: (sent: number, total: number) => void,
+    signal: AbortSignal,
+  ) => Promise<AttachmentRow>;
 }
 
 /** Whether a change reaching the form came from another device (live
@@ -475,6 +493,17 @@ export interface RecordFormActions {
    * link goes to NULL (a scalar link dropping the record it pointed at with it);
    * a multi-record field drops every record under it. */
   clearField: (recordId: string, field: FormField) => void;
+  /** Upload `content` into attachment field `fieldKey`, starting now: the field
+   * shows the upload's progress, and once it lands, holds the new attachment's
+   * id as an unsaved edit, on every record the node stands for. Discarding the
+   * form leaves the attachment for collection (spec §9). A refused upload leaves
+   * the value as it was and says why under the field. Replaces an upload
+   * already under way there. */
+  uploadAttachment: (recordId: string, fieldKey: string, content: Blob) => void;
+  /** Stop an upload into attachment field `fieldKey`, leaving its value. */
+  cancelUpload: (recordId: string, fieldKey: string) => void;
+  /** Dismiss why an upload into attachment field `fieldKey` was refused. */
+  dismissUploadError: (recordId: string, fieldKey: string) => void;
   /** Drop one record from a multi-record field, likewise ephemerally. */
   removeChild: (
     recordId: string,
@@ -562,7 +591,7 @@ export interface RecordFormActions {
    * the form is saved, and then for every record the form is on. */
   useValueForAll: (
     recordId: string,
-    field: PrimitiveField | ScalarLinkField,
+    field: PrimitiveField | ScalarLinkField | AttachmentField,
     value: string | null,
   ) => void;
 
@@ -1138,7 +1167,9 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     const shown = node.fields.filter(
       (field) =>
         !(
-          (field.kind === "primitive" || field.kind === "scalarLink") &&
+          (field.kind === "primitive" ||
+            field.kind === "scalarLink" ||
+            field.kind === "attachment") &&
           node.concealed?.includes(field.column)
         ),
     );
@@ -1314,11 +1345,51 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
       });
       loadScalarEmbeds(id);
       void loadComputed(id);
+      void loadAttachmentRecords(id);
       restoreFields(id);
     } catch (err) {
       if (tokens.get(id) !== token) return;
       patchRecord(id, { status: "error", error: errorMessage(err) });
     }
+  };
+
+  /** Reads the records of the attachments a node's attachment fields hold
+   * that the form hasn't read yet, all in one request. An id with no record
+   * is noted as one (`null`), which the field shows as missing. A read that
+   * fails leaves them unread, and the fields show what they can without. */
+  const loadAttachmentRecords = async (id: string) => {
+    const source = opts.attachments;
+    const node = get().records[id];
+    if (!source || !node) return;
+    const known = get().attachments;
+    const ids = new Set<string>();
+    for (const field of node.fields) {
+      if (field.kind !== "attachment") continue;
+      for (const value of node.values[field.column] ?? []) {
+        if (value != null && value !== "" && !(value in known)) ids.add(value);
+      }
+    }
+    if (ids.size === 0) return;
+    try {
+      const rows = await source.load([...ids]);
+      set((s) => {
+        for (const attachment of ids) {
+          // An upload's answer may have landed meanwhile; it's as fresh.
+          if (attachment in s.attachments) continue;
+          s.attachments[attachment] = rows.get(attachment) ?? null;
+        }
+      });
+    } catch {
+      // Unread, the field still shows that it holds an attachment.
+    }
+  };
+
+  /** The upload under way into each attachment field, by field item id: how
+   * it's cancelled. Kept here rather than in state, being no value. */
+  const uploads = new Map<string, AbortController>();
+  const abortUploads = () => {
+    for (const controller of uploads.values()) controller.abort();
+    uploads.clear();
   };
 
   /** Reads what a node's computed columns come to for its records, in a query
@@ -2232,6 +2303,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
       for (const field of parent.fields) {
         if (
           field.kind === "primitive" ||
+          field.kind === "attachment" ||
           field.kind === "contextQuery" ||
           field.kind === "computed"
         ) {
@@ -2444,7 +2516,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
    * distinct values didn't — a record just picked for some of them. */
   const takeValueForAll = (
     recordId: string,
-    field: PrimitiveField | ScalarLinkField,
+    field: PrimitiveField | ScalarLinkField | AttachmentField,
     value: string | null,
     preview?: EmbedNode,
   ) => {
@@ -2560,6 +2632,7 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     },
     getSummary: () => selectFormSummary(get()),
     dispose: () => {
+      abortUploads();
       for (const timer of embedRefreshes.values()) clearTimeout(timer);
       embedRefreshes.clear();
       for (const timer of contextRefreshes.values()) clearTimeout(timer);
@@ -3011,7 +3084,12 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
     reset: () => {
       if (get().saving) return;
       anchor = null;
-      set(rootState());
+      // An upload under way would land in a form that's no longer expecting
+      // it. What reached the store is left for collection.
+      abortUploads();
+      // The attachments read so far are still what they were.
+      const { attachments } = get();
+      set({ ...rootState(), attachments });
       started = true;
       noteComputedRows();
       startRoot();
@@ -3162,6 +3240,71 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
       }
       setExpandedItem(itemId, false);
     },
+    uploadAttachment: (recordId, fieldKey, content) => {
+      const source = opts.attachments;
+      const field = selectFieldOf(get(), recordId, fieldKey);
+      if (!source || field?.kind !== "attachment") return;
+      const itemId = fieldItemId(recordId, fieldKey);
+      uploads.get(itemId)?.abort();
+      const controller = new AbortController();
+      uploads.set(itemId, controller);
+      const current = () => uploads.get(itemId) === controller;
+      set((s) => {
+        s.uploads[itemId] = {
+          status: "uploading",
+          sent: 0,
+          total: content.size,
+        };
+      });
+      source
+        .upload(
+          content,
+          (sent, total) => {
+            if (!current()) return;
+            set((s) => {
+              s.uploads[itemId] = { status: "uploading", sent, total };
+            });
+          },
+          controller.signal,
+        )
+        .then(
+          (row) => {
+            if (!current()) return;
+            uploads.delete(itemId);
+            set((s) => {
+              s.attachments[row.id] = row;
+              delete s.uploads[itemId];
+            });
+            // The record may have gone meanwhile (a Reset, a collapse that
+            // dropped it); then there's nothing to set.
+            if (!get().records[recordId]) return;
+            setColumn(recordId, field.column, row.id);
+          },
+          (err: unknown) => {
+            if (!current()) return;
+            uploads.delete(itemId);
+            set((s) => {
+              if (err instanceof DOMException && err.name === "AbortError") {
+                delete s.uploads[itemId];
+              } else {
+                s.uploads[itemId] = {
+                  status: "failed",
+                  error: errorMessage(err),
+                };
+              }
+            });
+          },
+        );
+    },
+    cancelUpload: (recordId, fieldKey) => {
+      uploads.get(fieldItemId(recordId, fieldKey))?.abort();
+    },
+    dismissUploadError: (recordId, fieldKey) =>
+      set((s) => {
+        const itemId = fieldItemId(recordId, fieldKey);
+        if (s.uploads[itemId]?.status === "failed") delete s.uploads[itemId];
+      }),
+
     removeChild: (recordId, field, childRecordId) =>
       removeChildren(recordId, field, [childRecordId]),
     removeChildren,

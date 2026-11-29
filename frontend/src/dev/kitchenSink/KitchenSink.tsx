@@ -21,6 +21,10 @@ import FieldLabel from "../../components/record/FieldLabel";
 import TableChip from "../../components/structure/TableChip";
 import LockMark from "../../components/structure/LockMark";
 import ModifiedStar from "../../components/record/ModifiedStar";
+import {
+  DROP_TARGET_CLASS,
+  UploadProgress,
+} from "../../components/record/AttachmentValue";
 import EmbeddedRecord from "../../components/record/EmbeddedRecord";
 import {
   FindReplacePanel,
@@ -223,6 +227,16 @@ const FIELDS: readonly { caption: string; field: FormField }[] = [
       column: "album",
       table: "album",
       keyColumn: "id",
+      nullable: true,
+    },
+  },
+  {
+    caption: "attachment",
+    field: {
+      kind: "attachment",
+      key: "cover",
+      label: "cover",
+      column: "cover",
       nullable: true,
     },
   },
@@ -667,6 +681,24 @@ function Surfaces(): JSX.Element {
           </Specimen>
           <Specimen caption="drop line">
             <div className="bg-accent h-0.5 w-24 rounded-full" />
+          </Specimen>
+          {/* An attachment field's value (AttachmentValue): an upload under
+              way, content dragged over the field, and an attachment gone. */}
+          <Specimen caption="upload progress">
+            <span className="flex w-40">
+              <UploadProgress sent={42} total={100} />
+            </span>
+          </Specimen>
+          <Specimen caption="attachment drop target">
+            <span className={cx("flex items-center px-1", DROP_TARGET_CLASS)}>
+              <span className="control text-ink-weak">No attachment</span>
+            </span>
+          </Specimen>
+          <Specimen caption="attachment missing">
+            <span className="flex items-center gap-1">
+              <Icons.AttachmentMissing className="text-danger size-5 shrink-0" />
+              <span className="control text-danger">Attachment missing</span>
+            </span>
           </Specimen>
           <Specimen caption="row swipe band">
             <div className="bg-accent text-panel px-4 py-2 text-sm">Edit</div>

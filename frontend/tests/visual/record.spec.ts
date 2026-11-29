@@ -345,6 +345,101 @@ for (const colorScheme of SCHEMES) {
       snapshot("embedded-record/annotated", colorScheme),
     );
   });
+
+  // An album's attachment field, `cover`, in each state it shows by itself
+  // (spec §4.2), each waited for by what it says.
+  for (const [state, says] of [
+    ["empty", "No attachment"],
+    // The dimensions are measured off the picture as it loads.
+    ["image", "240 × 240"],
+    ["other", "PDF document"],
+    ["missing", "Attachment missing"],
+  ] as const) {
+    test(`attachment-field/${state} - ${colorScheme}`, async ({ page }) => {
+      const story = `attachment-field/${state}`;
+      const stage = await openStory(page, story, colorScheme);
+      await expect(stage.getByTestId("attachment-value")).toContainText(says);
+      await expect(stage).toHaveScreenshot(snapshot(story, colorScheme));
+    });
+  }
+
+  // An upload under way, which the stub holds at 42%, with its Cancel.
+  test(`attachment-field/uploading - ${colorScheme}`, async ({ page }) => {
+    const story = "attachment-field/uploading";
+    const stage = await openStory(page, story, colorScheme);
+    await expect(stage.getByText("No attachment")).toBeVisible();
+    await chooseContent(stage);
+    await expect(stage.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "42",
+    );
+    await expect(
+      stage.getByRole("button", { name: "Cancel upload" }),
+    ).toBeVisible();
+    await expect(stage).toHaveScreenshot(snapshot(story, colorScheme));
+  });
+
+  // An upload the server refused for its size: the value as it was, and why
+  // under the field.
+  test(`attachment-field/upload-failed - ${colorScheme}`, async ({ page }) => {
+    const story = "attachment-field/upload-failed";
+    const stage = await openStory(page, story, colorScheme);
+    await expect(stage.getByText("No attachment")).toBeVisible();
+    await chooseContent(stage);
+    await expect(stage.getByRole("alert")).toHaveText(
+      "Too large to upload: the server takes up to 100 MB",
+    );
+    await expect(stage).toHaveScreenshot(snapshot(story, colorScheme));
+  });
+
+  // Two albums with different covers: how many, opened out into each with
+  // the paint roller that gives it to both.
+  test(`attachment-field/varied - ${colorScheme}`, async ({ page }) => {
+    const story = "attachment-field/varied";
+    const stage = await openStory(page, story, colorScheme);
+    await expect(stage.getByText("2 different attachments")).toBeVisible();
+    await stage.getByRole("button", { name: "Expand cover" }).click();
+    await expect(
+      stage.getByRole("button", {
+        name: "Use this attachment for all records",
+      }),
+    ).toHaveCount(2);
+    await expect(stage.getByText("PDF document · 2.4 MB")).toBeVisible();
+    await picturesLoaded(stage);
+    await expect(stage).toHaveScreenshot(snapshot(story, colorScheme));
+  });
+
+  // An image in the lightbox, which portals itself over the viewport.
+  test(`attachment-lightbox/image - ${colorScheme}`, async ({ page }) => {
+    const story = "attachment-lightbox/image";
+    await openStory(page, story, colorScheme, { width: 640, height: 480 });
+    const lightbox = page.getByRole("dialog", { name: "Lemonade – cover" });
+    await expect(lightbox).toContainText("PNG image · 1.5 KB · 240 × 240");
+    await expect(lightbox).toHaveScreenshot(snapshot(story, colorScheme));
+  });
+}
+
+/** Chooses some content for the attachment field in `stage`, as the browser's
+ * file picker would hand it over. */
+async function chooseContent(stage: Locator) {
+  await stage.locator('input[type="file"]').setInputFiles({
+    name: "cover.png",
+    mimeType: "image/png",
+    buffer: Buffer.alloc(2000),
+  });
+}
+
+/** Waits for every picture in `stage` to have loaded. */
+async function picturesLoaded(stage: Locator) {
+  await expect
+    .poll(() =>
+      stage
+        .locator("img")
+        .evaluateAll((imgs) =>
+          imgs.every((img) => (img as HTMLImageElement).naturalWidth > 0),
+        ),
+    )
+    .toBe(true);
 }
 
 test("an embedded record's relative time keeps counting on a still page", async ({

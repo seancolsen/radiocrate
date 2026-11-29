@@ -16,6 +16,7 @@
 // Framework-free on purpose (no zustand, no immer): `record/formSave.ts`, a
 // framework-free module, reads these node types.
 
+import type { AttachmentRow } from "api-client";
 import type { ColumnMetadata } from "../../query/columns";
 import type { Section } from "../../query/definition";
 import type { EmbedPreview } from "../../query/embedPreview";
@@ -112,6 +113,13 @@ export interface ListNode {
    * is the change that belongs to no single one of them. */
   dirty: boolean;
 }
+
+/** An upload into an attachment field (`RecordFormActions.uploadAttachment`):
+ * on its way, with how much of it has gone, or refused, with why. One that
+ * lands leaves nothing here: the field holds the new attachment's id. */
+export type AttachmentUpload =
+  | { status: "uploading"; sent: number; total: number }
+  | { status: "failed"; error: string };
 
 /** One embedded record's preview: the cells the widget lays out. */
 export interface EmbedNode {
@@ -274,6 +282,15 @@ export interface FormState {
   /** The computed column the user has asked to remove, awaiting their
    * confirmation, or null. */
   removingComputed: { table: string; name: string } | null;
+  /** The records of the attachments the form's attachment fields hold, by id
+   * (`api/attachment.ts`): what such a field shows of one, its type, size and
+   * dimensions. `null` for an id with no record, which is an attachment gone
+   * missing. Read as the records holding them load, and added to by each
+   * upload's answer. */
+  attachments: Record<string, AttachmentRow | null>;
+  /** The uploads into attachment fields under way or refused, by field item id
+   * (`fieldItemId`). */
+  uploads: Record<string, AttachmentUpload>;
   /** Whether a save is in flight. */
   saving: boolean;
   /** Why the last save failed, or null. The form keeps the changes it couldn't
@@ -336,6 +353,8 @@ export function initialFormState(): FormState {
     removing: null,
     addingComputed: false,
     removingComputed: null,
+    attachments: {},
+    uploads: {},
     saving: false,
     saveError: null,
     changedElsewhere: false,

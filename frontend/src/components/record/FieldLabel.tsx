@@ -31,6 +31,9 @@ export function fieldAppearance(field: FormField): {
   if (field.kind === "computed") {
     return { icon: Icons.FieldComputed, tint: "bg-field-computed" };
   }
+  if (field.kind === "attachment") {
+    return { icon: Icons.Attachment, tint: "bg-field-other" };
+  }
   switch (field.valueType) {
     case "text":
       return { icon: Icons.FieldText, tint: "bg-field-text" };

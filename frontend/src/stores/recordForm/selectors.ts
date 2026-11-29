@@ -7,6 +7,7 @@
 // `selectFormSummary`, which builds a fresh object (state management rule 2) —
 // the forms store compares it shallowly, and nothing renders from it directly.
 
+import type { AttachmentRow } from "api-client";
 import type { Section } from "../../query/definition";
 import { isFieldHidden, type MetadataByTable } from "../../query/fieldMetadata";
 import {
@@ -28,6 +29,7 @@ import {
   type ColumnValues,
   type SharedValue,
 } from "../../record/formValues";
+import { recordDescriptor } from "../../query/tabNames";
 import type { RecordFormSummary } from "../forms";
 import type {
   DistinctEdit,
@@ -272,6 +274,8 @@ export function selectFieldExpandable(
   // hold, whichever kind it is — that list is the only way such a field gets a
   // value at all, so it always opens.
   if (selectListsDistinct(s, recordId, field.column)) return true;
+  // Otherwise an attachment field shows all it holds in its row.
+  if (field.kind === "attachment") return false;
   if (field.kind === "scalarLink") {
     return selectHasLinkedRecord(s, recordId, field);
   }
@@ -606,3 +610,31 @@ export function selectHasHiddenFields(
 /** Whether any field or record in the form is expanded. */
 export const selectAnyExpanded = (s: FormState): boolean =>
   Object.values(s.expanded).some(Boolean);
+
+/** A short text describing record `recordId` by its own text fields (its name,
+ * its title, …), as a tab named for it would read: what an attachment
+ * downloaded from it is named for. `undefined` when there's none, or when the
+ * node stands for several records. */
+export function selectRecordDescriptor(
+  s: FormState,
+  recordId: string,
+): string | undefined {
+  const node = s.records[recordId];
+  if (!node || node.keys.length !== 1) return undefined;
+  return recordDescriptor(
+    node.fields.flatMap((f) =>
+      f.kind === "primitive" && f.valueType === "text"
+        ? [{ column: f.column, value: node.values[f.column]?.[0] ?? null }]
+        : [],
+    ),
+  );
+}
+
+/** The record of attachment `id`, once the form has read it: `null` for one
+ * with no record, `undefined` while it's unread. */
+export function selectAttachment(
+  s: FormState,
+  id: string,
+): AttachmentRow | null | undefined {
+  return s.attachments[id];
+}

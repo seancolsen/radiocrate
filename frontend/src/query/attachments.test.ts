@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import {
+  attachmentKind,
+  contentUrl,
+  downloadName,
+  formatBytes,
+  formatDimensions,
+  isAttachmentColumn,
+  isAttachmentId,
+  isDrawableImage,
+  mimeLabel,
+  THUMBNAIL_RUNGS,
+  thumbnailRung,
+  thumbnailUrl,
+  tooLargeMessage,
+  viewMode,
+} from "./attachments";
+
+const ID = "9c41".padEnd(64, "e");
+
+describe("isAttachmentColumn", () => {
+  it("holds for a column linking to /app/attachment, and only that", () => {
+    const column = { name: "cover", type: "VARCHAR", nullable: true };
+    expect(isAttachmentColumn({ ...column, link: "/app/attachment" })).toBe(
+      true,
+    );
+    expect(isAttachmentColumn({ ...column, link: "album" })).toBe(false);
+    expect(isAttachmentColumn(column)).toBe(false);
+  });
+});
+
+describe("isAttachmentId", () => {
+  it("takes 64 lowercase hex characters", () => {
+    expect(isAttachmentId(ID)).toBe(true);
+    expect(isAttachmentId(ID.toUpperCase())).toBe(false);
+    expect(isAttachmentId(ID.slice(1))).toBe(false);
+    expect(isAttachmentId(`${ID.slice(1)}g`)).toBe(false);
+  });
+});
+
+describe("thumbnailRung", () => {
+  it("rounds up to the ladder, and stops at its top", () => {
+    expect(thumbnailRung(1)).toBe(32);
+    expect(thumbnailRung(32)).toBe(32);
+    expect(thumbnailRung(33)).toBe(64);
+    // A 64 px box on a 1.5× screen.
+    expect(thumbnailRung(64 * 1.5)).toBe(128);
+    expect(thumbnailRung(2048)).toBe(2048);
+    expect(thumbnailRung(5000)).toBe(2048);
+  });
+
+  it("rounds a fraction of a pixel up before it compares", () => {
+    expect(thumbnailRung(64.2)).toBe(128);
+  });
+
+  it("is the ladder the server makes", () => {
+    expect(THUMBNAIL_RUNGS).toEqual([32, 64, 128, 256, 512, 1024, 2048]);
+  });
+});
+
+describe("URLs", () => {
+  it("names a thumbnail by its id and rung", () => {
+    expect(thumbnailUrl(ID, 128)).toBe(
+      `/api/attachments/${ID}/thumbnail?size=128`,
+    );
+  });
+
+  it("serves the content in place, or as a download under a name", () => {
+    expect(contentUrl(ID)).toBe(`/api/attachments/${ID}/content`);
+    expect(contentUrl(ID, "Kind of Blue – cover")).toBe(
+      `/api/attachments/${ID}/content?download=Kind%20of%20Blue%20%E2%80%93%20cover`,
+    );
+  });
+});
+
+describe("downloadName", () => {
+  it("is the record's title, then the field's label", () => {
+    expect(downloadName("Kind of Blue", "cover")).toBe("Kind of Blue – cover");
+  });
+
+  it("is the field's label alone for a record with no title", () => {
+    expect(downloadName("  ", "cover")).toBe("cover");
+  });
+});
+
+describe("what an attachment is", () => {
+  it("draws only the types a browser draws itself", () => {
+    for (const mime of [
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      "image/webp",
+      "image/avif",
+    ]) {
+      expect(isDrawableImage(mime)).toBe(true);
+    }
+    expect(isDrawableImage("image/tiff")).toBe(false);
+    expect(isDrawableImage("application/pdf")).toBe(false);
+  });
+
+  it("views an image in the lightbox, a PDF in a tab, and nothing else", () => {
+    expect(viewMode("image/png")).toBe("lightbox");
+    expect(viewMode("application/pdf")).toBe("tab");
+    expect(viewMode("image/tiff")).toBeNull();
+    expect(viewMode("audio/flac")).toBeNull();
+  });
+
+  it("picks an icon's kind from the type", () => {
+    expect(attachmentKind("image/tiff")).toBe("image");
+    expect(attachmentKind("application/pdf")).toBe("pdf");
+    expect(attachmentKind("audio/flac")).toBe("audio");
+    expect(attachmentKind("video/webm")).toBe("video");
+    expect(attachmentKind("text/plain")).toBe("text");
+    expect(attachmentKind("application/zip")).toBe("generic");
+  });
+
+  it("names the type in words", () => {
+    expect(mimeLabel("image/jpeg")).toBe("JPEG image");
+    expect(mimeLabel("application/pdf")).toBe("PDF document");
+    expect(mimeLabel("image/x-icon")).toBe("Image");
+    expect(mimeLabel("audio/x-aiff")).toBe("Audio");
+    expect(mimeLabel("application/octet-stream")).toBe("Binary data");
+    expect(mimeLabel("application/x-foo")).toBe("application/x-foo");
+  });
+});
+
+describe("formatBytes", () => {
+  it("counts in decimal units, as the upload limit is given", () => {
+    expect(formatBytes(1)).toBe("1 byte");
+    expect(formatBytes(640)).toBe("640 bytes");
+    expect(formatBytes(1518)).toBe("1.5 KB");
+    expect(formatBytes(12_400)).toBe("12 KB");
+    expect(formatBytes(2_400_000)).toBe("2.4 MB");
+    expect(formatBytes(100_000_000)).toBe("100 MB");
+    expect(formatBytes(3_000_000_000)).toBe("3 GB");
+  });
+});
+
+describe("messages", () => {
+  it("writes an image's dimensions", () => {
+    expect(formatDimensions(1200, 800)).toBe("1200 × 800");
+  });
+
+  it("says what the server takes when content is too large", () => {
+    expect(tooLargeMessage(100_000_000)).toBe(
+      "Too large to upload: the server takes up to 100 MB",
+    );
+  });
+});

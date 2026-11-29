@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type JSX, type MouseEvent } from "react";
 import type { ColumnSummary, FieldRef } from "api-client";
 import { Icons } from "../../icons";
+import { isAttachmentColumn } from "../../query/attachments";
 import { isComputedCustomized } from "../../query/computedColumns";
 import {
   contextKeyColumn,
@@ -138,8 +139,9 @@ function ComputedNote(props: { table: string; name: string }): JSX.Element {
 }
 
 /** One field: its label as the record editor draws it, what kind of field it
- * is, and for a column its type (a long one compacted, whole in its tooltip)
- * and what `SUMMARIZE` found in it. A contextual query's and a related-records
+ * is, and for a column its type (a long one compacted, whole in its tooltip;
+ * an attachment field's is Attachment, with its paperclip) and what
+ * `SUMMARIZE` found in it. A contextual query's and a related-records
  * field's open into their query's editor, and a computed column's into its
  * expression's; a column has nothing to open into. */
 function FieldNode(props: {
@@ -151,6 +153,8 @@ function FieldNode(props: {
   locked: boolean;
   /** A column's type. */
   type: string | undefined;
+  /** Whether the field is an attachment field, whose type is Attachment. */
+  attachment: boolean;
   /** A column's statistics, once they're read, and the rows they're of. */
   stats: ColumnSummary | undefined;
   rowCount: number;
@@ -177,14 +181,22 @@ function FieldNode(props: {
           <span className="text-ink-weak shrink-0 text-[10px] font-semibold tracking-wider uppercase">
             {FIELD_KIND_LABELS[kind]}
           </span>
-          {kind === "column" && props.type !== undefined && (
-            <span
-              className="text-ink min-w-0 shrink truncate font-mono text-xs"
-              title={props.type}
-            >
-              {compactType(props.type)}
+          {kind === "column" && props.attachment && (
+            <span className="text-ink flex shrink-0 items-center gap-0.5 text-xs">
+              <Icons.Attachment className="text-ink-weak size-3.5" />
+              Attachment
             </span>
           )}
+          {kind === "column" &&
+            !props.attachment &&
+            props.type !== undefined && (
+              <span
+                className="text-ink min-w-0 shrink truncate font-mono text-xs"
+                title={props.type}
+              >
+                {compactType(props.type)}
+              </span>
+            )}
           {props.stats && (
             <TreeNote>{columnStatsLabel(props.stats, props.rowCount)}</TreeNote>
           )}
@@ -275,7 +287,9 @@ export function FieldsNode(props: { table: string }): JSX.Element {
   const menuField = fields.find((field) => field.key === menu?.fieldKey);
   // The column the menu's field stands for, when it stands for one.
   const menuColumn =
-    menuField?.kind === "primitive" || menuField?.kind === "scalarLink"
+    menuField?.kind === "primitive" ||
+    menuField?.kind === "scalarLink" ||
+    menuField?.kind === "attachment"
       ? menuField.column
       : undefined;
   // A computed column being added: its name being typed.
@@ -393,9 +407,12 @@ export function FieldsNode(props: { table: string }): JSX.Element {
       >
         {listed.map((field) => {
           const column =
-            field.kind === "primitive" || field.kind === "scalarLink"
+            field.kind === "primitive" ||
+            field.kind === "scalarLink" ||
+            field.kind === "attachment"
               ? field.column
               : undefined;
+          const schemaColumn = columns?.find((c) => c.name === column);
           let rename: LabelRename | undefined;
           if (renaming === field.key) {
             if (field.kind === "contextQuery") rename = renameOf(field.queryId);
@@ -409,7 +426,10 @@ export function FieldsNode(props: { table: string }): JSX.Element {
               field={field}
               hidden={isFieldHidden(metadata, fieldRef(field))}
               locked={column !== undefined && isColumnLocked(table, column)}
-              type={columns?.find((c) => c.name === column)?.type}
+              type={schemaColumn?.type}
+              attachment={
+                schemaColumn !== undefined && isAttachmentColumn(schemaColumn)
+              }
               stats={summary?.columns.find((c) => c.name === column)}
               rowCount={summary?.rowCount ?? 0}
               rename={rename}

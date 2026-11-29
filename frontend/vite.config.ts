@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -69,8 +70,49 @@ function buildIdFile(): Plugin {
   };
 }
 
+/**
+ * Serves the dev harness's canned attachments (`src/dev/harness/attachments/`)
+ * as the backend would serve their content and thumbnails, for the pages the
+ * harness loads. The harness's stub backend patches `fetch`, which an `<img>`
+ * never goes through, so the pictures of its stories come from here. Only for a
+ * request from `harness.html`, and only for the fixture's ids
+ * (`ATTACHMENT_IDS` in `src/dev/recordFixture.ts`): anything else goes on to
+ * the proxied backend, as ever.
+ */
+function harnessAttachments(): Plugin {
+  const files: Record<string, string> = {
+    ["c0ffee".padEnd(64, "0")]: "cover.png",
+  };
+  return {
+    name: "radiocrate:harness-attachments",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const match =
+          /^\/api\/attachments\/([0-9a-f]{64})\/(?:content|thumbnail)\b/.exec(
+            req.url ?? "",
+          );
+        const file = match && files[match[1]];
+        if (!file || !(req.headers.referer ?? "").includes("/harness.html")) {
+          next();
+          return;
+        }
+        res.setHeader("Content-Type", "image/png");
+        res.end(
+          readFileSync(
+            fileURLToPath(
+              new URL(`./src/dev/harness/attachments/${file}`, import.meta.url),
+            ),
+          ),
+        );
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
+    harnessAttachments(),
     react(),
     // React Compiler (auto-memoization). It compiles only what it infers to be
     // a component or hook, so the framework-free modules pass through untouched.

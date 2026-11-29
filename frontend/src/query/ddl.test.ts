@@ -8,6 +8,7 @@ import {
   constraintProblem,
   draftType,
   inPrimaryKey,
+  isAttachmentDraft,
   isOfferedType,
   legalName,
   linkTargets,
@@ -52,6 +53,7 @@ const TABLES: SchemaTable[] = [
       column("venue", "VARCHAR"),
       column("seats", "INTEGER", { nullable: false, default: "0" }),
       column("act", "UUID", { link: "artist" }),
+      column("poster", "VARCHAR", { link: "/app/attachment" }),
     ],
     uniqueConstraints: [["id"], ["venue", "seats"]],
     primaryKeyColumns: ["id"],
@@ -64,6 +66,15 @@ const TABLES: SchemaTable[] = [
   },
   // As a DuckDB client might leave one: no key at all.
   { name: "scratch", columns: [column("x", "INTEGER")], uniqueConstraints: [] },
+  {
+    name: "/app/attachment",
+    columns: [
+      column("id", "VARCHAR", { nullable: false }),
+      column("mime", "VARCHAR", { nullable: false }),
+    ],
+    uniqueConstraints: [["id"]],
+    primaryKeyColumns: ["id"],
+  },
 ];
 
 const concert = TABLES[2];
@@ -261,6 +272,126 @@ describe("a column's dialog", () => {
         link: "/app/playlist",
       }).map((o) => (o.op === "setColumnLink" ? o.link : o.op)),
     ).toEqual([null, { schemaName: "app", tableName: "playlist" }]);
+  });
+});
+
+describe("the Attachment type", () => {
+  const attachment = { ...NEW_COLUMN_DRAFT, link: "/app/attachment" };
+
+  it("is the link to app.attachment, never offered as a link", () => {
+    expect(isAttachmentDraft(attachment)).toBe(true);
+    expect(isAttachmentDraft(NEW_COLUMN_DRAFT)).toBe(false);
+    expect(isAttachmentDraft(columnDraft(concertColumn("poster")))).toBe(true);
+    expect(linkTargets(TABLES).map((t) => t.name)).not.toContain(
+      "/app/attachment",
+    );
+  });
+
+  it("takes the key's type, even without app.attachment in hand", () => {
+    const chosen = { ...attachment, type: "BIGINT" };
+    expect(draftType(TABLES, chosen)).toBe("VARCHAR");
+    expect(draftType([], chosen)).toBe("VARCHAR");
+  });
+
+  it("adds a nullable link to app.attachment, whatever was left hidden", () => {
+    const expected = {
+      op: "addColumn",
+      ...at,
+      columnName: "cover",
+      dataType: null,
+      notNull: false,
+      default: null,
+      link: { schemaName: "app", tableName: "attachment" },
+    };
+    expect(
+      addColumnOperation("concert", { ...attachment, name: "cover" }),
+    ).toEqual(expected);
+    // Required and Default, set before Attachment was chosen, are hidden.
+    expect(
+      addColumnOperation("concert", {
+        ...attachment,
+        name: "cover",
+        type: "BIGINT",
+        required: true,
+        default: "'x'",
+      }),
+    ).toEqual(expected);
+  });
+
+  it("makes a text column an attachment field by linking it", () => {
+    const venue = concertColumn("venue");
+    expect(
+      columnChangeOperations(TABLES, "concert", venue, {
+        ...columnDraft(venue),
+        link: "/app/attachment",
+      }),
+    ).toEqual([
+      {
+        op: "setColumnLink",
+        ...at,
+        columnName: "venue",
+        link: { schemaName: "app", tableName: "attachment" },
+      },
+    ]);
+  });
+
+  it("makes a required column with a default optional first", () => {
+    const seats = concertColumn("seats");
+    expect(
+      columnChangeOperations(TABLES, "concert", seats, {
+        ...columnDraft(seats),
+        link: "/app/attachment",
+      }),
+    ).toEqual([
+      { op: "setColumnType", ...at, columnName: "seats", dataType: "VARCHAR" },
+      { op: "setColumnNotNull", ...at, columnName: "seats", notNull: false },
+      { op: "setColumnDefault", ...at, columnName: "seats", default: null },
+      {
+        op: "setColumnLink",
+        ...at,
+        columnName: "seats",
+        link: { schemaName: "app", tableName: "attachment" },
+      },
+    ]);
+  });
+
+  it("leaves the ids behind as text when it becomes another type", () => {
+    const poster = concertColumn("poster");
+    const unlink = {
+      op: "setColumnLink",
+      ...at,
+      columnName: "poster",
+      link: null,
+    };
+    expect(
+      columnChangeOperations(TABLES, "concert", poster, {
+        ...columnDraft(poster),
+        link: null,
+        type: "VARCHAR",
+      }),
+    ).toEqual([unlink]);
+    expect(
+      columnChangeOperations(TABLES, "concert", poster, {
+        ...columnDraft(poster),
+        link: null,
+        type: "BIGINT",
+      }),
+    ).toEqual([
+      unlink,
+      { op: "setColumnType", ...at, columnName: "poster", dataType: "BIGINT" },
+    ]);
+  });
+
+  it("renames an attachment field as it would any column", () => {
+    const poster = concertColumn("poster");
+    expect(
+      columnChangeOperations(TABLES, "concert", poster, {
+        ...columnDraft(poster),
+        name: "flyer",
+      }),
+    ).toEqual([
+      { op: "renameColumn", ...at, columnName: "poster", newName: "flyer" },
+    ]);
   });
 });
 

@@ -46,6 +46,7 @@
 
 import type { DmlOperation, JsonValue } from "api-client";
 import type {
+  AttachmentField,
   PrimitiveField,
   RecordKey,
   ScalarLinkField,
@@ -94,7 +95,7 @@ function keyObject(key: RecordKey): Record<string, JsonValue> {
  * An empty box means "no value" wherever NULL is allowed; only a NOT NULL text
  * column keeps the empty string, that being the only empty it can hold. */
 function columnValue(
-  field: PrimitiveField | ScalarLinkField,
+  field: PrimitiveField | ScalarLinkField | AttachmentField,
   value: string | null | undefined,
 ): JsonValue {
   if (value == null) return null;

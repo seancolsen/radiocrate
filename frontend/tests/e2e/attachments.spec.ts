@@ -1,0 +1,165 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Locator, Page } from "@playwright/test";
+import { test, expect, look } from "./fixtures";
+import { rpcAnswered, type App } from "./support/app";
+
+// Attachment fields against the real server (spec
+// `specs/2026-11-attachment-fields`, §12's phase 2 journey): one made on
+// `album` from the Data structure page, content uploaded into it from the
+// record editor, saved, read back after a reload, downloaded byte for byte,
+// and the same content attached twice stored once. How the field looks in
+// each state is `tests/visual/record.spec.ts`'s.
+
+/** The content uploaded: a 300 × 200 PNG, a test asset rather than part of
+ * the sample library. */
+const COVER = path.join(import.meta.dirname, "assets", "cover.png");
+
+// Chromium names a download "download" when its name won't encode in the
+// locale's charset, and this one's en dash doesn't in the bare C locale of a
+// container. A desktop has a UTF-8 one; so does the browser here.
+test.use({
+  launchOptions: {
+    env: { ...process.env, LANG: "C.UTF-8", LC_ALL: "C.UTF-8" },
+  },
+});
+
+/** The record-editor sidebar (the explorer is an `<aside>` too, so it's
+ * matched on its name). */
+const editorPanel = (page: Page) =>
+  page.getByRole("complementary", { name: /^Edit / });
+
+/** Opens Albums and waits for all six. */
+async function openAlbums(app: App): Promise<void> {
+  if ((await app.activeTabName()) !== "Albums") await app.openSource("Albums");
+  await expect.poll(() => app.grid.rowCount()).toBe(6);
+}
+
+/** Opens the record editor on the album titled `title`, from its row's menu. */
+async function editAlbum(
+  app: App,
+  page: Page,
+  title: string,
+): Promise<Locator> {
+  await (await app.grid.row(title)).openMenu();
+  await page.getByRole("menuitem", { name: "Edit album" }).click();
+  const editor = editorPanel(page);
+  await expect(editor.getByRole("heading")).toHaveText("Edit album");
+  await expect(editor.getByText(title, { exact: true })).toBeVisible();
+  return editor;
+}
+
+/** Chooses the cover for the editor's attachment field, as the file picker
+ * would, and waits for the upload to land in the field. */
+async function uploadCover(page: Page, editor: Locator): Promise<void> {
+  const uploaded = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/attachments" &&
+      r.request().method() === "POST",
+  );
+  await editor.locator('input[type="file"]').setInputFiles(COVER);
+  expect((await uploaded).ok()).toBe(true);
+  await expect(editor.getByText("PNG image", { exact: true })).toBeVisible();
+}
+
+/** Saves the editor and waits until it has nothing left to save. */
+async function save(page: Page, editor: Locator): Promise<void> {
+  const saved = rpcAnswered(page, "dml");
+  await editor.getByRole("button", { name: "Save" }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(editor.getByRole("button", { name: "Reset" })).toBeHidden();
+  await expect(editor.getByRole("button", { name: /^Sav/ })).toBeHidden();
+}
+
+test("an attachment uploaded into a field is kept, downloads intact, and is stored once", async ({
+  app,
+  page,
+  db,
+}) => {
+  // A column made, two uploads, two saves and a reload.
+  test.setTimeout(90_000);
+
+  await test.step("make an attachment field on album", async () => {
+    await app.openExplorer();
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("menuitem", { name: "Data structure" }).click();
+    const tree = page.getByRole("tree", { name: "Data structure" });
+    await tree.getByRole("treeitem", { name: /^album \d/ }).click();
+    await tree
+      .getByRole("treeitem", { name: /^Fields / })
+      .getByRole("button", { name: "Add field" })
+      .click();
+    await page.getByRole("menuitem", { name: "Column…" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name").fill("cover");
+    await dialog.getByLabel("Type").selectOption("Attachment");
+    const made = rpcAnswered(page, "ddl");
+    await dialog
+      .getByRole("button", { name: "Add column", exact: true })
+      .click();
+    expect((await made).ok()).toBe(true);
+    await expect(dialog).toHaveCount(0);
+    // A nullable text column, declared a link into `app.attachment`.
+    expect(
+      await db.query(
+        `SELECT data_type AS type, is_nullable AS nullable FROM duckdb_columns()
+         WHERE schema_name = 'main' AND table_name = 'album'
+           AND column_name = 'cover'`,
+      ),
+    ).toEqual([{ type: "VARCHAR", nullable: true }]);
+    expect(
+      await db.query(
+        `SELECT target_schema_name AS s, target_table_name AS t
+         FROM metadata.relationship
+         WHERE table_name = 'album' AND column_name = 'cover'`,
+      ),
+    ).toEqual([{ s: "app", t: "attachment" }]);
+    await look(page, "field-made");
+  });
+
+  await test.step("upload a cover into an album, and save", async () => {
+    await openAlbums(app);
+    const editor = await editAlbum(app, page, "Rumours");
+    await expect(editor.getByText("No attachment")).toBeVisible();
+    await uploadCover(page, editor);
+    await expect(editor.locator('[aria-label="cover modified"]')).toBeVisible();
+    await look(page, "uploaded");
+    await save(page, editor);
+  });
+
+  await test.step("after a reload, the field shows the picture and its size", async () => {
+    await app.reload();
+    await openAlbums(app);
+    const editor = await editAlbum(app, page, "Rumours");
+    await expect(editor.getByText("PNG image", { exact: true })).toBeVisible();
+    // Measured off the picture, which only the server's content can give.
+    await expect(editor.getByText(/300 × 200/)).toBeVisible();
+    await look(page, "after-reload");
+
+    const downloaded = page.waitForEvent("download");
+    await editor.getByRole("link", { name: "Download attachment" }).click();
+    const download = await downloaded;
+    expect(download.suggestedFilename()).toBe("Rumours – cover.png");
+    const saved = await download.path();
+    expect(fs.readFileSync(saved).equals(fs.readFileSync(COVER))).toBe(true);
+  });
+
+  await test.step("the same cover on a second album is the same attachment", async () => {
+    const editor = await editAlbum(app, page, "Thriller");
+    await uploadCover(page, editor);
+    await save(page, editor);
+    expect(
+      await db.query(
+        `SELECT count(*)::INTEGER AS attachments FROM app.attachment`,
+      ),
+    ).toEqual([{ attachments: 1 }]);
+    expect(
+      await db.query(
+        `SELECT count(DISTINCT cover)::INTEGER AS covers,
+                count(cover)::INTEGER AS albums
+         FROM album`,
+      ),
+    ).toEqual([{ covers: 1, albums: 2 }]);
+    await look(page, "second-album");
+  });
+});

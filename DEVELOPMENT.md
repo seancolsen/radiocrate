@@ -496,6 +496,19 @@ and abandoned uploads (a day old), thumbnails of another version or of content
 that's gone, and trash past 30 days. To bring back something collected, move
 `.trash/<id>` to `<id[0..2]>/<id>`, or upload the same content again.
 
+**In the frontend,** an attachment field is made on the Data structure page by
+choosing **Attachment** as a column's type (`query/ddl.ts`), and is the sixth
+kind of record-editor field, `attachment` (`buildFormFields` makes one for a
+link into `/app/attachment`). Its value is the id, saved like any column's.
+Content uploads the moment it's chosen or dropped (`AppEnv.uploadAttachment`,
+an `XMLHttpRequest` for its progress), and the field then holds the new id as
+an unsaved edit. The form reads the records of the ids it holds with raw SQL
+(`api/attachment.ts`). URLs, labels and sizes are `query/attachments.ts`'s; the
+field is `components/record/AttachmentValue.tsx`, the lightbox
+`AttachmentLightbox.tsx`. In the harness, the fixture's picture is served by
+the dev server (`harnessAttachments` in `vite.config.ts`), since an `<img>`
+doesn't go through `mockApi.ts`'s `fetch`.
+
 ## Tracks that are part of a file, and the timeline manager
 
 A track needn't be a whole audio file. `track.start_position` and

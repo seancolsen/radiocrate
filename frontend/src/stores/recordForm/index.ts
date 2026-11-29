@@ -2,6 +2,7 @@ export * from "./state";
 export * from "./selectors";
 export {
   createRecordForm,
+  type AttachmentSource,
   type FormStore,
   type RecordFormActions,
   type RecordFormModel,

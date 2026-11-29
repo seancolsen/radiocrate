@@ -29,13 +29,16 @@ import {
   SHUFFLE_DEF,
   VETTED_PRESET_ID,
 } from "../fixtures";
-import { failDml, STUB_VERSION } from "./mockApi";
+import { failDml, holdUploads, refuseUploads, STUB_VERSION } from "./mockApi";
 import { STUB_WAVEFORM_SECS } from "../waveformFixture";
 import type { TimelineTrack } from "../../audio/timeline";
 import { useApp } from "../../stores/react";
 import { emptyCountResult, lemonadeGridResult } from "../gridFixture";
 import {
+  ATTACHMENT_IDS,
+  ATTACHMENTS_FIXTURE,
   FIXTURE_APP_SCHEMA_JSON,
+  FIXTURE_ATTACHMENT_SCHEMA_JSON,
   FIXTURE_OWN_SCHEMA_JSON,
   FIXTURE_SCHEMA_JSON,
   FIXTURE_SCHEMAS_JSON,
@@ -108,6 +111,8 @@ import TabBar from "../../components/TabBar";
 import TimelineManager from "../../components/TimelineManager";
 import RecordEditorPanel from "../../components/RecordEditorPanel";
 import RecordPicker from "../../components/RecordPicker";
+import AttachmentLightbox from "../../components/record/AttachmentLightbox";
+import { contentUrl, downloadName } from "../../query/attachments";
 import { recordPickerDefaults } from "../../query/embeddedRecord";
 import { runDisplayQuery } from "../../query/recordData";
 import { readSchemaTables } from "../../query/schema";
@@ -396,16 +401,40 @@ function dataStructure(
 }
 
 /** A story of one of the dialogs that change the database's structure, over
- * the schema with the user's own table and column in it. */
-function schemaDialog(dialog: SchemaDialog): Story {
+ * the schema with the user's own table and column in it, or `schemaJson`. */
+function schemaDialog(
+  dialog: SchemaDialog,
+  schemaJson = FIXTURE_OWN_SCHEMA_JSON,
+): Story {
   return {
     setup: (stores) => {
-      stores.app.actions.setSchemaJson(FIXTURE_OWN_SCHEMA_JSON);
+      stores.app.actions.setSchemaJson(schemaJson);
       stores.app.actions.openSchemaDialog(dialog);
     },
     render: () => <SchemaDialogs />,
   };
 }
+
+/** The schema with the user's own table and column in it, and `app.attachment`
+ * beside them: what an attachment field links to, which "Links to" never
+ * offers. */
+const OWN_SCHEMA_WITH_ATTACHMENTS_JSON = ((): string => {
+  const schema = JSON.parse(FIXTURE_OWN_SCHEMA_JSON) as { tables: unknown[] };
+  const column = (name: string) => ({ name, type: "VARCHAR", nullable: false });
+  return JSON.stringify({
+    ...schema,
+    tables: [
+      ...schema.tables,
+      {
+        name: "attachment",
+        schema: ["app"],
+        columns: [column("id"), column("mime")],
+        unique_constraints: [["id"]],
+        primary_key: ["id"],
+      },
+    ],
+  });
+})();
 
 /** The presets of the two tables that have any, each of their sections open. */
 const PRESET_LISTS = ["album", "track"].flatMap((table) =>
@@ -834,6 +863,49 @@ function recordEditor(
     },
     // The panel leaves room beside it for the results, so its parent has to
     // have some to leave; the stage shows the panel alone.
+    render: () => (
+      <div className="flex h-full w-[500px] shrink-0">
+        <RecordEditorPanel tabId={LEMONADE.id} />
+      </div>
+    ),
+  };
+}
+
+/** An album's record, by its row of the seeded grid. */
+const albumRecord = (n: number): RecordRef => ({
+  table: "album",
+  key: [{ column: "id", value: `album-${n}` }],
+});
+
+/** An attachment-field story: the record editor on the albums `ns` names, in
+ * the fixture where `album` has an attachment field, `cover`, holding each of
+ * its states (`FIXTURE_ATTACHMENT_SCHEMA_JSON`). `before` sets up the stub
+ * backend's answer to an upload, for the stories the test uploads in. */
+function attachmentEditor(ns: readonly number[], before?: () => void): Story {
+  return {
+    width: 340,
+    height: 300,
+    frame: "flex",
+    setup: (stores) => {
+      before?.();
+      stores.app.actions.setSchemaJson(FIXTURE_ATTACHMENT_SCHEMA_JSON);
+      installRecordFixture(0);
+      const id = openLemonade(stores);
+      const { result, lineage } = lemonadeGridResult({
+        recordKeys: {
+          album: ["album-1", "album-2", "album-3", "album-4", "album-5"],
+        },
+      });
+      stores.app.actions.setResults(id, result, lineage);
+      ns.forEach((n, i) =>
+        stores.app.actions.clickRow(id, n - 1, { shift: false, ctrl: i > 0 }),
+      );
+      stores.app.actions.setRecordEditorRecords(
+        id,
+        "album",
+        ns.map(albumRecord),
+      );
+    },
     render: () => (
       <div className="flex h-full w-[500px] shrink-0">
         <RecordEditorPanel tabId={LEMONADE.id} />
@@ -2375,6 +2447,12 @@ export const STORIES: Record<string, Story> = {
     kind: "addColumn",
     table: "concert",
   }),
+  // The same, once the test chooses Attachment as its type: no link, default
+  // or requirement to set, since Attachment is the link to app.attachment.
+  "schema-dialog/new-column-attachment": schemaDialog(
+    { kind: "addColumn", table: "concert" },
+    OWN_SCHEMA_WITH_ATTACHMENTS_JSON,
+  ),
   // A column that links to another table: its type is the key's, not its own
   // to choose.
   "schema-dialog/edit-column": schemaDialog({
@@ -3140,6 +3218,42 @@ export const STORIES: Record<string, Story> = {
     undefined,
     FIXTURE_APP_SCHEMA_JSON,
   ),
+  // ── Attachment fields (spec §4.2) ─────────────────────────────────────────
+  // An album's `cover`, in each of its states: holding nothing, with its
+  // Upload… button…
+  "attachment-field/empty": attachmentEditor([3]),
+  // …an upload under way (the test chooses the content), stopped at 42%…
+  "attachment-field/uploading": attachmentEditor([3], () => holdUploads(0.42)),
+  // …an upload refused for its size (the test chooses the content)…
+  "attachment-field/upload-failed": attachmentEditor([3], () =>
+    refuseUploads("Too large to upload: the server takes up to 100 MB"),
+  ),
+  // …a picture, with its type, size and the dimensions it measured…
+  "attachment-field/image": attachmentEditor([1]),
+  // …a PDF, by an icon for its type…
+  "attachment-field/other": attachmentEditor([2]),
+  // …an id with no record behind it…
+  "attachment-field/missing": attachmentEditor([4]),
+  // …and two albums holding different attachments, opened out (the test does
+  // the opening) into the ones they hold.
+  "attachment-field/varied": attachmentEditor([1, 2]),
+  // An image attachment in the lightbox.
+  "attachment-lightbox/image": {
+    width: 640,
+    height: 480,
+    render: () => (
+      <AttachmentLightbox
+        attachment={ATTACHMENTS_FIXTURE[0]}
+        src={contentUrl(ATTACHMENT_IDS.cover)}
+        downloadHref={contentUrl(
+          ATTACHMENT_IDS.cover,
+          downloadName("Lemonade", "cover"),
+        )}
+        title={downloadName("Lemonade", "cover")}
+        onClose={() => {}}
+      />
+    ),
+  },
   // The record picker on a table of another schema, `/app/playlist`: its
   // records named as the record editor names them.
   "record-picker/other-schema": {

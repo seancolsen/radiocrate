@@ -18,6 +18,7 @@
 // Pure: schema in, Querydown out. The reactive side (when a preview is fetched,
 // where its cells land) lives in `components/record/formModel.ts`.
 
+import { APP_TABLES } from "./appTables";
 import { identifyingColumns, schemaLinks, type SchemaTable } from "./schema";
 import { builtInRecordDisplay } from "./tableSettings";
 import {
@@ -136,6 +137,9 @@ function assembleCandidates(
       (l) => l.fromTable === table.name && l.fromColumn === column.name,
     );
     if (link) {
+      // An attachment is shown by its field, never previewed through its
+      // record's type and size.
+      if (link.toTable === APP_TABLES.attachment) continue;
       const target = byName.get(link.toTable);
       if (!target) continue;
       const named = builtInRecordDisplay(target.name);

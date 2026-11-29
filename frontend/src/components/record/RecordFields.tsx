@@ -25,6 +25,10 @@ import FieldValue, {
   type EditExit,
 } from "./FieldValue";
 import ModifiedStar from "./ModifiedStar";
+import AttachmentValue, {
+  AttachmentSummary,
+  AttachmentUploadError,
+} from "./AttachmentValue";
 import ProvisionalComputedRow from "./ProvisionalComputedRow";
 import ProvisionalQueryRow from "./ProvisionalQueryRow";
 import { FindReplacePanel, ReplacePreview } from "./FindReplace";
@@ -94,6 +98,7 @@ import { COUNT_BUBBLE_CLASS, cx } from "../ui/cx";
 import LoadingRegion from "../ui/LoadingRegion";
 import {
   fieldRef,
+  type AttachmentField,
   type ComputedField,
   type ContextQueryField,
   type DataField,
@@ -179,7 +184,9 @@ export default function RecordNodeView(props: {
         ? fields.filter(
             (field) =>
               !(
-                (field.kind === "primitive" || field.kind === "scalarLink") &&
+                (field.kind === "primitive" ||
+                  field.kind === "scalarLink" ||
+                  field.kind === "attachment") &&
                 concealed.includes(field.column)
               ),
           )
@@ -527,6 +534,9 @@ function FieldRow(props: {
   const activate = () => {
     if (varied || field.kind === "multiRecord") {
       model.toggleField(recordId, field);
+    } else if (field.kind === "attachment") {
+      // Its actions are buttons of their own, in its value.
+      return;
     } else if (field.kind === "primitive") {
       model.beginEdit(recordId, field.key);
     } else {
@@ -551,7 +561,7 @@ function FieldRow(props: {
     e.preventDefault();
     if (field.kind === "primitive") model.beginEdit(recordId, field.key);
     else if (field.kind === "scalarLink") model.openPicker(recordId, field.key);
-    else model.addChild(recordId, field);
+    else if (field.kind === "multiRecord") model.addChild(recordId, field);
   };
 
   /** Leaving edit mode: the value is kept in the form, and focus goes wherever
@@ -664,7 +674,18 @@ function FieldRow(props: {
           </>
         )}
 
-        {plainValue && (
+        {field.kind === "attachment" && (
+          <AttachmentValue
+            model={model}
+            recordId={recordId}
+            field={field}
+            value={varied ? VARIED : value}
+            distinct={distinct}
+            onContextMenu={(e) => openMenu(e, "field")}
+          />
+        )}
+
+        {plainValue && field.kind !== "attachment" && (
           <FieldValueSlot
             model={model}
             recordId={recordId}
@@ -701,17 +722,27 @@ function FieldRow(props: {
         )}
       </div>
 
-      {/* Between the row and what it expands into, so the records being changed
-          are right below the text changing them. */}
-      {field.kind !== "primitive" && querySection !== null && (
-        <FormQueryEditor
+      {field.kind === "attachment" && (
+        <AttachmentUploadError
           model={model}
           recordId={recordId}
-          table={props.table}
           field={field}
-          section={querySection}
         />
       )}
+
+      {/* Between the row and what it expands into, so the records being changed
+          are right below the text changing them. */}
+      {field.kind !== "primitive" &&
+        field.kind !== "attachment" &&
+        querySection !== null && (
+          <FormQueryEditor
+            model={model}
+            recordId={recordId}
+            table={props.table}
+            field={field}
+            section={querySection}
+          />
+        )}
 
       {/* Expanded text: the same value, given the full width below the label —
           under the same tree line every other kind of expansion draws. */}
@@ -740,7 +771,15 @@ function FieldRow(props: {
           {findable && findOpen && field.kind === "primitive" && (
             <FieldFindReplace model={model} recordId={recordId} field={field} />
           )}
-          <DistinctValues model={model} recordId={recordId} field={field} />
+          {field.kind === "attachment" ? (
+            <DistinctAttachments
+              model={model}
+              recordId={recordId}
+              field={field}
+            />
+          ) : (
+            <DistinctValues model={model} recordId={recordId} field={field} />
+          )}
         </Subtree>
       )}
 
@@ -1425,6 +1464,53 @@ function DistinctValues(props: {
           preview={preview}
         />
       ))}
+    </>
+  );
+}
+
+/** The attachments the records disagree on, one row each: how many records
+ * hold it, what it is, and the paint roller that gives it to the rest of them,
+ * which is how a field they disagree on gets one attachment again. */
+function DistinctAttachments(props: {
+  model: RecordFormModel;
+  recordId: string;
+  field: AttachmentField;
+}): JSX.Element {
+  const { model, recordId, field } = props;
+  const column = useFormState(
+    model,
+    (s) => s.records[recordId]?.values[field.column],
+  );
+  const values = useMemo(() => distinctValues(column), [column]);
+  return (
+    <>
+      {values.map(({ value, count }) => {
+        const records = `${count} ${count === 1 ? "record" : "records"}`;
+        return (
+          <div
+            key={valueKey(value)}
+            className="flex min-h-[30px] items-center gap-1 py-0.5"
+          >
+            <ExpansionToggle
+              expandable={false}
+              expanded={false}
+              label={value ?? ""}
+              onToggle={() => {}}
+            />
+            <span className={BUBBLE} aria-label={records}>
+              {count}
+            </span>
+            <AttachmentSummary model={model} id={value} />
+            <IconButton
+              icon={Icons.PaintRoller}
+              label="Use this attachment for all records"
+              size="sm"
+              tabIndex={-1}
+              onClick={() => model.useValueForAll(recordId, field, value)}
+            />
+          </div>
+        );
+      })}
     </>
   );
 }

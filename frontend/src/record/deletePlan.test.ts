@@ -560,6 +560,61 @@ describe("tables of the user's own", () => {
   });
 });
 
+describe("attachments", () => {
+  // An album's cover and an artist's picture, both attachments: `h1` is the
+  // cover of `a1` and the picture of `x1`, `h2` the cover of `a2` alone.
+  const tables: SchemaTable[] = [
+    table("album", ["id"], { id: "required", cover: "nullable" }),
+    table("artist", ["id"], { id: "required", picture: "nullable" }),
+    table("/app/attachment", ["id"], { id: "required" }),
+  ];
+  const links = [
+    link("album.cover", "/app/attachment"),
+    link("artist.picture", "/app/attachment"),
+  ];
+  const db = (): Db => ({
+    album: [
+      { id: "a1", cover: "h1" },
+      { id: "a2", cover: "h2" },
+    ],
+    artist: [{ id: "x1", picture: "h1" }],
+    "/app/attachment": [{ id: "h1" }, { id: "h2" }],
+  });
+
+  it("are never offered as orphans, even when chosen", async () => {
+    const asked: PlanQuery[] = [];
+    const plan = await createDeletePlanner(
+      tables,
+      links,
+      loaderFor(db(), asked),
+    ).plan(
+      "album",
+      ids("album", "a1", "a2"),
+      choose({ orphans: { "album.cover>/app/attachment": true } }),
+    );
+    expect(lines(plan)).toEqual([]);
+    expect(plan.operations).toMatchObject([
+      { operation: "delete", table: "album", where: { id: "a1" } },
+      { operation: "delete", table: "album", where: { id: "a2" } },
+    ]);
+    expect(plan.operations).toHaveLength(2);
+    // Nothing counts who else holds them.
+    expect(asked.filter((query) => query.kind === "counts")).toEqual([]);
+  });
+
+  it("are deleted like any record, emptying the fields that hold them", async () => {
+    const plan = await createDeletePlanner(tables, links, loaderFor(db())).plan(
+      "/app/attachment",
+      ids("/app/attachment", "h1"),
+      NO_CHOICES,
+    );
+    expect(lines(plan)).toEqual([
+      "- referencing album.cover: 1 album",
+      "- referencing artist.picture: 1 artist",
+    ]);
+  });
+});
+
 describe("a table that refers to itself", () => {
   const folders = (): Db => ({
     ...library(),

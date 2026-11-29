@@ -15,21 +15,25 @@
 // - **Records a deleted record referred to** (a track's file, its album), where
 //   the deletion leaves one with nothing referring to it through that
 //   relationship any more: an orphan. That's a choice too: delete it, or leave
-//   it. Leaving it is the default.
+//   it. Leaving it is the default. An attachment is never offered as an
+//   orphan: it may be held through other relationships than the one counted,
+//   and the server collects the ones nothing holds
+//   (`specs/2026-11-attachment-fields` §9.2).
 //
 // Each choice is made once per relationship, not per record, and whatever it
 // adds to the deletion is followed in turn: tracks deleted with their album
 // take their credits along, and may orphan their files.
 //
-// Nothing here knows a table by name. The tables and relationships come from
-// introspection, so a table the user made is followed like any other, in
-// whatever schema it is.
+// Nothing here knows a table by name, but for `/app/attachment`'s exception
+// above. The tables and relationships come from introspection, so a table the
+// user made is followed like any other, in whatever schema it is.
 //
 // The module is pure but for the loader it's handed, which runs the SQL it
 // writes. A planner keeps what it has loaded, so planning again with another
 // choice asks only for what that choice newly reaches.
 
 import type { DmlOperation } from "api-client";
+import { APP_TABLES } from "../query/appTables";
 import type { RecordKey } from "../query/recordForm";
 import {
   dmlTable,
@@ -564,6 +568,7 @@ export function createDeletePlanner(
       for (const [name, records] of [...deleted]) {
         const info = infos.get(name)!;
         for (const rel of info.outgoing) {
+          if (rel.toTable === APP_TABLES.attachment) continue;
           const at = info.at.get(rel.fromColumn)!;
           const going = goneOf(rel.toTable, rel.toColumn);
           const seen = orphaned.get(rel.id);

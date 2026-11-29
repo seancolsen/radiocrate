@@ -8,9 +8,11 @@ import {
   type ReactNode,
 } from "react";
 import type { ConstraintKind, DdlOperation } from "api-client";
+import { APP_TABLES } from "../query/appTables";
 import { takenComputedNames } from "../query/computedColumns";
 import {
   addColumnOperation,
+  ATTACHMENT_TYPE_LABEL,
   COLUMN_TYPES,
   columnChangeOperations,
   columnDraft,
@@ -18,6 +20,7 @@ import {
   CONSTRAINT_LABELS,
   constraintProblem,
   inPrimaryKey,
+  isAttachmentDraft,
   isOfferedType,
   legalName,
   linkKey,
@@ -330,6 +333,10 @@ function DropTableDialog(props: { table: string }): JSX.Element {
 /** What the type control shows when the column's type is typed as SQL. */
 const OTHER_TYPE = "other";
 
+/** What the type control shows for an attachment field, which isn't a SQL
+ * type but a link to `app.attachment`. */
+const ATTACHMENT_TYPE = "attachment";
+
 /** A column's dialog: the one that adds a column to `table`, and, given
  * `column`, the one that changes it. */
 function ColumnDialog(props: {
@@ -358,7 +365,13 @@ function ColumnDialog(props: {
   const problem = columnNameProblem(legal, taken);
 
   const targets = linkTargets(tables);
-  const linked = tables.find((t) => t.name === draft.link);
+  // An attachment field links, but its link is its type, chosen as one, so it
+  // has no "Links to", no Required and no Default.
+  const attachment = isAttachmentDraft(draft);
+  const wasAttachment = column?.link === APP_TABLES.attachment;
+  const linked = attachment
+    ? undefined
+    : tables.find((t) => t.name === draft.link);
   const key = linked && linkKey(linked);
   const typed = draft.type.trim();
   const operations = column
@@ -392,40 +405,47 @@ function ColumnDialog(props: {
             : undefined
         }
       />
-      <Field
-        label="Links to"
-        htmlFor={linkId}
-        note={
-          key
-            ? `It holds the ${key.name} of a record of ${tableLabel(linked.name)}.`
-            : undefined
-        }
-      >
-        <select
-          id={linkId}
-          className={SELECT_CLASS}
-          value={draft.link ?? ""}
-          onChange={(e) =>
-            patch({
-              link: e.currentTarget.value === "" ? null : e.currentTarget.value,
-            })
+      {!attachment && (
+        <Field
+          label="Links to"
+          htmlFor={linkId}
+          note={
+            key
+              ? `It holds the ${key.name} of a record of ${tableLabel(linked.name)}.`
+              : undefined
           }
         >
-          <option value="">Nothing</option>
-          {targets.map((target) => (
-            <option key={target.name} value={target.name}>
-              {tableDisplayName(target.name)}
-            </option>
-          ))}
-        </select>
-      </Field>
+          <select
+            id={linkId}
+            className={SELECT_CLASS}
+            value={draft.link ?? ""}
+            onChange={(e) =>
+              patch({
+                link:
+                  e.currentTarget.value === "" ? null : e.currentTarget.value,
+              })
+            }
+          >
+            <option value="">Nothing</option>
+            {targets.map((target) => (
+              <option key={target.name} value={target.name}>
+                {tableDisplayName(target.name)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field
         label="Type"
         htmlFor={typeId}
         note={
-          column && draft.link === null && typed !== (column.type ?? "")
-            ? "What it holds is converted. The change is refused if a value can't be."
-            : undefined
+          attachment
+            ? `Each ${noun} can hold one attachment, uploaded in the record editor.`
+            : column && draft.link === null && typed !== (column.type ?? "")
+              ? "What it holds is converted. The change is refused if a value can't be."
+              : wasAttachment && draft.link === null
+                ? "Its attachments' ids stay behind, as text."
+                : undefined
         }
       >
         {key ? (
@@ -442,11 +462,25 @@ function ColumnDialog(props: {
             <select
               id={typeId}
               className={SELECT_CLASS}
-              value={typing ? OTHER_TYPE : typed.toUpperCase()}
+              value={
+                attachment
+                  ? ATTACHMENT_TYPE
+                  : typing
+                    ? OTHER_TYPE
+                    : typed.toUpperCase()
+              }
               onChange={(e) => {
                 const value = e.currentTarget.value;
                 setTyping(value === OTHER_TYPE);
-                if (value !== OTHER_TYPE) patch({ type: value });
+                if (value === ATTACHMENT_TYPE) {
+                  patch({ link: APP_TABLES.attachment });
+                  return;
+                }
+                // Another type than Attachment takes its link away.
+                const unlink = attachment ? { link: null } : {};
+                patch(
+                  value === OTHER_TYPE ? unlink : { type: value, ...unlink },
+                );
               }}
             >
               {COLUMN_TYPES.map((option) => (
@@ -454,9 +488,14 @@ function ColumnDialog(props: {
                   {option.label}
                 </option>
               ))}
+              {/* A key's column needs a value, which an attachment field
+                  needn't hold. */}
+              <option value={ATTACHMENT_TYPE} disabled={keyed}>
+                {ATTACHMENT_TYPE_LABEL}
+              </option>
               <option value={OTHER_TYPE}>Other…</option>
             </select>
-            {typing && (
+            {typing && !attachment && (
               <input
                 type="text"
                 aria-label="Type, as SQL"
@@ -472,33 +511,37 @@ function ColumnDialog(props: {
           </>
         )}
       </Field>
-      <Field
-        label="Default"
-        htmlFor={defaultId}
-        note="A SQL expression, such as 0, 'unknown' or now(). Empty for none."
-      >
-        <input
-          id={defaultId}
-          type="text"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          className={`${INPUT_CLASS} font-mono`}
-          value={draft.default}
-          onChange={(e) => patch({ default: e.currentTarget.value })}
-        />
-      </Field>
-      <Checkbox
-        label="Required"
-        description={
-          keyed
-            ? `It's part of the primary key, which every ${noun} needs.`
-            : `Every ${noun} has to have a value for it.`
-        }
-        checked={draft.required}
-        disabled={keyed}
-        onChange={(required) => patch({ required })}
-      />
+      {!attachment && (
+        <>
+          <Field
+            label="Default"
+            htmlFor={defaultId}
+            note="A SQL expression, such as 0, 'unknown' or now(). Empty for none."
+          >
+            <input
+              id={defaultId}
+              type="text"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              className={`${INPUT_CLASS} font-mono`}
+              value={draft.default}
+              onChange={(e) => patch({ default: e.currentTarget.value })}
+            />
+          </Field>
+          <Checkbox
+            label="Required"
+            description={
+              keyed
+                ? `It's part of the primary key, which every ${noun} needs.`
+                : `Every ${noun} has to have a value for it.`
+            }
+            checked={draft.required}
+            disabled={keyed}
+            onChange={(required) => patch({ required })}
+          />
+        </>
+      )}
     </DialogForm>
   );
 }

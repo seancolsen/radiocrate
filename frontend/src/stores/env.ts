@@ -5,7 +5,9 @@ import {
   type Player,
   type TrackRegion,
 } from "../audio/engine";
+import type { AttachmentRow } from "api-client";
 import { openChangeStream, type OpenChangeStream } from "../api/events";
+import { uploadAttachment } from "../api/attachment";
 import type { Logger } from "../log/log";
 
 /** The bits of the browser environment stores read or write directly, injected
@@ -50,6 +52,15 @@ export interface AppEnv {
    * and data changes only when it's refreshed. Store tests leave it out, or
    * hand in a fake to drive. */
   openChangeStream?: OpenChangeStream;
+  /** Uploads content into the attachment store (`api/attachment.ts`),
+   * reporting how much has gone as it goes, and answers the attachment's
+   * record. Rejects with an `AbortError` when `signal` aborts it, and with the
+   * words the field shows when the server refuses it. */
+  uploadAttachment: (
+    content: Blob,
+    onProgress: (sent: number, total: number) => void,
+    signal: AbortSignal,
+  ) => Promise<AttachmentRow>;
 }
 
 /** The File System Access API's save dialog, which TypeScript's DOM library
@@ -119,6 +130,7 @@ export function browserEnv(): AppEnv {
       new AudioEngine(events, getQuality, logger, regionOf),
     describeEnvironment,
     openChangeStream: (handlers) => openChangeStream(handlers),
+    uploadAttachment,
   };
 }
 

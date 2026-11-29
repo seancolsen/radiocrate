@@ -9,7 +9,10 @@ import {
   valueTypeOf,
   underDefinitions,
 } from "./recordForm";
-import { FIXTURE_APP_SCHEMA_JSON } from "../dev/recordFixture";
+import {
+  FIXTURE_APP_SCHEMA_JSON,
+  FIXTURE_ATTACHMENT_SCHEMA_JSON,
+} from "../dev/recordFixture";
 import { readSchemaTables, type SchemaTable } from "./schema";
 
 /** A cut of the RadioCrate schema with all the shapes the form has to handle: a
@@ -288,6 +291,31 @@ describe("buildFormFields", () => {
         .filter((f) => f.kind === "multiRecord")
         .map((f) => f.key),
     ).toEqual(["#/app/playlist_track", "#/app/source"]);
+  });
+
+  it("makes a link into `/app/attachment` an attachment field", () => {
+    // The fixture where the user has made `album.cover` an attachment field.
+    const { allTables } = readSchemaTables(FIXTURE_ATTACHMENT_SCHEMA_JSON);
+    const fields = buildFormFields(allTables, "album");
+    expect(fields.find((f) => f.key === "cover")).toEqual({
+      kind: "attachment",
+      key: "cover",
+      label: "cover",
+      column: "cover",
+      nullable: true,
+    });
+    // It's loaded as a column's value is: the id it holds.
+    const query = recordDataQuery(allTables, "album", fields, [
+      [{ column: "id", value: "album-1" }],
+    ]);
+    expect(query.display.split(" ")).toContain("$cover");
+    // An attachment's own form lists the albums holding it, like any link's
+    // target does.
+    expect(
+      buildFormFields(allTables, "/app/attachment")
+        .filter((f) => f.kind === "multiRecord")
+        .map((f) => f.key),
+    ).toEqual(["#album"]);
   });
 });
 
