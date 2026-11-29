@@ -620,7 +620,7 @@ There's no guess from a name, since none is sent (decision D13).
 | `Accept-Ranges` | `bytes` |
 | `ETag` | `"<id>"`. `If-None-Match` naming it is answered `304` before `ServeFile` runs. |
 | `Cache-Control` | `private, max-age=31536000, immutable` |
-| `Content-Security-Policy` | `sandbox`, on every response but a PDF's (see the "not checked" list, §16) |
+| `Content-Security-Policy` | `sandbox`, on every response, a PDF's included: Chrome shows a PDF under it (checked in phase 1, §16) |
 
 **The inline list** is the types served under their own type and shown in
 place: `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/avif`,
@@ -647,9 +647,10 @@ could still go stale:
   - control characters, `/`, `\` and `:`*?"<>|` are removed;
   - runs of whitespace collapse to one space;
   - it's trimmed, and cut at 150 bytes on a character boundary.
-- **The extension** for the media type is then added: jpg, png, gif, webp,
-  avif, bmp, tif, pdf, txt, mp3, flac, ogg, opus, m4a, wav, mp4, webm, zip. A
-  type not in that table gets none.
+- **The extension** for the media type is then added, unless the name already
+  ends with it (`back.PNG` stays as it is): jpg, png, gif, webp, avif, bmp,
+  tif, pdf, txt, mp3, flac, ogg, opus, m4a, wav, mp4, webm, zip. A type not in
+  that table gets none.
 - **Without `download`**, or when nothing is left after sanitizing, the name
   is `attachment-<first 12 characters of id>`.
 - **`filename=`** carries an ASCII fallback (non-ASCII becomes `_`), and
@@ -1652,15 +1653,22 @@ No questions remain open.
 - **Lineage:** `analyzeLineage` runs after the rows land.
 - **`image` 0.25.10's features** (`cargo info`), and `nasm` is installed
   nowhere.
+- **In phase 1:**
+  - **`ServeFile` sets no `ETag`** of its own (tower-http 0.6.8's
+    `serve_dir/future.rs` writes `Content-Type`, `Accept-Ranges`,
+    `Last-Modified`, `Content-Length` and `Content-Range`, never `ETag`), so
+    ours doesn't clash.
+  - **Chrome renders a PDF served with `Content-Security-Policy: sandbox`.**
+    The memory was wrong. Playwright's bundled Chromium (149.0.7827.55,
+    `channel: "chromium"`, headless, from `frontend/`) loaded its PDF viewer
+    and drew the page for a PDF sent with `sandbox`, `inline` and `nosniff`:
+    opened directly, in a same-origin `<iframe>` and in an `<object>`, just as
+    for one without the header. So the PDF exemption is dropped: every content
+    response carries `sandbox`. Firefox and Safari weren't tried.
 
 **Not checked:**
 
 - How fast `rav1e` encodes on x86-64 without its assembly, and how much the
   dependency adds to build time and binary size.
-- That Chrome refuses to render a PDF served with `Content-Security-Policy:
-  sandbox`. That's from memory, and it's why PDFs are exempt. Check it in
-  phase 1. If it's wrong, drop the exemption.
-- Cloudflare's 100 MB request limit, also from memory.
-- That `ServeFile` sets no `ETag` of its own, so ours doesn't clash. It
-  serves `Last-Modified`.
+- Cloudflare's 100 MB request limit, which is from memory.
 - That `image`'s `apply_orientation` is in 0.25.10 under that name.

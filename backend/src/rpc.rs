@@ -480,7 +480,8 @@ fn dispatch_legacy(
         // takes. Acceptable while this is a deliberate, one-at-a-time action a
         // person takes from the Settings menu and waits on.
         "collection.rescan" => state.write(origin, &[], |conn| {
-            crate::scanner::scan(&state.collection_path, conn).map_err(|e| e.to_string())?;
+            crate::scanner::scan(&state.collection_path, &state.db_dir, conn)
+                .map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }),
         // What deleting the audio of some `file` records would leave behind: the folders with no
@@ -3080,7 +3081,14 @@ mod tests {
     fn test_state() -> Arc<AppState> {
         let dir = std::env::temp_dir().join(format!("radiocrate-rpc-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        crate::server::app_state(setup(), dir, "test".into(), "test".into())
+        crate::server::app_state(
+            setup(),
+            dir.clone(),
+            dir.join(".radiocrate"),
+            100_000_000,
+            "test".into(),
+            "test".into(),
+        )
     }
 
     /// Every RPC method, run through `dispatch` in an order that has each one's

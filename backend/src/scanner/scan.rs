@@ -8,14 +8,20 @@ use super::classify;
 use super::prepare;
 use super::staging;
 
-pub fn scan(collection_path: &Path, conn: &Connection) -> Result<(), Box<dyn std::error::Error>> {
+/// Scans the collection at `collection_path` into `conn`'s database, which is kept in `db_dir`.
+/// Nothing in `db_dir` is scanned, when it's within the collection (as `.radiocrate` is).
+pub fn scan(
+    collection_path: &Path,
+    db_dir: &Path,
+    conn: &Connection,
+) -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     info!(collection = %collection_path.display(), "scan started");
 
     let existing_artists = staging::load_existing_artists(conn)?;
     let existing_files = staging::load_existing_files(conn)?;
 
-    let mut results = classify::classify_all(collection_path, &existing_files);
+    let mut results = classify::classify_all(collection_path, db_dir, &existing_files);
 
     info!(
         skipped = results.skipped.len(),

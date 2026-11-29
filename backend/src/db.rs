@@ -130,6 +130,10 @@ const MIGRATIONS: &[Migration] = &[
         version: 24,
         sql: include_str!("migrations/0024.sql"),
     },
+    Migration {
+        version: 25,
+        sql: include_str!("migrations/0025.sql"),
+    },
 ];
 
 fn init_db_version_metadata(conn: &Connection) -> Result<(), duckdb::Error> {

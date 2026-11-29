@@ -21,13 +21,20 @@ pub(crate) fn is_audio_file(path: &Path) -> bool {
         .is_some_and(|ext| AUDIO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-pub fn get_audio_files(dir: &Path) -> Vec<PathBuf> {
+/// Every audio file under `dir`, by its extension, except under `skip`: the
+/// database directory, when it's inside the collection. That holds the
+/// attachments the user uploaded (an uploaded FLAC isn't part of the
+/// collection) and the database's extensions, none of them the collection's.
+pub fn get_audio_files(dir: &Path, skip: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
+            if path == skip {
+                continue;
+            }
             if path.is_dir() {
-                files.extend(get_audio_files(&path));
+                files.extend(get_audio_files(&path, skip));
             } else if path.is_file() && is_audio_file(&path) {
                 files.push(path);
             }
@@ -212,11 +219,18 @@ pub fn resolve_conflicts(results: &mut ScanResults) {
     }
 }
 
-/// Discover audio files and classify them in parallel against existing DB state.
-pub fn classify_all(collection_path: &Path, existing: &ExistingFiles) -> ScanResults {
+/// Discover audio files and classify them in parallel against existing DB state. Nothing under
+/// `db_dir`, the database directory, is taken for the collection's.
+pub fn classify_all(
+    collection_path: &Path,
+    db_dir: &Path,
+    existing: &ExistingFiles,
+) -> ScanResults {
     let canonical_root =
         fs::canonicalize(collection_path).unwrap_or_else(|_| collection_path.to_path_buf());
-    let audio_files = get_audio_files(collection_path);
+    let canonical_db_dir = fs::canonicalize(db_dir).unwrap_or_else(|_| db_dir.to_path_buf());
+    // Walked from the canonical root, so that its paths compare with the database directory's.
+    let audio_files = get_audio_files(&canonical_root, &canonical_db_dir);
 
     let classifications: Vec<FileClassification> = audio_files
         .par_iter()
@@ -312,12 +326,31 @@ mod tests {
         )
         .unwrap();
 
-        let results = classify_all(&collection.0, &existing);
+        let results = classify_all(&collection.0, &collection.path(".radiocrate"), &existing);
 
         assert!(results.moved.is_empty(), "the copy was taken for a move");
         assert_eq!(results.skipped, vec!["./Album/01.wav".to_string()]);
         let new: Vec<&str> = results.new_files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(new, vec!["./Favorites/01.wav"]);
+    }
+
+    #[test]
+    fn audio_under_the_database_directory_isnt_scanned() {
+        let collection = Collection::new("db-dir");
+        collection.write_wav("Album/01.wav");
+        // An uploaded attachment would have no extension, but nothing kept with the database
+        // belongs to the collection, whatever it's named.
+        collection.write_wav(".radiocrate/attachments/9c/upload.wav");
+        collection.write_wav(".radiocrate/extensions/stray.flac");
+
+        let results = classify_all(
+            &collection.0,
+            &collection.path(".radiocrate"),
+            &ExistingFiles::default(),
+        );
+
+        let new: Vec<&str> = results.new_files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(new, vec!["./Album/01.wav"]);
     }
 
     #[test]
@@ -333,7 +366,7 @@ mod tests {
         )
         .unwrap();
 
-        let results = classify_all(&collection.0, &existing);
+        let results = classify_all(&collection.0, &collection.path(".radiocrate"), &existing);
 
         assert!(results.new_files.is_empty());
         let moved: Vec<(Uuid, &str)> = results

@@ -725,6 +725,29 @@ pub struct LeftoverFolder {
     pub file_count: u32,
 }
 
+/// One record of `app.attachment`, as an upload (`POST /api/attachments`)
+/// answers it: content the user uploaded into an attachment field, stored once
+/// under its hash. See `specs/2026-11-attachment-fields/spec.md`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentRow {
+    /// The content's BLAKE3 hash, in lowercase hex: 64 characters. An
+    /// attachment field holds this.
+    pub id: String,
+    /// A bare `type/subtype`, lowercased: what the content's first bytes say
+    /// it is, else what the browser said, else `application/octet-stream`.
+    pub mime: String,
+    /// The content's size in bytes.
+    #[ts(type = "number")]
+    pub size: i64,
+    /// An image's width in pixels; `null` for anything else.
+    pub width: Option<i32>,
+    /// An image's height in pixels; `null` for anything else.
+    pub height: Option<i32>,
+    /// When this content first arrived: UTC civil time, `YYYY-MM-DD HH:MM:SS`.
+    pub added: String,
+}
+
 /// One kind of live data: a list every device follows as it changes, rather
 /// than loading once and waiting for Refresh. A write that changes one of
 /// these announces it on the change stream (`GET /api/events`), and a device
@@ -1156,6 +1179,7 @@ pub fn type_decls() -> Vec<String> {
         format!("export {}", DdlParams::decl(&cfg)),
         format!("export {}", CollectionLeftoverFoldersParams::decl(&cfg)),
         format!("export {}", LeftoverFolder::decl(&cfg)),
+        format!("export {}", AttachmentRow::decl(&cfg)),
         format!("export {}", Topic::decl(&cfg)),
         format!("export {}", EventsHello::decl(&cfg)),
         format!("export {}", TopicChanged::decl(&cfg)),

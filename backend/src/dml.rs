@@ -18,7 +18,7 @@
 //! That changes how long a request takes and nothing else: what it does, what it returns and what
 //! it refuses are the same.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use api_schema::Topic;
@@ -28,6 +28,7 @@ use introspection::{Column, Link, Schema, Table};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::attachments::{AttachmentStore, Disposal};
 use crate::rpc::RpcErr;
 use crate::server::AppState;
 
@@ -185,7 +186,9 @@ pub(crate) fn handle(
     validate_operations(&params.operations)?;
     let topics = topics_of(&params.operations);
     let audio = params.audio_removal(&state.collection_path)?;
-    state.write_mut(origin, &topics, |conn| run(conn, &params.operations, audio))
+    state.write_mut(origin, &topics, |conn| {
+        run(conn, &params.operations, audio, &state.attachments)
+    })
 }
 
 /// Every table the app's migrations create in the `main`, `app` and `metadata` schemas, by schema and
@@ -204,6 +207,8 @@ const TABLE_TOPICS: &[(&str, &str, Option<Topic>)] = &[
     ("app", "source_folder", Some(Topic::Sources)),
     ("app", "preset", Some(Topic::Presets)),
     ("app", "playlist_track", None),
+    // Attachments are data, not setup: an upload announces nothing either.
+    ("app", "attachment", None),
     (
         "metadata",
         "contextual_query",
@@ -261,10 +266,14 @@ fn topics_of(operations: &[Operation]) -> Vec<Topic> {
 /// With `audio`, the audio files of the `file` records the request deletes are removed from the
 /// collection as well, with the folders it names, in step with the transaction: moved aside before
 /// it commits, so that one that can't be fails the request, and removed once it has.
+///
+/// The content of every `app.attachment` record the request deletes is removed from `attachments`
+/// the same way, always (spec §9.1): an attachment's record is its existence.
 fn run(
     conn: &mut Connection,
     operations: &[Operation],
     audio: Option<AudioRemoval<'_>>,
+    attachments: &AttachmentStore,
 ) -> Result<Value, RpcErr> {
     let schema = introspect(conn)?;
     let tx = conn
@@ -273,6 +282,11 @@ fn run(
     let files_before = match audio {
         Some(_) if deletes_files(operations) => Some(file_paths(&tx)?),
         _ => None,
+    };
+    let attachments_before = if deletes_attachments(operations) {
+        Some(attachment_ids(&tx)?)
+    } else {
+        None
     };
 
     // op id -> returned row, for operations that produce a result. Doubles as the source for
@@ -307,7 +321,27 @@ fn run(
         _ => None,
     };
 
+    let staged_attachments = match attachments_before {
+        Some(before) => {
+            let after = attachment_ids(&tx)?;
+            let gone: Vec<String> = before.difference(&after).cloned().collect();
+            match crate::attachments::stage(attachments, &gone, Disposal::Remove) {
+                Ok(staged) => Some(staged),
+                Err(message) => {
+                    if let Some(staged) = staged {
+                        staged.restore();
+                    }
+                    return Err(validation_err(format!("{message} Nothing was deleted.")));
+                }
+            }
+        }
+        None => None,
+    };
+
     if let Err(e) = tx.commit() {
+        if let Some(staged) = staged_attachments {
+            staged.restore();
+        }
         if let Some(staged) = staged {
             staged.restore();
         }
@@ -315,6 +349,12 @@ fn run(
     }
     if let Some(staged) = staged {
         staged.finish();
+    }
+    if let Some(staged) = staged_attachments {
+        let (removed, bytes) = staged.finish();
+        if removed > 0 {
+            tracing::info!(removed, bytes, "removed deleted attachments' content");
+        }
     }
 
     // Emit results in operation order for stable output.
@@ -334,6 +374,24 @@ fn deletes_files(operations: &[Operation]) -> bool {
             && op.target().schema.is_empty()
             && op.target().name == "file"
     })
+}
+
+/// Whether any of `operations` deletes from `app.attachment`.
+fn deletes_attachments(operations: &[Operation]) -> bool {
+    operations.iter().any(|op| {
+        matches!(op, Operation::Delete { .. })
+            && op.target().schema == ["app"]
+            && op.target().name == "attachment"
+    })
+}
+
+/// Every `app.attachment` record's id.
+fn attachment_ids(tx: &Connection) -> Result<HashSet<String>, RpcErr> {
+    let read = || -> duckdb::Result<HashSet<String>> {
+        let mut stmt = tx.prepare("SELECT id FROM app.attachment")?;
+        stmt.query_map([], |row| row.get(0))?.collect()
+    };
+    read().map_err(|e| RpcErr::from(format!("couldn't read the attachments' ids: {e}")))
 }
 
 /// Every `file` record's path, by its id.
@@ -1295,7 +1353,15 @@ mod tests {
         let params: DmlParams = serde_json::from_value(params)
             .map_err(|e| validation_err(format!("invalid params: {e}")))?;
         validate_operations(&params.operations)?;
-        run(conn, &params.operations, None)
+        run(conn, &params.operations, None, &no_attachments())
+    }
+
+    /// A store no test that uses it puts anything in: its folder is never made.
+    fn no_attachments() -> AttachmentStore {
+        AttachmentStore::new(
+            &std::env::temp_dir().join(format!("radiocrate-dml-none-{}", uuid::Uuid::new_v4())),
+            1,
+        )
     }
 
     fn insert_file(conn: &Connection, id: &str) {
@@ -2423,7 +2489,7 @@ mod tests {
                 .map_err(|e| validation_err(format!("invalid params: {e}")))?;
             validate_operations(&params.operations)?;
             let audio = params.audio_removal(&self.0)?;
-            run(conn, &params.operations, audio)
+            run(conn, &params.operations, audio, &no_attachments())
         }
     }
 

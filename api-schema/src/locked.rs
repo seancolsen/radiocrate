@@ -88,6 +88,11 @@ pub const LOCKED_TABLES: &[LockedTable] = &[
         ],
     ),
     locked("main", "track_tag", &["track", "tag"]),
+    locked(
+        "app",
+        "attachment",
+        &["id", "mime", "size", "width", "height", "added"],
+    ),
     locked("app", "playlist", &["id", "definition"]),
     locked(
         "app",

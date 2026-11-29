@@ -18,6 +18,7 @@
 export const ENTITY_NAMES: Readonly<Record<string, readonly [string, string]>> =
   {
     album: ["album", "albums"],
+    "/app/attachment": ["attachment", "attachments"],
     artist: ["artist", "artists"],
     artist_ignored_album: ["artist ignored album", "artist ignored albums"],
     "/metadata/contextual_query": ["contextual query", "contextual queries"],

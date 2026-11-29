@@ -429,7 +429,14 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("radiocrate-events-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let state = crate::server::app_state(setup(), dir, "test".into(), "test".into());
+        let state = crate::server::app_state(
+            setup(),
+            dir.clone(),
+            dir.join(".radiocrate"),
+            100_000_000,
+            "test".into(),
+            "test".into(),
+        );
         let response = crate::server::router(Arc::clone(&state))
             .oneshot(Request::get("/events").body(Body::empty()).unwrap())
             .await

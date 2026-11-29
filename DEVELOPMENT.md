@@ -429,6 +429,73 @@ whole deletion before it writes anything, and sends it as one `dml` request.
   deletion and passed to a second plan as `PlanOptions.spare`, so they're never
   deleted as orphans.
 
+## Attachments
+
+An **attachment** is content the user uploads into an **attachment field**: a
+column of their own that links to `app.attachment` (a `metadata.relationship`
+row, like any link). The design is `specs/2026-11-attachment-fields/spec.md`;
+the backend is `backend/src/attachments.rs`.
+
+**Say "attachment", never "file",** for the stored thing, in code and in UI
+copy. "File" already means the `file` table and audio files, and filesystem
+operations inside the backend. "Upload" is the act, not a noun for what's
+stored.
+
+**The store** lives in the database directory, beside the database, so a
+`--db-dir` kept elsewhere keeps its attachments with it:
+
+```
+<db-dir>/
+  attachments/9c/9c41…e2        the content, named by its BLAKE3 hash (its id), no extension
+  attachments/.incoming/<uuid>  an upload in progress
+  attachments/.trash/9c41…e2    collected (or being deleted), kept 30 days
+  thumbnails/v1/9c/9c41…e2/…    thumbnails (phase 3); disposable
+```
+
+The same content uploaded twice is one attachment: one record, one copy on
+disk. The record (`id`, `mime`, `size`, `width`, `height`, `added`) is keyed by
+the hash. There's no extension because the scanner takes a file for audio by
+its extension, and the scanner skips `<db-dir>` besides. Back up
+`attachments/` with the database; `thumbnails/` can always be deleted.
+
+**The routes:**
+
+- `POST /api/attachments`: the body is the content itself (not multipart).
+  Streamed to `.incoming`, hashed, then renamed into place and recorded.
+  Answers the `AttachmentRow`. `413` past `--max-upload-size` (megabytes,
+  default 100), `400` when empty. `mime` comes from the first bytes when they
+  match a known signature (`sniff`), else the browser's `Content-Type`, else
+  `application/octet-stream`.
+- `GET`/`HEAD /api/attachments/{id}/content[?download=<name>]`: the content,
+  with ranges, an `ETag` of the id and immutable caching. Only the types on an
+  inline list (images, PDF, plain text, audio, video) are served under their own
+  type; anything else, SVG and HTML included, goes out as
+  `application/octet-stream` to download, since these responses come from the
+  app's own origin. Every response carries `Content-Security-Policy:
+  sandbox` (Chrome still shows a PDF under it).
+
+Try one by hand:
+
+```sh
+curl -s --data-binary @cover.jpg http://localhost:3000/api/attachments
+curl -s -o back.jpg http://localhost:3000/api/attachments/<id>/content
+```
+
+**Deleting.** Deleting an `app.attachment` record through `dml` removes its
+content and thumbnails, always (moved aside before the commit, as audio files
+are). Deleting the record a field still holds is refused like any dangling
+link. Records elsewhere never own an attachment, since several can hold one.
+
+**Collection** runs at startup and every 24 hours (`collect_attachments`). It
+deletes the records, added more than 7 days ago, that no attachment field
+holds, and moves their content to `.trash`. If a relationship into
+`app.attachment` names a column that isn't there (one renamed from a DuckDB
+client), it deletes no records and logs a warning, rather than take that
+column's attachments for unreferenced. Then it sweeps the disk: content with no record
+and abandoned uploads (a day old), thumbnails of another version or of content
+that's gone, and trash past 30 days. To bring back something collected, move
+`.trash/<id>` to `<id[0..2]>/<id>`, or upload the same content again.
+
 ## Tracks that are part of a file, and the timeline manager
 
 A track needn't be a whole audio file. `track.start_position` and

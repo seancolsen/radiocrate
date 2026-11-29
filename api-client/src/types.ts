@@ -297,6 +297,34 @@ files: Array<string>,
  */
 fileCount: number, };
 
+export type AttachmentRow = { 
+/**
+ * The content's BLAKE3 hash, in lowercase hex: 64 characters. An
+ * attachment field holds this.
+ */
+id: string, 
+/**
+ * A bare `type/subtype`, lowercased: what the content's first bytes say
+ * it is, else what the browser said, else `application/octet-stream`.
+ */
+mime: string, 
+/**
+ * The content's size in bytes.
+ */
+size: number, 
+/**
+ * An image's width in pixels; `null` for anything else.
+ */
+width: number | null, 
+/**
+ * An image's height in pixels; `null` for anything else.
+ */
+height: number | null, 
+/**
+ * When this content first arrived: UTC civil time, `YYYY-MM-DD HH:MM:SS`.
+ */
+added: string, };
+
 export type Topic = "sources" | "presets" | "settings" | "keybindings" | "field-metadata" | "table-settings" | "computed-columns" | "custom-comparisons" | "contextual-queries" | "ratings" | "schema";
 
 export type EventsHello = { epoch: string, versions: Record<Topic, number>, };

@@ -4,7 +4,7 @@ use axum::response::{IntoResponse, Response};
 use backend::clock::ClockArgs;
 use backend::duckdb_server::DuckdbServerArgs;
 use backend::log::LogArgs;
-use backend::{changes, db, scanner, server};
+use backend::{attachments, changes, db, scanner, server};
 use clap::{Args, Parser, Subcommand};
 use rust_embed::Embed;
 use std::path::{Path, PathBuf};
@@ -77,6 +77,10 @@ struct ServeArgs {
     #[arg(short, long, default_value_t = 3000)]
     port: u16,
 
+    /// The largest attachment taken in one upload, in megabytes (10^6 bytes)
+    #[arg(long, value_name = "MB", default_value_t = attachments::DEFAULT_MAX_UPLOAD_MB)]
+    max_upload_size: u64,
+
     #[command(flatten)]
     duckdb_server: DuckdbServerArgs,
 }
@@ -92,17 +96,25 @@ fn get_collection_path(path_str: &str) -> Result<&Path, String> {
     Ok(path)
 }
 
+/// `--max-upload-size`, in megabytes, as bytes.
+fn max_upload_bytes(megabytes: u64) -> Result<u64, String> {
+    megabytes
+        .checked_mul(1_000_000)
+        .ok_or_else(|| format!("--max-upload-size {megabytes} is too large"))
+}
+
 /// Resolves the collection path and opens its database, migrating it if needed.
+/// Answers the collection's path, the database directory, and the connection.
 fn open_collection(
     args: &CollectionArgs,
-) -> Result<(&Path, db::Connection), Box<dyn std::error::Error>> {
+) -> Result<(&Path, PathBuf, db::Connection), Box<dyn std::error::Error>> {
     let collection_path = get_collection_path(&args.collection_path)?;
     let db_dir = args
         .db_dir
         .clone()
         .unwrap_or_else(|| db::default_db_dir(collection_path));
     let conn = db::get_db(&db_dir, &args.clock)?;
-    Ok((collection_path, conn))
+    Ok((collection_path, db_dir, conn))
 }
 
 /// The content type to serve `path` as.
@@ -207,19 +219,24 @@ async fn static_handler(uri: Uri) -> Response {
 
 /// Serves the API and the embedded frontend for a collection.
 async fn serve(args: ServeArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let (collection_path, conn) = open_collection(&args.collection)?;
+    let (collection_path, db_dir, conn) = open_collection(&args.collection)?;
     // Before the scan, which can take a while: a server that can't start fails
     // the launch at once, and clients can read during it.
     args.duckdb_server.start_if_enabled(&conn)?;
     if !args.no_scan {
-        scanner::scan(collection_path, &conn)?;
+        scanner::scan(collection_path, &db_dir, &conn)?;
     }
     let state = server::app_state(
         conn,
         collection_path.to_path_buf(),
+        db_dir,
+        max_upload_bytes(args.max_upload_size)?,
         embedded_build_id(),
         VERSION.to_string(),
     );
+    // Before the server takes requests: unreferenced attachments, then every
+    // 24 hours.
+    attachments::start_collection(&state);
     if args.duckdb_server.duckdb_server {
         changes::watch_outside_writes(&state);
     }
@@ -241,8 +258,8 @@ async fn serve(args: ServeArgs) -> Result<(), Box<dyn std::error::Error>> {
 async fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     match command {
         Command::Scan(args) => {
-            let (collection_path, conn) = open_collection(&args.collection)?;
-            scanner::scan(collection_path, &conn)?;
+            let (collection_path, db_dir, conn) = open_collection(&args.collection)?;
+            scanner::scan(collection_path, &db_dir, &conn)?;
         }
         Command::Serve(args) => serve(args).await?,
     }

@@ -20,6 +20,7 @@ pub struct TrackArtistMetadata {
     pub role: Option<String>,
 }
 
+#[derive(Default)]
 pub struct ExistingFiles {
     pub by_path: HashMap<String, (Uuid, [u8; 32], u64, i64)>, // id, hash, size, mtime_us
     pub by_hash: HashMap<[u8; 32], Vec<(Uuid, String)>>,

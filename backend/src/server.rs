@@ -19,6 +19,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tower_http::cors::CorsLayer;
 use tracing::{Instrument, debug, error, info, info_span, warn};
 
+use crate::attachments::AttachmentStore;
 use crate::changes::{Changes, OutsideWrites};
 
 pub struct AppState {
@@ -29,6 +30,11 @@ pub struct AppState {
     /// has started it: the app's own writes re-take its fingerprint.
     outside_writes: OnceLock<OutsideWrites>,
     pub collection_path: PathBuf,
+    /// The database directory, which the scanner skips when it's inside the collection.
+    pub db_dir: PathBuf,
+    /// Where uploaded attachments are kept, and how large an upload is taken (see
+    /// [`crate::attachments`]).
+    pub attachments: AttachmentStore,
     /// Identifies the frontend build this binary serves, reported over
     /// `app.version` so a client can tell whether it's the one that came with
     /// this binary. Supplied by the caller rather than read here: the embedded
@@ -119,18 +125,25 @@ impl AppState {
     }
 }
 
+/// The state the API serves from: `conn` to the database in `db_dir`, for the collection at
+/// `collection_path`, taking uploads of up to `max_upload_size` bytes.
 pub fn app_state(
     conn: Connection,
     collection_path: PathBuf,
+    db_dir: PathBuf,
+    max_upload_size: u64,
     build_id: String,
     server_version: String,
 ) -> Arc<AppState> {
     let collection_path = std::fs::canonicalize(&collection_path).unwrap_or(collection_path);
+    let db_dir = std::fs::canonicalize(&db_dir).unwrap_or(db_dir);
     Arc::new(AppState {
         db: Mutex::new(conn),
         changes: Changes::new(),
         outside_writes: OnceLock::new(),
         collection_path,
+        attachments: AttachmentStore::new(&db_dir, max_upload_size),
+        db_dir,
         build_id,
         server_version,
     })
@@ -150,6 +163,15 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(crate::rpc::rpc).layer(DefaultBodyLimit::max(RPC_BODY_LIMIT)),
         )
         .route("/events", get(crate::changes::events))
+        // The upload reads its body as a stream and counts it against its own limit.
+        .route(
+            "/attachments",
+            post(crate::attachments::upload).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/attachments/{id}/content",
+            get(crate::attachments::content),
+        )
         .route("/tracks/{id}/stream", get(crate::stream::stream_track))
         .route(
             "/tracks/{id}/waveform",
@@ -343,6 +365,8 @@ async fn query(State(state): State<Arc<AppState>>, body: String) -> Response<Bod
 pub async fn serve(
     conn: Connection,
     collection_path: PathBuf,
+    db_dir: PathBuf,
+    max_upload_size: u64,
     port: u16,
     watch_outside_writes: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -358,9 +382,12 @@ pub async fn serve(
     let state = app_state(
         conn,
         collection_path,
+        db_dir,
+        max_upload_size,
         api_schema::DEV_BUILD_ID.to_string(),
         env!("CARGO_PKG_VERSION").to_string(),
     );
+    crate::attachments::start_collection(&state);
     if watch_outside_writes {
         crate::changes::watch_outside_writes(&state);
     }
