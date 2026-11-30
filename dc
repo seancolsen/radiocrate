@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Run a command inside the dev container, using only Docker.
+#
+#   ./dc cargo test
+#   ./dc                # opens a shell
+#
+# Mirrors what VS Code / `devcontainer exec` do for this project:
+#   - user:    dev          (remoteUser in .devcontainer/devcontainer.json)
+#   - workdir: /workspace   (workspaceFolder)
+#   - runs through a login shell, so PATH etc. from profile scripts apply
+#
+# The container must already be running (opened in VS Code, or started with
+# the compose setup described in docs/docker-dev.md).
+set -euo pipefail
+
+# This script lives in the project root.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SERVICE="dev"
+CONTAINER_USER="dev"
+WORKDIR="/workspace"
+
+# 1. Container started by VS Code / the Dev Containers CLI. They label it with
+#    the host path of the project folder.
+cid="$(docker ps -q --filter "label=devcontainer.local_folder=$ROOT" | head -n1)"
+
+# 2. Otherwise, a container started directly from docker-compose.yml.
+if [ -z "$cid" ]; then
+  cid="$(docker compose -f "$ROOT/docker-compose.yml" ps -q "$SERVICE" 2>/dev/null | head -n1 || true)"
+fi
+
+if [ -z "$cid" ]; then
+  echo "error: no running dev container found for $ROOT" >&2
+  echo "Open the project in VS Code (Reopen in Container), or start it as described in docs/docker-dev.md." >&2
+  exit 1
+fi
+
+[ $# -eq 0 ] && set -- bash
+
+# Keep stdin open so pipes work; add a TTY only when we're in a real terminal
+# (so colors and interactive shells work, and CI/pipes don't break).
+tty_flags=(-i)
+if [ -t 0 ] && [ -t 1 ]; then
+  tty_flags+=(-t)
+fi
+
+# `bash -lc 'exec "$@"' bash ...` runs the command via a login shell while
+# passing the arguments through untouched (no re-quoting issues).
+exec docker exec "${tty_flags[@]}" \
+  -u "$CONTAINER_USER" \
+  -w "$WORKDIR" \
+  "$cid" \
+  bash -lc 'exec "$@"' bash "$@"
