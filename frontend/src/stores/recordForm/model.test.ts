@@ -3053,14 +3053,12 @@ describe("computed columns", () => {
     it("loses a removed one's field, and what was open on it", async () => {
       const model = await loaded();
       model.openExpressionEditor(ROOT_ID, "=era");
-      model.requestRemoveComputed("disc", "era");
       rows = rows.filter((row) => row.name !== "era");
       model.syncComputedColumns();
       const s = model.store.getState();
       expect(keysOf(model)).toEqual(["id", "title", "#track", "=decade"]);
       expect(s.records[ROOT_ID]?.computed["=era"]).toBeUndefined();
       expect(editorOpen(s, "=era")).toBe(false);
-      expect(s.removingComputed).toBeNull();
     });
 
     it("carries a renamed one's value and open editor over to its new name", async () => {

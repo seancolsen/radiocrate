@@ -24,8 +24,8 @@
 //
 // A field's metadata — where it sits in the form, whether it's hidden — is
 // keyed by the column's name (`fieldRef`), so renaming a column renames that
-// key with it: the store's `renameComputedColumn` here, and the backend's
-// `metadata.computed_column.rename` in the database.
+// key with it: the store's `applyStructureOperation` here, once the `ddl`
+// request's `renameComputedColumn` has done the same in the database.
 
 import type { ComputedColumnRow } from "api-client";
 import { availableIdentifier, legalIdentifier } from "./identifiers";

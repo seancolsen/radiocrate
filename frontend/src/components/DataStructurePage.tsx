@@ -27,6 +27,7 @@ import {
   isTableHidden,
   orderTables,
 } from "../query/tableSettings";
+import { dropTableRequest } from "../query/structureChange/requests";
 import { selectPresetsReady } from "../stores/app";
 import { useApp, useAppActions } from "../stores/react";
 import PresetDeleteModal from "./PresetDeleteModal";
@@ -312,6 +313,7 @@ function TablesNode(): JSX.Element {
     setTableHidden,
     setShowHiddenTables,
     openSchemaDialog,
+    requestStructureChange,
   } = useAppActions();
 
   const groups = useMemo(() => {
@@ -476,9 +478,13 @@ function TablesNode(): JSX.Element {
                 label="Delete table…"
                 danger
                 disabled={isTableLocked(menu.table)}
-                onClick={() =>
-                  openSchemaDialog({ kind: "dropTable", table: menu.table })
-                }
+                onClick={() => {
+                  const request = dropTableRequest(menu.table);
+                  void requestStructureChange(
+                    request.change,
+                    request.operations,
+                  );
+                }}
               />
             </>
           )}

@@ -76,7 +76,12 @@ import {
   selectFindOptions,
   selectTableMetadata,
 } from "../../stores/app";
-import { useApp, useAppActions, useFormState } from "../../stores/react";
+import {
+  useApp,
+  useAppActions,
+  useFormState,
+  useStores,
+} from "../../stores/react";
 import { useChildDrag } from "../../gestures/useChildDrag";
 import { useFieldDrag } from "../../gestures/useFieldDrag";
 import { Icons } from "../../icons";
@@ -89,6 +94,7 @@ import {
   isComputedDefined,
 } from "../../query/computedColumns";
 import { contextKeyColumn, isRunnable } from "../../query/contextualQuery";
+import { renameComputedRequest } from "../../query/structureChange/requests";
 import type { Section } from "../../query/definition";
 import type { QueryEditorField } from "../../query/fieldQuery";
 import DragChip, { dragChipTransform } from "../ui/DragChip";
@@ -1056,7 +1062,8 @@ function ComputedRow(props: {
   const defined = useApp((s) =>
     isComputedDefined(s.computedColumns.data, table, field.name),
   );
-  const { renameComputedColumn } = useAppActions();
+  const { requestStructureChange } = useAppActions();
+  const stores = useStores();
 
   const text = typeof value === "string" ? value : "";
   const filled = error === null && text !== "";
@@ -1122,18 +1129,33 @@ function ComputedRow(props: {
               renaming
                 ? {
                     onCommit: (name, end) => {
-                      const next = renameComputedColumn(
+                      const { schema, computedColumns } =
+                        stores.app.store.getState();
+                      const request = renameComputedRequest(
+                        schema.allTables,
+                        computedColumns.data,
                         table,
                         field.name,
                         name,
                       );
                       model.endRename();
-                      // Renamed, the field is one of another key.
-                      focusAfterRename(
-                        model,
-                        fieldItemId(recordId, computedFieldKey(next)),
-                        end,
-                      );
+                      focusAfterRename(model, itemId, end);
+                      if (request?.change.kind !== "rename") return;
+                      const { newName } = request.change;
+                      // The rename is checked against the saved Querydown
+                      // that uses the column first. Once it's made, the field
+                      // is one of another key.
+                      void requestStructureChange(
+                        request.change,
+                        request.operations,
+                      ).then((applied) => {
+                        if (!applied) return;
+                        focusAfterRename(
+                          model,
+                          fieldItemId(recordId, computedFieldKey(newName)),
+                          end,
+                        );
+                      });
                     },
                     onCancel: () => {
                       model.endRename();

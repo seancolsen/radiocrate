@@ -1695,12 +1695,17 @@ test.describe("computed columns", () => {
     await expect(fieldLabelOf(stage, "tags_applied")).toBeFocused();
     await expect(fieldLabelOf(stage, "tag_count")).toHaveCount(0);
     await expect(computedRow(stage, "tags_applied")).toContainText("2");
-    expect(await calls(page, "metadata.computed_column.rename")).toEqual([
+    expect(await calls(page, "ddl")).toEqual([
       {
-        schemaName: "main",
-        tableName: "track",
-        name: "tag_count",
-        newName: "tags_applied",
+        operations: [
+          {
+            op: "renameComputedColumn",
+            schemaName: "main",
+            tableName: "track",
+            name: "tag_count",
+            newName: "tags_applied",
+          },
+        ],
       },
     ]);
 
@@ -1718,8 +1723,17 @@ test.describe("computed columns", () => {
     await dialog.getByRole("button", { name: "Remove" }).click();
     await expect(fieldLabelOf(stage, "title_2")).toHaveCount(0);
     await expect
-      .poll(() => calls(page, "metadata.computed_column.delete"))
-      .toEqual([{ schemaName: "main", tableName: "track", name: "title_2" }]);
+      .poll(async () => (await calls(page, "ddl")).at(-1))
+      .toEqual({
+        operations: [
+          {
+            op: "dropComputedColumn",
+            schemaName: "main",
+            tableName: "track",
+            name: "title_2",
+          },
+        ],
+      });
   });
 
   test("a long value, open, shows whole below its label", async ({ page }) => {

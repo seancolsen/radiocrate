@@ -105,7 +105,6 @@ import {
   computedDisplay,
   computedFieldKey,
   computedFields,
-  findComputedRow,
   hasExpression,
   tableComputedColumns,
 } from "../../query/computedColumns";
@@ -351,10 +350,6 @@ export interface RecordFormActions {
    * column's field, whose editor opens — the expression being the one thing
    * the user has yet to write. */
   finishAddComputed: (name: string) => void;
-  /** Asks the user to confirm removing a computed column, and drops the
-   * question (whether or not they did). */
-  requestRemoveComputed: (table: string, name: string) => void;
-  cancelRemoveComputed: () => void;
   /** Opens the query editor under a field, on `section` (the first the field
    * offers, unless said otherwise — a contextual query's filter), with the caret
    * in it: a contextual query's, or the one for the Querydown behind a field's
@@ -2789,17 +2784,6 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
             ),
           );
         }
-        const removing = s.removingComputed;
-        if (
-          removing &&
-          !findComputedRow(
-            opts.computedColumns?.list() ?? [],
-            removing.table,
-            removing.name,
-          )
-        ) {
-          s.removingComputed = null;
-        }
       });
       if (change?.remote) {
         if (changedTables.size > 0) markChangedElsewhere();
@@ -2853,15 +2837,6 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
         model.openExpressionEditor(ROOT_ID, key);
       }
     },
-    requestRemoveComputed: (table, name) =>
-      set((s) => {
-        s.menu = null;
-        s.removingComputed = { table, name };
-      }),
-    cancelRemoveComputed: () =>
-      set((s) => {
-        s.removingComputed = null;
-      }),
     openQueryEditor: (recordId, field, section) => {
       const itemId = fieldItemId(recordId, field.key);
       const shown = section ?? queryEditorSections(field)[0];

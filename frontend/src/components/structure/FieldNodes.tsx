@@ -18,6 +18,11 @@ import { isColumnLocked, LOCKED_COLUMN_NOTE } from "../../query/locks";
 import { fieldRef, type FormField } from "../../query/recordForm";
 import { isCurrentSchemaTable } from "../../query/schema";
 import {
+  dropColumnRequest,
+  removeComputedRequest,
+  renameComputedRequest,
+} from "../../query/structureChange/requests";
+import {
   columnStatsLabel,
   compactType,
   FIELD_KIND_LABELS,
@@ -31,7 +36,6 @@ import {
 import { selectTableMetadata } from "../../stores/app";
 import { useApp, useAppActions } from "../../stores/react";
 import ComputedColumnEditor from "../record/ComputedColumnEditor";
-import { RemoveComputedColumnModal } from "../record/ComputedColumnRemoveModal";
 import FieldQueryEditor from "../record/FieldQueryEditor";
 import {
   FieldPill,
@@ -244,8 +248,8 @@ export function FieldsNode(props: { table: string }): JSX.Element {
     addComputedColumn,
     addContextualQuery,
     openSchemaDialog,
-    renameComputedColumn,
     renameContextualQuery,
+    requestStructureChange,
     revealStructureItem,
     setStructureExpanded,
     setFieldHidden,
@@ -299,20 +303,21 @@ export function FieldsNode(props: { table: string }): JSX.Element {
   const [renaming, setRenaming] = useState<string | null>(null);
   // The contextual query whose removal is being asked about.
   const [removing, setRemoving] = useState<string | null>(null);
-  // The computed column whose removal is being asked about.
-  const [removingComputed, setRemovingComputed] = useState<string | null>(null);
+
+  /** Puts the keyboard on the row of `field`. */
+  const focusRow = (field: FieldRef) => {
+    const selector = `[data-item-id="${CSS.escape(structureFieldId(table, field))}"] > [data-tree-item]`;
+    document.querySelector<HTMLElement>(selector)?.focus();
+  };
 
   /** Ends a rename: the keyboard goes back to the row of `field` — unless the
    * user went somewhere else, which is where it stays. */
   const renamed = (field: FieldRef, end: RenameEnd | null) => {
     setRenaming(null);
     if (end === "blur") return;
-    const selector = `[data-item-id="${CSS.escape(structureFieldId(table, field))}"] > [data-tree-item]`;
     // Once the name's input, which has the keyboard, is gone — and the row is
     // there under the name it was just given.
-    queueMicrotask(() =>
-      document.querySelector<HTMLElement>(selector)?.focus(),
-    );
+    queueMicrotask(() => focusRow(field));
   };
 
   /** What a contextual query's name, typed in place, does: it's the query's
@@ -325,11 +330,27 @@ export function FieldsNode(props: { table: string }): JSX.Element {
     onCancel: () => renamed({ contextualQuery: queryId }, null),
   });
 
-  /** The same for a computed column, whose row goes by its name. */
+  /** The same for a computed column, whose row goes by its name. Its rename
+   * is checked against the saved Querydown that uses it first, so the row
+   * takes the new name, and the keyboard with it, once it's been made. */
   const renameOfComputed = (name: string): LabelRename => ({
     onCommit: (typed, end) => {
-      const next = renameComputedColumn(table, name, typed);
-      renamed({ computedColumn: next }, end);
+      const request = renameComputedRequest(
+        tables,
+        computed,
+        table,
+        name,
+        typed,
+      );
+      renamed({ computedColumn: name }, end);
+      if (!request || request.change.kind !== "rename") return;
+      const { newName } = request.change;
+      void requestStructureChange(request.change, request.operations).then(
+        (applied) => {
+          if (!applied || end === "blur") return;
+          requestAnimationFrame(() => focusRow({ computedColumn: newName }));
+        },
+      );
     },
     onCancel: () => renamed({ computedColumn: name }, null),
   });
@@ -529,13 +550,13 @@ export function FieldsNode(props: { table: string }): JSX.Element {
                 label="Delete column…"
                 danger
                 disabled={isColumnLocked(table, menuColumn)}
-                onClick={() =>
-                  openSchemaDialog({
-                    kind: "dropColumn",
-                    table,
-                    column: menuColumn,
-                  })
-                }
+                onClick={() => {
+                  const request = dropColumnRequest(table, menuColumn);
+                  void requestStructureChange(
+                    request.change,
+                    request.operations,
+                  );
+                }}
               />
             </>
           )}
@@ -552,18 +573,15 @@ export function FieldsNode(props: { table: string }): JSX.Element {
               icon={Icons.Delete}
               label="Remove"
               danger
-              onClick={() => setRemovingComputed(menuField.name)}
+              onClick={() => {
+                const request = removeComputedRequest(table, menuField.name);
+                void requestStructureChange(request.change, request.operations);
+              }}
             />
           )}
         </ContextMenu>
       )}
       <RemoveQueryModal queryId={removing} onClose={() => setRemoving(null)} />
-      <RemoveComputedColumnModal
-        column={
-          removingComputed === null ? null : { table, name: removingComputed }
-        }
-        onClose={() => setRemovingComputed(null)}
-      />
     </>
   );
 }

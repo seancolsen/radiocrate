@@ -199,7 +199,7 @@ test("a query edited on one device marks the other's open page out of date, and 
       .toBe(true);
     await refresh.hover();
     await expect(other.page.getByRole("tooltip")).toContainText(
-      "Changed on another device",
+      "Changed since it ran — refresh to see",
     );
     await look(other.page, "b-out-of-date");
     await expect(toolbar(other.page).getByText("63 tracks")).toBeVisible();

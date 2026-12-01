@@ -1,0 +1,19 @@
+- dialog "Rename column":
+    - heading "Rename column" [level=2]
+    - button "Close":
+        - img
+    - paragraph: Rename the column mood of track to feeling?
+    - list:
+        - listitem:
+            - button "Expand changes to Query “Sunny”":
+                - img
+            - img
+            - text: Query “Sunny”
+            - paragraph: "Updated: filter and display"
+        - listitem:
+            - button "Expand changes to Preset “Rainy” (filter, track)":
+                - img
+            - img
+            - text: Preset “Rainy” (filter, track)
+            - paragraph: "Updated: filter"
+    - button "Rename"

@@ -36,7 +36,9 @@ async function openStructure(app: App, page: Page): Promise<Locator> {
 }
 
 /** Confirms the open dialog with its `button`, and waits for the change to be
- * made and the dialog to go. */
+ * made and the dialog to go. The button of the review a rename or a deletion
+ * raises is enabled once it has checked the saved Querydown, and a rename that
+ * changes nothing goes out by itself, after the dialog that named it. */
 async function confirm(page: Page, button: string): Promise<void> {
   const dialog = page.getByRole("dialog");
   const changed = rpcAnswered(page, "ddl");
@@ -63,8 +65,9 @@ test("a table of the user's own is made, given a column, changed and deleted", a
   api,
   db,
 }) => {
-  // A dozen changes to the structure, each read back, and a reload.
-  test.setTimeout(120_000);
+  // A dozen changes to the structure, each read back, and a reload, on the
+  // debug server: about 90 s under four workers.
+  test.setTimeout(150_000);
   const tree = await openStructure(app, page);
   const dialog = page.getByRole("dialog");
 
@@ -199,7 +202,8 @@ test("a table of the user's own is made, given a column, changed and deleted", a
 
     await treeRow(tree, "gig").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Delete table…" }).click();
-    await confirm(page, "Delete table");
+    // The review of what saved Querydown names it, which is nothing.
+    await confirm(page, "Delete");
     await expect(treeRow(tree, "gig")).toHaveCount(0);
     expect(await columnsOf(db, "gig")).toEqual([]);
     // Its link went with it.
@@ -268,7 +272,8 @@ test("a column added to tracks from the record editor holds a value, and is dele
   await test.step("delete the column from its field's menu", async () => {
     await label("mood").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Delete column…" }).click();
-    await confirm(page, "Delete column");
+    // The review of what saved Querydown names it, which is nothing.
+    await confirm(page, "Delete");
     await expect(label("mood")).toHaveCount(0);
     await expect(label("title")).toBeVisible();
     expect(await columnsOf(db, "track")).not.toContain("mood VARCHAR");

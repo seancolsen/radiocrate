@@ -31,7 +31,7 @@ for (const colorScheme of SCHEMES) {
     );
     await stage.getByRole("button", { name: "Refresh" }).hover();
     await expect(page.getByRole("tooltip")).toHaveText(
-      "Changed on another device",
+      "Changed since it ran — refresh to see",
     );
   });
 

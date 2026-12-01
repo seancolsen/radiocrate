@@ -61,6 +61,11 @@ import {
   SearchScopeToggles,
 } from "../../components/GlobalSearch";
 import { cx } from "../../components/ui/cx";
+import {
+  NothingAffected,
+  PlanReview,
+} from "../../components/StructureChangeModal";
+import type { StructurePlan } from "../../query/structureChange/types";
 import { chordOf } from "../../commands/chord";
 import type { Theme } from "../themedPage";
 
@@ -1057,6 +1062,99 @@ function Messages(): JSX.Element {
   );
 }
 
+/** A column's deletion, as its review shows it: a broken computed column
+ * whose removal is ticked, taking a query's use of it in turn; a query left
+ * broken; what goes with the column. */
+const STRUCTURE_PLAN: StructurePlan = {
+  root: {
+    change: {
+      kind: "remove",
+      target: { kind: "column", table: "track", column: "mood" },
+    },
+    lines: [
+      {
+        kind: "broken",
+        dependent: {
+          id: "computed:track/vibe",
+          kind: "computed",
+          table: "track",
+          name: "vibe",
+          builtIn: false,
+        },
+        reason: "Its definition can't do without the column track.mood.",
+        pieces: [{ piece: "definition", reason: "" }],
+        remedy: "remove",
+        chosen: true,
+        child: {
+          change: {
+            kind: "remove",
+            target: { kind: "computedColumn", table: "track", name: "vibe" },
+          },
+          lines: [
+            {
+              kind: "updated",
+              dependent: {
+                id: "query:q",
+                kind: "query",
+                sourceId: "q",
+                name: "Deep Cuts",
+              },
+              pieces: [{ piece: "display", before: "$vibe", after: "" }],
+            },
+          ],
+        },
+      },
+      {
+        kind: "broken",
+        dependent: {
+          id: "query:m",
+          kind: "query",
+          sourceId: "m",
+          name: "Moody",
+        },
+        reason: "There's no column track.mood.",
+        pieces: [{ piece: "filter", reason: "" }],
+        remedy: "delete",
+        chosen: false,
+      },
+    ],
+  },
+  alreadyBroken: [],
+  goesWith: [
+    {
+      id: "field:track/mood",
+      kind: "field",
+      table: "track",
+      field: { columnName: "mood" },
+    },
+  ],
+  checkedCount: 9,
+  effects: { operations: [], rewrites: [], pages: [], sources: [] },
+};
+
+/** The review of a rename or removal (`StructureChangeModal`): what it
+ * updates, what it breaks and the remedies, and a change that reaches
+ * nothing. */
+function StructureChangeParts(): JSX.Element {
+  return (
+    <Section title="Structure change review">
+      <div className="flex flex-wrap items-start gap-6">
+        <div className="w-[360px]">
+          <PlanReview
+            plan={STRUCTURE_PLAN}
+            disabled={false}
+            onChoose={() => {}}
+          />
+          <p className="text-danger mt-3 text-sm">1 will stop working</p>
+        </div>
+        <div className="w-[360px]">
+          <NothingAffected checked={9} />
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 export default function KitchenSink(props: { theme: Theme }): JSX.Element {
   const other: Theme = props.theme === "light" ? "dark" : "light";
   return (
@@ -1104,6 +1202,7 @@ export default function KitchenSink(props: { theme: Theme }): JSX.Element {
       <NowPlayingParts />
       <TimelineParts />
       <GlobalSearchParts />
+      <StructureChangeParts />
       <Messages />
     </div>
   );

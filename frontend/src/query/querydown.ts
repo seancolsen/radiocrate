@@ -3,7 +3,7 @@
 // is imported as a same-origin asset URL (CSP/offline-safe — no external fetch)
 // and `init()` is called once; every compile awaits `querydownReady()` first.
 
-import init, { QuerydownCompleter } from "querydown-js";
+import init, { QuerydownAnalyzer, QuerydownCompleter } from "querydown-js";
 import wasmUrl from "querydown-js/querydown_js_bg.wasm?url";
 
 let ready: Promise<void> | undefined;
@@ -57,4 +57,25 @@ export function completerFor(schemaJson: string): QuerydownCompleter | null {
     completer = { schemaJson, completer: made };
   }
   return completer.completer;
+}
+
+let analyzer:
+  { schemaJson: string; analyzer: QuerydownAnalyzer | null } | undefined;
+
+/** The analyzer that checks and rewrites stored Querydown for a structure
+ * change (`query/structureChange/`), for the database `schemaJson` describes,
+ * or `null` when Querydown won't take the schema. One is made per schema, as
+ * the completer is. Call only once the module has loaded
+ * ({@link querydownReady}). */
+export function analyzerFor(schemaJson: string): QuerydownAnalyzer | null {
+  if (analyzer?.schemaJson !== schemaJson) {
+    let made: QuerydownAnalyzer | null = null;
+    try {
+      made = new QuerydownAnalyzer(schemaJson);
+    } catch (err) {
+      console.error("Querydown can't check structure changes:", err);
+    }
+    analyzer = { schemaJson, analyzer: made };
+  }
+  return analyzer.analyzer;
 }

@@ -1,6 +1,7 @@
 import type {
   ComputedColumnRow,
   CustomComparisonRow,
+  DdlOperation,
   DmlOperation,
   DmlResult,
   LeftoverFolder,
@@ -25,6 +26,10 @@ import type { MetadataByTable } from "../../query/fieldMetadata";
 import type { TableSettingsByTable } from "../../query/tableSettings";
 import type { SchemaTable } from "../../query/schema";
 import type { TableConstraint } from "../../query/ddl";
+import type {
+  StructureChange,
+  StructurePlan,
+} from "../../query/structureChange/types";
 import type {
   SearchHit,
   SearchKind,
@@ -501,6 +506,31 @@ export interface RecordDelete {
   error: string | null;
 }
 
+/** The review of a structure change, while it's up: a table, column,
+ * computed column or custom comparison being renamed or removed, checked
+ * against every piece of stored Querydown (`query/structureChange/`). What it
+ * checked with (the analyzer, the world it planned in) stays with the store's
+ * actions; this is what the dialog shows. */
+export interface StructureChangeState {
+  /** What the user asked to rename or remove. */
+  change: StructureChange;
+  /** The operations that make the change, sent after the plan's own. */
+  operations: DdlOperation[];
+  /** How far the check has got, in pieces of stored Querydown, while
+   * `status` is `"checking"` and it's under way; `null` before. */
+  progress: { done: number; total: number } | null;
+  /** The dependents whose remedy the user ticked, by id. */
+  chosen: string[];
+  /** The plan under those choices: `null` until it's worked out, and when it
+   * couldn't be (`error` says why). */
+  plan: StructurePlan | null;
+  /** `"checking"` while the stored Querydown is checked, `"applying"` once
+   * the change has been sent. */
+  status: "checking" | "ready" | "applying";
+  /** Why the change couldn't be checked, or was refused. */
+  error: string | null;
+}
+
 /** The status of a boot-time load. `"loading"` covers both "hasn't started" and
  * "in flight" — nothing in this app distinguishes them. */
 export type ResourceStatus = "loading" | "ready" | "error";
@@ -542,10 +572,8 @@ export interface SchemaState {
 export type SchemaDialog =
   | { kind: "createTable"; schema: string }
   | { kind: "renameTable"; table: string }
-  | { kind: "dropTable"; table: string }
   | { kind: "addColumn"; table: string }
   | { kind: "editColumn"; table: string; column: string }
-  | { kind: "dropColumn"; table: string; column: string }
   | { kind: "addConstraint"; table: string }
   | { kind: "dropConstraint"; table: string; constraint: TableConstraint };
 
@@ -750,6 +778,9 @@ export interface AppState {
   } | null;
   /** The "Delete records" dialog, when open (see {@link RecordDelete}). */
   recordDelete: RecordDelete | null;
+  /** The review of a rename or removal of a table, column, computed column or
+   * custom comparison, when it's up (see {@link StructureChangeState}). */
+  structureChange: StructureChangeState | null;
   /** The result rows being dragged, while a drag is under way (see
    * {@link RowDrag}). */
   rowDrag: RowDrag | null;
@@ -1005,6 +1036,7 @@ export function initialState(env: AppEnv): AppState {
     pendingDelete: null,
     pendingAddToPlaylist: null,
     recordDelete: null,
+    structureChange: null,
     rowDrag: null,
     aboutOpen: false,
     globalSearch: null,

@@ -1,0 +1,20 @@
+- dialog "Delete column":
+    - heading "Delete column" [level=2]
+    - button "Close":
+        - img
+    - paragraph: Delete mood from every track? What it holds is lost. This can’t be undone.
+    - list:
+        - listitem:
+            - img
+            - text: Computed column track.mood_again
+            - paragraph: "Will stop working: Its definition can't do without the column track.mood."
+            - text: Remove the computed column
+            - checkbox "Remove the computed column" [checked]
+            - list:
+                - listitem:
+                    - button "Expand changes to Query “Moods”":
+                        - img
+                    - img
+                    - text: Query “Moods”
+                    - paragraph: "Updated: display"
+    - button "Delete"

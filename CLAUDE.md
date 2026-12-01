@@ -268,7 +268,15 @@ there, including a table or column made from a DuckDB client.
   transaction: `metadata.relationship`, `metadata.field`, `metadata."table"`,
   computed columns, custom comparisons, contextual queries and a preset's
   `base_table`. A new table that names tables or columns needs adding there.
-  Querydown text that names what changed is deliberately left alone for now.
+- **Saved Querydown follows a rename or delete** (spec
+  `specs/2026-12-structure-change-codemods/spec.md`). Before a table, column,
+  computed column or custom comparison is renamed or removed, the frontend
+  runs Querydown's codemods over every stored piece of Querydown
+  (`query/structureChange/`), shows the user what's updated and what breaks,
+  and sends the rewrites in the same `ddl` request (`DdlRewrite`, applied
+  before the operations). A new place that stores Querydown, or a new record
+  that names a table or column inside JSON, has to become a dependent there
+  (`world.ts`), or a rename will leave it behind.
 
 ## Writing React
 

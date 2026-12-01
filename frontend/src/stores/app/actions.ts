@@ -24,13 +24,9 @@ import {
   settingDelete,
   settingList,
   settingSet,
-  metadataComputedColumnDelete,
   metadataComputedColumnList,
-  metadataComputedColumnRename,
   metadataComputedColumnSet,
-  metadataCustomComparisonDelete,
   metadataCustomComparisonList,
-  metadataCustomComparisonRename,
   metadataCustomComparisonSet,
   metadataFieldList,
   metadataFieldSetDisplay,
@@ -45,6 +41,7 @@ import {
   type ComputedColumnRow,
   type CustomComparisonRow,
   type DdlOperation,
+  type DdlRewrite,
   type FieldMetadataRow,
   type FieldRef,
   type LeftoverFolder,
@@ -225,13 +222,31 @@ import {
   tableSettingPath,
 } from "../../query/structure";
 import {
+  createPlanCache,
+  pagesToCheck,
+  planStructureChange,
+  type PlanCache,
+  warmPlanCache,
+} from "../../query/structureChange/plan";
+import { nothingAffected } from "../../query/structureChange/text";
+import type {
+  Codemodder,
+  StructureChange,
+  StructurePlan,
+  StructureWorld,
+} from "../../query/structureChange/types";
+import {
   DIAGNOSTIC_SETTLE_MS,
   nextShown,
   shownProblem,
   toDiagnostic,
   type QueryDiagnostic,
 } from "../../query/diagnostics";
-import { querydownLoaded, querydownReady } from "../../query/querydown";
+import {
+  analyzerFor,
+  querydownLoaded,
+  querydownReady,
+} from "../../query/querydown";
 import {
   fetchMostCommonRatingId,
   fetchRatings,
@@ -256,14 +271,12 @@ import {
 } from "../../query/recordForm";
 import {
   availableComputedName,
-  builtInExpression,
   findComputedRow,
   takenComputedNames,
   withComputedExpression,
 } from "../../query/computedColumns";
 import {
   availableComparisonName,
-  builtInComparison,
   findComparisonRow,
   takenComparisonNames,
   withComparisonExpression,
@@ -613,13 +626,6 @@ export interface AppActions extends TimelineActions {
    * name a query can say and one nothing else on the table has
    * (`availableComputedName`): the name it got is what's returned. */
   addComputedColumn: (table: string, typed: string) => string;
-  /** Renames one of the user's computed columns, for what they `typed`, as
-   * `addComputedColumn` names one. What's customized about the column's field
-   * — its place, whether it's hidden — goes on under the new name, here and in
-   * the database. Returns the name the column has afterwards: the one it had,
-   * when there was nothing to change (or it's one of the app's own, whose name
-   * is fixed). */
-  renameComputedColumn: (table: string, name: string, typed: string) => string;
   /** Sets what a computed column computes. For one of the app's own, this is
    * the user's expression in place of the app's, and null goes back to the
    * app's. Shows at once, in every query compiled from then on; the write waits
@@ -633,9 +639,6 @@ export interface AppActions extends TimelineActions {
   /** Sends a write `setComputedColumnExpression` is holding back, the user
    * having left its editor. */
   flushComputedColumn: (table: string, name: string) => void;
-  /** Deletes one of the user's computed columns, its field going from every
-   * record editor, along with what was customized about it. */
-  removeComputedColumn: (table: string, name: string) => void;
 
   /** Loads the user's side of every table's custom comparisons. */
   loadCustomComparisons: () => Promise<void>;
@@ -644,15 +647,6 @@ export interface AppActions extends TimelineActions {
    * other comparison on the table has (`availableComparisonName`): the name it
    * got is what's returned. */
   addCustomComparison: (table: string, typed: string) => string;
-  /** Renames one of the user's custom comparisons, for what they `typed`, as
-   * `addCustomComparison` names one. Returns the name it has afterwards: the
-   * one it had, when there was nothing to change (or it's one of the app's
-   * own, whose name is fixed). */
-  renameCustomComparison: (
-    table: string,
-    name: string,
-    typed: string,
-  ) => string;
   /** Sets a custom comparison's condition. For one of the app's own, this is
    * the user's condition in place of the app's, and null goes back to the
    * app's. Shows at once; the write waits for the app to go quiet — except
@@ -665,8 +659,6 @@ export interface AppActions extends TimelineActions {
   /** Sends a write `setCustomComparisonExpression` is holding back, the user
    * having left its editor. */
   flushCustomComparison: (table: string, name: string) => void;
-  /** Deletes one of the user's custom comparisons. */
-  removeCustomComparison: (table: string, name: string) => void;
 
   /** Loads every table's contextual queries. */
   loadContextualQueries: () => Promise<void>;
@@ -1373,6 +1365,31 @@ export interface AppActions extends TimelineActions {
    * and columns as they are now. Open pages run again afterwards, their rows
    * having been read under the structure before. */
   runDdl: (operations: readonly DdlOperation[]) => Promise<string | null>;
+  /** Asks to rename or remove a table, a column, a computed column or a
+   * custom comparison (`change`), which `operations` make: the stored
+   * Querydown is checked against it (`query/structureChange/`), and the
+   * review says what it updates and what it breaks. A rename that reaches
+   * nothing is made straight away; anything else waits for
+   * {@link AppActions.confirmStructureChange}. Resolves whether the change
+   * was made, once it has been (false once it's cancelled).
+   *
+   * Whatever is waiting to be written goes out, and is answered, first, since
+   * the check reads what's stored. */
+  requestStructureChange: (
+    change: StructureChange,
+    operations: readonly DdlOperation[],
+  ) => Promise<boolean>;
+  /** Ticks or unticks the remedy of broken dependent `id`, and works the plan
+   * out again. */
+  setStructureChangeChoice: (id: string, on: boolean) => void;
+  /** Makes the change under review: the plan's rewrites, its removals, then
+   * the change itself, in one `ddl` request. Once it's made, what it changed
+   * is read again and every open page shows its new definition, but no page
+   * runs again: one whose SQL changed is marked out of date instead. A
+   * refusal leaves the review up, saying why. */
+  confirmStructureChange: () => Promise<void>;
+  /** Drops the review, unless the change is being made. */
+  cancelStructureChange: () => void;
   /** Open preset `id`'s inline editor on the page, or close it if it's
    * open. */
   toggleManagedPreset: (id: string) => void;
@@ -4662,6 +4679,328 @@ export function createAppActions(
     return true;
   };
 
+  // ── Structure changes ───────────────────────────────────────────────────
+  //
+  // A rename or a removal of a table, a column, a computed column or a custom
+  // comparison is checked against every piece of stored Querydown first
+  // (`query/structureChange/`, and
+  // `specs/2026-12-structure-change-codemods/spec.md`). The review is
+  // `s.structureChange`; what it checks with stays here.
+
+  /** What the review under way checks with: the analyzer (made once the
+   * Querydown module has loaded), the snapshot of what's stored that every
+   * plan of it is worked out in, the modifications already made, and how to
+   * tell the caller the change was made, or not. */
+  type StructureSession = {
+    analyzer: Codemodder | null;
+    world: StructureWorld;
+    cache: PlanCache;
+    /** Stops the check's warm-up, when the review is cancelled. */
+    warmUp: AbortController;
+    settle: (applied: boolean) => void;
+  };
+  let structureSession: StructureSession | undefined;
+
+  /** Resolves once the browser has painted what's been rendered so far. */
+  const nextFrame = () =>
+    new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => setTimeout(resolve, 0));
+      } else {
+        setTimeout(resolve, 0);
+      }
+    });
+
+  /** Everything the store holds of stored Querydown, as a plan reads it, and
+   * the open pages whose working definitions aren't stored. */
+  const structureWorld = (): StructureWorld => {
+    const s = get();
+    return {
+      schemaJson: s.schema.json ?? "",
+      tables: s.schema.allTables,
+      tableSettings: s.tableSettings.data,
+      computedColumns: s.computedColumns.data,
+      customComparisons: s.customComparisons.data,
+      userPrelude: selectUserPrelude(s),
+      presets: s.presets,
+      sources: s.sources.data,
+      pages: pagesToCheck(
+        s.tabs.filter(
+          (t): t is PageTab => t.kind === "query" || t.kind === "playlist",
+        ),
+      ),
+      fieldMetadata: s.fieldMetadata.data,
+      contextualQueries: s.contextualQueries.data,
+    };
+  };
+
+  /** Leaves the review up with no plan, saying why. The change can still be
+   * made, with nothing rewritten. */
+  const failStructureCheck = (err: unknown) => {
+    console.error("structure change check failed", err);
+    set((s) => {
+      if (!s.structureChange) return;
+      s.structureChange.plan = null;
+      s.structureChange.status = "ready";
+      s.structureChange.error = `Saved Querydown couldn’t be checked: ${describeError(err)}`;
+    });
+  };
+
+  /** Works out the review's plan under its choices as they stand. */
+  const planStructure = (): StructurePlan | undefined => {
+    const session = structureSession;
+    const pending = get().structureChange;
+    if (!session || !pending) return undefined;
+    if (!session.analyzer) {
+      failStructureCheck(new Error("Querydown won’t take the schema."));
+      return undefined;
+    }
+    let plan: StructurePlan;
+    try {
+      plan = planStructureChange(
+        session.analyzer,
+        session.world,
+        pending.change,
+        new Set(pending.chosen),
+        session.cache,
+      );
+    } catch (err) {
+      failStructureCheck(err);
+      return undefined;
+    }
+    set((s) => {
+      if (!s.structureChange) return;
+      s.structureChange.plan = castDraft(plan);
+      s.structureChange.status = "ready";
+    });
+    return plan;
+  };
+
+  /** What the store holds of what `operation` has just changed on the
+   * server, where that's the store's to say rather than a list's to read
+   * again: what's open on the Data structure page under a renamed table,
+   * computed column or comparison stays open under its new name, and a
+   * computed column or comparison renamed or removed is renamed or removed
+   * here, what's customized about its field with it. */
+  const applyStructureOperation = (
+    s: Draft<AppState>,
+    operation: DdlOperation,
+  ) => {
+    const m = s.structure;
+    const carry = (before: string, after: string) => {
+      if (m.expanded[before]) m.expanded[after] = true;
+      delete m.expanded[before];
+      if (m.reveal === before) m.reveal = after;
+    };
+    switch (operation.op) {
+      case "renameTable":
+        m.expanded = renameExpandedTable(
+          m.expanded,
+          qualifiedTableName(operation.schemaName, operation.tableName),
+          qualifiedTableName(operation.schemaName, operation.newName),
+        );
+        break;
+      case "renameComputedColumn": {
+        const table = qualifiedTableName(
+          operation.schemaName,
+          operation.tableName,
+        );
+        const { name, newName } = operation;
+        s.computedColumns.data = s.computedColumns.data.map((row) =>
+          rowTable(row) === table && row.name === name
+            ? { ...row, name: newName }
+            : row,
+        );
+        const metadata = s.fieldMetadata.data[table];
+        if (metadata) {
+          s.fieldMetadata.data[table] = castDraft(
+            renameComputedField(metadata, name, newName),
+          );
+        }
+        carry(
+          structureFieldId(table, { computedColumn: name }),
+          structureFieldId(table, { computedColumn: newName }),
+        );
+        break;
+      }
+      case "dropComputedColumn": {
+        const table = qualifiedTableName(
+          operation.schemaName,
+          operation.tableName,
+        );
+        const field: FieldRef = { computedColumn: operation.name };
+        s.computedColumns.data = s.computedColumns.data.filter(
+          (row) => !(rowTable(row) === table && row.name === operation.name),
+        );
+        const metadata = s.fieldMetadata.data[table];
+        if (metadata) {
+          s.fieldMetadata.data[table] = castDraft(
+            withoutField(metadata, field),
+          );
+        }
+        delete m.expanded[structureFieldId(table, field)];
+        break;
+      }
+      case "renameCustomComparison": {
+        const table = qualifiedTableName(
+          operation.schemaName,
+          operation.tableName,
+        );
+        const { name, newName } = operation;
+        s.customComparisons.data = s.customComparisons.data.map((row) =>
+          rowTable(row) === table && row.name === name
+            ? { ...row, name: newName }
+            : row,
+        );
+        carry(comparisonItemId(table, name), comparisonItemId(table, newName));
+        break;
+      }
+      case "dropCustomComparison": {
+        const table = qualifiedTableName(
+          operation.schemaName,
+          operation.tableName,
+        );
+        s.customComparisons.data = s.customComparisons.data.filter(
+          (row) => !(rowTable(row) === table && row.name === operation.name),
+        );
+        delete m.expanded[comparisonItemId(table, operation.name)];
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  /** Drops a write waiting for what `operation` has just removed. */
+  const cancelSavesOf = (operation: DdlOperation) => {
+    if (operation.op === "dropComputedColumn") {
+      saves.cancel(
+        computedColumnSaveKey(
+          qualifiedTableName(operation.schemaName, operation.tableName),
+          operation.name,
+        ),
+      );
+    } else if (operation.op === "dropCustomComparison") {
+      saves.cancel(
+        comparisonSaveKey(
+          qualifiedTableName(operation.schemaName, operation.tableName),
+          operation.name,
+        ),
+      );
+    }
+  };
+
+  /** Puts what `plan` has just written into the saved queries and playlists
+   * and the open pages, without running any: a page with nothing unsaved
+   * takes its source's new definition, as one undoable step (as from another
+   * device, `applyRemoteSources`); one with unsaved edits takes the plan's
+   * rewrite of them, and writes it as an edit of its own would be. A query
+   * the plan deleted goes, its page with it, as a deletion does. */
+  const applyPlanToPages = (plan: StructurePlan) => {
+    for (const effect of plan.effects.sources) {
+      if ("deleted" in effect) {
+        set((s) => {
+          s.sources.data = s.sources.data.filter((q) => q.id !== effect.id);
+        });
+        saves.cancel(effect.id);
+        if (selectPageTab(get(), effect.id)) closeTab(effect.id);
+        continue;
+      }
+      const stored =
+        effect.kind === "query"
+          ? definitionToStored(effect.definition)
+          : playlistDefinitionToStored(effect.definition);
+      set((s) => {
+        const source = s.sources.data.find((q) => q.id === effect.id);
+        if (source) source.definition = stored;
+      });
+      const t = selectPageTab(get(), effect.id);
+      if (!t) continue;
+      const parse = () =>
+        effect.kind === "query"
+          ? definitionFromStored(stored)
+          : playlistDefinitionFromStored(stored);
+      const unsaved = pageHasUnsavedEdit(t);
+      if (!unsaved) recordLive(t.id);
+      editPageTab(t.id, (x) => {
+        assignDefinition(x, "saved", parse());
+        if (!unsaved) assignDefinition(x, "live", parse());
+      });
+      if (!unsaved) recordLive(t.id);
+    }
+    for (const { tabId, live } of plan.effects.pages) {
+      if (!selectPageTab(get(), tabId)) continue;
+      recordLive(tabId);
+      editPageTab(tabId, (x) => {
+        assignDefinition(x, "live", live);
+      });
+      recordLive(tabId);
+      deferSave(tabId);
+    }
+  };
+
+  /** The operations that change no table, only the app's definitions,
+   * which {@link applyStructureOperation} has already put in the store. */
+  const DEFINITION_OPERATIONS: ReadonlySet<DdlOperation["op"]> = new Set([
+    "renameComputedColumn",
+    "dropComputedColumn",
+    "renameCustomComparison",
+    "dropCustomComparison",
+  ]);
+
+  /** Reads again what a `ddl` request has just changed on the server: this
+   * device's own change isn't echoed back to it by the change stream. The
+   * schema, and every list that names a table or a column the operations
+   * renamed or dropped, or that `rewrites` wrote to. */
+  const reloadAfterDdl = async (
+    operations: readonly DdlOperation[],
+    rewrites: readonly DdlRewrite[],
+  ) => {
+    const touches = (...ops: DdlOperation["op"][]) =>
+      operations.some((operation) => ops.includes(operation.op));
+    const writes = (...kinds: DdlRewrite["kind"][]) =>
+      rewrites.some((rewrite) => kinds.includes(rewrite.kind));
+    const structural = operations.some(
+      (operation) => !DEFINITION_OPERATIONS.has(operation.op),
+    );
+    const tables = touches("renameTable", "dropTable");
+    const reads: Promise<void>[] = [];
+    if (structural) reads.push(actions.loadSchema());
+    if (
+      touches(
+        "renameTable",
+        "dropTable",
+        "renameColumn",
+        "dropColumn",
+        "setColumnLink",
+      ) ||
+      writes("fieldQuerydown")
+    ) {
+      reads.push(actions.loadFieldMetadata());
+    }
+    if (tables || writes("tableQuerydown")) {
+      reads.push(actions.loadTableSettings());
+    }
+    if (tables || writes("computedColumnExpression")) {
+      reads.push(actions.loadComputedColumns());
+    }
+    if (tables || writes("customComparisonExpression")) {
+      reads.push(actions.loadCustomComparisons());
+    }
+    if (tables || writes("contextualQuery", "deleteContextualQuery")) {
+      reads.push(actions.loadContextualQueries());
+    }
+    if (touches("renameTable") || writes("presetDefinition", "deletePreset")) {
+      reads.push(actions.loadPresets());
+    }
+    if (writes("prelude")) reads.push(actions.loadSettings());
+    await Promise.all(reads);
+    // The page's statistics are of the tables as they were.
+    if (structural && get().tableSummaries.status !== "idle") {
+      void actions.loadTableSummaries();
+    }
+  };
+
   const actions: AppActions = {
     ...timeline.actions,
     loadSources: async () => {
@@ -4930,54 +5269,6 @@ export function createAppActions(
       );
       return name;
     },
-    renameComputedColumn: (table, name, typed) => {
-      const s0 = get();
-      const rows = s0.computedColumns.data;
-      if (
-        typed.trim() === "" ||
-        builtInExpression(table, name) !== null ||
-        !findComputedRow(rows, table, name)
-      ) {
-        return name;
-      }
-      const next = availableComputedName(
-        typed,
-        takenComputedNames(s0.schema.allTables, rows, table, name),
-      );
-      if (next === name) return name;
-      // What's waiting to be written is the old name's: it goes first.
-      saves.flush(computedColumnSaveKey(table, name));
-      set((s) => {
-        s.computedColumns.data = s.computedColumns.data.map((row) =>
-          rowTable(row) === table && row.name === name
-            ? { ...row, name: next }
-            : row,
-        );
-        const metadata = s.fieldMetadata.data[table];
-        if (metadata) {
-          s.fieldMetadata.data[table] = castDraft(
-            renameComputedField(metadata, name, next),
-          );
-        }
-        // What's open on the Data structure page stays open.
-        const m = s.structure;
-        const before = structureFieldId(table, { computedColumn: name });
-        const after = structureFieldId(table, { computedColumn: next });
-        if (m.expanded[before]) m.expanded[after] = true;
-        delete m.expanded[before];
-        if (m.reveal === before) m.reveal = after;
-      });
-      void writeComputedColumn(() =>
-        metadataComputedColumnRename({
-          ...tableRef(table),
-          name,
-          newName: next,
-        }),
-      );
-      // The rows on screen were compiled under the column's old name.
-      rerunOpenPages();
-      return next;
-    },
     setComputedColumnExpression: (table, name, expression) => {
       const stored = findComputedRow(get().computedColumns.data, table, name);
       if ((stored?.expression ?? null) === expression && stored) return;
@@ -5005,34 +5296,6 @@ export function createAppActions(
     },
     flushComputedColumn: (table, name) =>
       saves.flush(computedColumnSaveKey(table, name)),
-    removeComputedColumn: (table, name) => {
-      const rows = get().computedColumns.data;
-      if (
-        builtInExpression(table, name) !== null ||
-        !findComputedRow(rows, table, name)
-      ) {
-        return;
-      }
-      saves.cancel(computedColumnSaveKey(table, name));
-      const field: FieldRef = { computedColumn: name };
-      set((s) => {
-        s.computedColumns.data = s.computedColumns.data.filter(
-          (row) => !(rowTable(row) === table && row.name === name),
-        );
-        const metadata = s.fieldMetadata.data[table];
-        if (metadata) {
-          s.fieldMetadata.data[table] = castDraft(
-            withoutField(metadata, field),
-          );
-        }
-        delete s.structure.expanded[structureFieldId(table, field)];
-      });
-      void writeComputedColumn(() =>
-        metadataComputedColumnDelete({ ...tableRef(table), name }),
-      );
-      // The rows on screen may have been compiled with the column.
-      rerunOpenPages();
-    },
 
     loadCustomComparisons: async () => {
       try {
@@ -5064,47 +5327,6 @@ export function createAppActions(
       });
       void writeComparison(() => metadataCustomComparisonSet(row));
       return name;
-    },
-    renameCustomComparison: (table, name, typed) => {
-      const rows = get().customComparisons.data;
-      if (
-        typed.trim() === "" ||
-        builtInComparison(table, name) !== null ||
-        !findComparisonRow(rows, table, name)
-      ) {
-        return name;
-      }
-      const next = availableComparisonName(
-        typed,
-        takenComparisonNames(rows, table, name),
-      );
-      if (next === name) return name;
-      // What's waiting to be written is the old name's: it goes first.
-      saves.flush(comparisonSaveKey(table, name));
-      set((s) => {
-        s.customComparisons.data = s.customComparisons.data.map((row) =>
-          rowTable(row) === table && row.name === name
-            ? { ...row, name: next }
-            : row,
-        );
-        // What's open on the Data structure page stays open.
-        const m = s.structure;
-        const before = comparisonItemId(table, name);
-        const after = comparisonItemId(table, next);
-        if (m.expanded[before]) m.expanded[after] = true;
-        delete m.expanded[before];
-        if (m.reveal === before) m.reveal = after;
-      });
-      void writeComparison(() =>
-        metadataCustomComparisonRename({
-          ...tableRef(table),
-          name,
-          newName: next,
-        }),
-      );
-      // The rows on screen were compiled under the comparison's old name.
-      rerunOpenPages();
-      return next;
     },
     setCustomComparisonExpression: (table, name, expression) => {
       const stored = findComparisonRow(
@@ -5141,27 +5363,6 @@ export function createAppActions(
     },
     flushCustomComparison: (table, name) =>
       saves.flush(comparisonSaveKey(table, name)),
-    removeCustomComparison: (table, name) => {
-      const rows = get().customComparisons.data;
-      if (
-        builtInComparison(table, name) !== null ||
-        !findComparisonRow(rows, table, name)
-      ) {
-        return;
-      }
-      saves.cancel(comparisonSaveKey(table, name));
-      set((s) => {
-        s.customComparisons.data = s.customComparisons.data.filter(
-          (row) => !(rowTable(row) === table && row.name === name),
-        );
-        delete s.structure.expanded[comparisonItemId(table, name)];
-      });
-      void writeComparison(() =>
-        metadataCustomComparisonDelete({ ...tableRef(table), name }),
-      );
-      // The rows on screen may have been compiled with the comparison.
-      rerunOpenPages();
-    },
 
     loadContextualQueries: async () => {
       try {
@@ -7083,63 +7284,162 @@ export function createAppActions(
       } catch (err) {
         return err instanceof Error ? err.message : String(err);
       }
-      // What was open under a table's old name stays open under its new one.
-      const renames = operations.flatMap((operation) =>
-        operation.op === "renameTable"
-          ? [
-              {
-                from: qualifiedTableName(
-                  operation.schemaName,
-                  operation.tableName,
-                ),
-                to: qualifiedTableName(operation.schemaName, operation.newName),
-              },
-            ]
-          : [],
-      );
-      if (renames.length > 0) {
-        set((s) => {
-          for (const { from, to } of renames) {
-            s.structure.expanded = renameExpandedTable(
-              s.structure.expanded,
-              from,
-              to,
-            );
-          }
-        });
-      }
-      // This device's own change isn't echoed back to it by the change
-      // stream, so everything the server rewrote is read again here.
-      const reads: Promise<void>[] = [actions.loadSchema()];
-      const touches = (...ops: DdlOperation["op"][]) =>
-        operations.some((operation) => ops.includes(operation.op));
-      if (
-        touches(
-          "renameTable",
-          "dropTable",
-          "renameColumn",
-          "dropColumn",
-          "setColumnLink",
-        )
-      ) {
-        reads.push(actions.loadFieldMetadata());
-      }
-      if (touches("renameTable", "dropTable")) {
-        reads.push(
-          actions.loadTableSettings(),
-          actions.loadComputedColumns(),
-          actions.loadCustomComparisons(),
-          actions.loadContextualQueries(),
-        );
-      }
-      if (touches("renameTable")) reads.push(actions.loadPresets());
-      await Promise.all(reads);
-      // The page's statistics are of the tables as they were.
-      if (get().tableSummaries.status !== "idle") {
-        void actions.loadTableSummaries();
-      }
+      set((s) => {
+        for (const operation of operations)
+          applyStructureOperation(s, operation);
+      });
+      await reloadAfterDdl(operations, []);
       rerunOpenPages();
       return null;
+    },
+    requestStructureChange: (change, operations) => {
+      const s0 = get();
+      if (s0.structureChange || s0.schema.json === undefined) {
+        return Promise.resolve(false);
+      }
+      return new Promise<boolean>((settle) => {
+        const session: StructureSession = {
+          analyzer: null,
+          world: structureWorld(),
+          cache: createPlanCache(),
+          warmUp: new AbortController(),
+          settle,
+        };
+        structureSession = session;
+        set((d) => {
+          d.structureChange = {
+            change,
+            operations: [...operations],
+            progress: null,
+            chosen: [],
+            plan: null,
+            status: "checking",
+            error: null,
+          };
+        });
+        void (async () => {
+          try {
+            // The check reads what's stored, and the request names records
+            // as they're stored: every write waiting goes out, and is
+            // answered, first.
+            await saves.drain();
+            await querydownReady();
+          } catch (err) {
+            if (structureSession !== session) return;
+            failStructureCheck(err);
+            return;
+          }
+          // The review paints, saying it's checking, before the check begins.
+          await nextFrame();
+          if (structureSession !== session) return;
+          // What's stored as it is now, which a live update may have changed
+          // since the request.
+          session.world = structureWorld();
+          session.analyzer = analyzerFor(session.world.schemaJson);
+          if (session.analyzer) {
+            // The slow part of the check, a few pieces at a time, so the page
+            // stays responsive: what the plan needs of the analyzer.
+            try {
+              await warmPlanCache(
+                session.analyzer,
+                session.world,
+                session.cache,
+                {
+                  change,
+                  signal: session.warmUp.signal,
+                  onProgress: (done, total) => {
+                    if (structureSession !== session) return;
+                    set((s) => {
+                      if (s.structureChange) {
+                        s.structureChange.progress = { done, total };
+                      }
+                    });
+                  },
+                },
+              );
+            } catch (err) {
+              if (structureSession !== session) return;
+              failStructureCheck(err);
+              return;
+            }
+            if (structureSession !== session) return;
+          }
+          const plan = planStructure();
+          // A rename that reaches nothing has nothing to review.
+          if (plan && change.kind === "rename" && nothingAffected(plan)) {
+            void actions.confirmStructureChange();
+          }
+        })();
+      });
+    },
+    setStructureChangeChoice: (id, on) => {
+      const pending = get().structureChange;
+      if (!pending || pending.status !== "ready" || !structureSession) return;
+      if (pending.chosen.includes(id) === on) return;
+      const chosen = on
+        ? [...pending.chosen, id]
+        : pending.chosen.filter((x) => x !== id);
+      set((s) => {
+        if (s.structureChange) s.structureChange.chosen = chosen;
+      });
+      planStructure();
+    },
+    confirmStructureChange: async () => {
+      const pending = get().structureChange;
+      const session = structureSession;
+      if (!pending || !session || pending.status !== "ready") return;
+      const { plan } = pending;
+      const operations: DdlOperation[] = [
+        ...(plan?.effects.operations ?? []),
+        ...pending.operations,
+      ];
+      const rewrites = plan?.effects.rewrites ?? [];
+      set((s) => {
+        if (!s.structureChange) return;
+        s.structureChange.status = "applying";
+        s.structureChange.error = null;
+      });
+      try {
+        // Nothing written meanwhile may land after the rewrites, over them.
+        await saves.drain();
+        await ddl({
+          operations,
+          ...(rewrites.length > 0 && { rewrites: [...rewrites] }),
+        });
+      } catch (err) {
+        if (structureSession !== session) return;
+        set((s) => {
+          if (!s.structureChange) return;
+          s.structureChange.status = "ready";
+          s.structureChange.error = describeError(err);
+        });
+        return;
+      }
+      structureSession = undefined;
+      set((s) => {
+        for (const operation of operations)
+          applyStructureOperation(s, operation);
+        s.structureChange = null;
+      });
+      for (const operation of operations) cancelSavesOf(operation);
+      if (plan) applyPlanToPages(plan);
+      session.settle(true);
+      await reloadAfterDdl(operations, rewrites);
+      // Open pages show their new definitions, but their rows stay as they
+      // were: one whose SQL has changed says so, as after another device's
+      // change.
+      await checkChangedElsewhere();
+    },
+    cancelStructureChange: () => {
+      const pending = get().structureChange;
+      if (!pending || pending.status === "applying") return;
+      const session = structureSession;
+      structureSession = undefined;
+      session?.warmUp.abort();
+      set((s) => {
+        s.structureChange = null;
+      });
+      session?.settle(false);
     },
     toggleManagedPreset: (id) =>
       set((s) => {

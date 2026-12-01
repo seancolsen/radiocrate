@@ -41,20 +41,25 @@ import {
   type SchemaColumn,
   type SchemaTable,
 } from "../query/schema";
-import { countLabel, tableSummary } from "../query/structure";
+import {
+  columnEditRequest,
+  renameTableRequest,
+} from "../query/structureChange/requests";
 import type { SchemaDialog } from "../stores/app";
 import { useApp, useAppActions } from "../stores/react";
 import { Checkbox } from "./ui/Checkbox";
 import { Modal } from "./ui/Modal";
 import { cx } from "./ui/cx";
 
-// The dialogs that change the database's structure: a table made, renamed or
-// deleted; a column added, edited or deleted; a constraint added or removed.
+// The dialogs that change the database's structure: a table made or renamed; a
+// column added or edited; a constraint added or removed.
 // The Data structure page raises all of them and the record editor the ones
 // about a column (`openSchemaDialog`), and they're drawn here, once, at the
 // app's root.
 //
-// Each sends its change through `runDdl` and closes once it's made. A change
+// Each sends its change through `runDdl` and closes once it's made — except a
+// rename, which hands it to the review of what it changes in saved Querydown
+// (`StructureChangeModal`), as deleting a table or a column does. A change
 // the server refuses — a value that won't convert to the new type, records
 // that share what's to be unique — says why in the dialog, which stays up with
 // what the user entered.
@@ -266,11 +271,14 @@ function CreateTableDialog(props: { schema: string }): JSX.Element {
   );
 }
 
+/** The new name of a table. Confirming hands the rename to the review of
+ * what it changes (`requestStructureChange`), which makes it straight away
+ * when nothing stored names the table. */
 function RenameTableDialog(props: { table: string }): JSX.Element {
   const tables = useApp((s) => s.schema.allTables);
+  const { closeSchemaDialog, requestStructureChange } = useAppActions();
   const ref = tableRef(props.table);
   const [name, setName] = useState(ref.tableName);
-  const ddl = useDdl();
   const legal = legalName(name);
   const problem = tableNameProblem(
     legal,
@@ -281,49 +289,22 @@ function RenameTableDialog(props: { table: string }): JSX.Element {
       title="Rename table"
       confirm="Rename"
       blocked={problem !== null}
-      busy={ddl.busy}
-      error={ddl.error}
-      onSubmit={() =>
-        ddl.run(
-          legal === ref.tableName
-            ? []
-            : [{ op: "renameTable", ...ref, newName: legal }],
-        )
-      }
+      busy={false}
+      error={null}
+      onSubmit={() => {
+        closeSchemaDialog();
+        if (legal === ref.tableName) return;
+        const request = renameTableRequest(props.table, legal);
+        void requestStructureChange(request.change, request.operations);
+      }}
     >
       <NameField
         label="Name"
         value={name}
         onChange={setName}
         problem={problem}
-        note="Its settings follow it. A query that names it will need the new name."
+        note="Its settings follow it, and saved Querydown that names it is updated."
       />
-    </DialogForm>
-  );
-}
-
-function DropTableDialog(props: { table: string }): JSX.Element {
-  const rowCount = useApp(
-    (s) => tableSummary(s.tableSummaries.data, props.table)?.rowCount,
-  );
-  const ddl = useDdl();
-  return (
-    <DialogForm
-      title="Delete table"
-      confirm="Delete table"
-      danger
-      busy={ddl.busy}
-      error={ddl.error}
-      onSubmit={() => ddl.run([{ op: "dropTable", ...tableRef(props.table) }])}
-    >
-      <p className="text-ink text-sm">
-        Delete the table <Name>{tableLabel(props.table)}</Name>
-        {rowCount !== undefined && rowCount > 0 && (
-          <> and its {countLabel(rowCount, "record", "records")}</>
-        )}
-        ? Its fields&rsquo; settings, computed columns and contextual queries go
-        with it, and a query that uses it will stop working.
-      </p>
     </DialogForm>
   );
 }
@@ -353,6 +334,7 @@ function ColumnDialog(props: {
   // for, whatever is then typed.
   const [typing, setTyping] = useState(() => !isOfferedType(draft.type));
   const ddl = useDdl();
+  const { closeSchemaDialog, requestStructureChange } = useAppActions();
   const linkId = useId();
   const typeId = useId();
   const defaultId = useId();
@@ -392,7 +374,19 @@ function ColumnDialog(props: {
       }
       busy={ddl.busy}
       error={ddl.error}
-      onSubmit={() => ddl.run(operations)}
+      onSubmit={() => {
+        // A rename is checked against the saved Querydown that names the
+        // column first, in a review of its own, which sends the edit's other
+        // changes with it.
+        const request =
+          column && columnEditRequest(table.name, column.name, operations);
+        if (!request) {
+          ddl.run(operations);
+          return;
+        }
+        closeSchemaDialog();
+        void requestStructureChange(request.change, request.operations);
+      }}
     >
       <NameField
         label="Name"
@@ -401,7 +395,7 @@ function ColumnDialog(props: {
         problem={problem}
         note={
           column && legal !== column.name && legal !== ""
-            ? "A query that names it will need the new name."
+            ? "Saved Querydown that names it is updated."
             : undefined
         }
       />
@@ -542,37 +536,6 @@ function ColumnDialog(props: {
           />
         </>
       )}
-    </DialogForm>
-  );
-}
-
-function DropColumnDialog(props: {
-  table: string;
-  column: string;
-}): JSX.Element {
-  const ddl = useDdl();
-  const noun = nounFor(props.table, 1) ?? tableLabel(props.table);
-  return (
-    <DialogForm
-      title="Delete column"
-      confirm="Delete column"
-      danger
-      busy={ddl.busy}
-      error={ddl.error}
-      onSubmit={() =>
-        ddl.run([
-          {
-            op: "dropColumn",
-            ...tableRef(props.table),
-            columnName: props.column,
-          },
-        ])
-      }
-    >
-      <p className="text-ink text-sm">
-        Delete <Name>{props.column}</Name> from every {noun}? What it holds is
-        lost, and a query that uses it will stop working.
-      </p>
     </DialogForm>
   );
 }
@@ -723,8 +686,6 @@ function OpenDialog(props: { dialog: SchemaDialog }): JSX.Element | null {
       return <CreateTableDialog schema={dialog.schema} />;
     case "renameTable":
       return table ? <RenameTableDialog table={dialog.table} /> : null;
-    case "dropTable":
-      return table ? <DropTableDialog table={dialog.table} /> : null;
     case "addColumn":
       return table ? <ColumnDialog table={table} /> : null;
     case "editColumn": {
@@ -733,10 +694,6 @@ function OpenDialog(props: { dialog: SchemaDialog }): JSX.Element | null {
         <ColumnDialog table={table} column={column} />
       ) : null;
     }
-    case "dropColumn":
-      return table ? (
-        <DropColumnDialog table={dialog.table} column={dialog.column} />
-      ) : null;
     case "addConstraint":
       return table ? <AddConstraintDialog table={table} /> : null;
     case "dropConstraint":

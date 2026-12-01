@@ -350,8 +350,32 @@ table's primary key.
   so a query can say them. The dialogs convert what's typed.
 - Renaming or dropping a table or column rewrites the app's records that name
   it (relationships, field and table settings, computed columns, custom
-  comparisons, contextual queries, a preset's base table). Querydown text that
-  names it is left as written, and will stop compiling.
+  comparisons, contextual queries, a preset's base table).
+
+### Saved Querydown through a rename or delete
+
+Renaming or deleting a table, column, computed column or custom comparison
+first checks every piece of stored Querydown that could name it, using
+Querydown's analyzer (`QuerydownAnalyzer.modify`, see the Querydown repo's
+`docs/code-mods.md`). The design is
+`specs/2026-12-structure-change-codemods/spec.md`.
+
+- **What's checked** (`frontend/src/query/structureChange/world.ts`): saved
+  queries and playlists, open pages that aren't saved, presets, computed
+  columns, custom comparisons, the tables' Querydown settings, related-record
+  fields' sort and display, contextual queries, and the user's prelude.
+- **The review** (`StructureChangeModal`, store `s.structureChange`) lists what
+  will be updated, what will stop working and why, and offers to remove what
+  breaks (delete a query or preset, remove a computed column, reset a setting).
+  Removing a computed column or comparison is checked in turn, nested beneath
+  it. A rename that touches nothing goes straight through; a removal always
+  asks.
+- **The write** is one `ddl` request: the plan's own operations (computed
+  columns and comparisons it removes), then the user's change, with the
+  rewritten Querydown in `rewrites`, which run first. One that matches no row
+  fails the whole request.
+- **Open pages** take their new definitions but don't run. Their Refresh
+  button gets the out-of-date dot.
 
 ## Deleting records
 

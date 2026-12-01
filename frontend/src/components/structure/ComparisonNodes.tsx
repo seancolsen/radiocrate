@@ -17,6 +17,10 @@ import {
   tableComparisons,
 } from "../../query/customComparisons";
 import { comparisonItemId, comparisonsItemId } from "../../query/structure";
+import {
+  removeComparisonRequest,
+  renameComparisonRequest,
+} from "../../query/structureChange/requests";
 import { composePrelude, generatedPrelude } from "../../query/tableSettings";
 import {
   selectComparisonExpression,
@@ -37,7 +41,6 @@ import {
 import { ContextMenu } from "../ui/ContextMenu";
 import IconButton from "../ui/IconButton";
 import { MenuItem } from "../ui/Menu";
-import { Modal } from "../ui/Modal";
 import {
   TreeCount,
   TreeEmpty,
@@ -275,41 +278,6 @@ function ProvisionalComparisonRow(props: {
   );
 }
 
-/** The confirmation before removing one of the user's comparisons. */
-function RemoveComparisonModal(props: {
-  comparison: { table: string; name: string } | null;
-  onClose: () => void;
-}): JSX.Element | null {
-  const { comparison, onClose } = props;
-  const { removeCustomComparison } = useAppActions();
-  if (comparison === null) return null;
-  return (
-    <Modal
-      title="Remove custom comparison"
-      onClose={onClose}
-      width="320px"
-      footer={
-        <button
-          type="button"
-          className="control bg-danger rounded-md text-white"
-          onClick={() => {
-            onClose();
-            removeCustomComparison(comparison.table, comparison.name);
-          }}
-        >
-          Remove
-        </button>
-      }
-    >
-      <p className="text-ink text-sm">
-        Remove{" "}
-        <span className="font-medium">&ldquo;{comparison.name}&rdquo;</span>{" "}
-        from {comparison.table}? A query that compares by it will stop working.
-      </p>
-    </Modal>
-  );
-}
-
 /** A table's "Custom comparisons": how many it has, the "+" that adds one,
  * and the comparisons. */
 export function CustomComparisonsNode(props: { table: string }): JSX.Element {
@@ -321,13 +289,12 @@ export function CustomComparisonsNode(props: { table: string }): JSX.Element {
   );
   const {
     addCustomComparison,
-    renameCustomComparison,
+    requestStructureChange,
     revealStructureItem,
     setStructureExpanded,
   } = useAppActions();
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
   const [menu, setMenu] = useState<{
     name: string;
     x: number;
@@ -340,9 +307,27 @@ export function CustomComparisonsNode(props: { table: string }): JSX.Element {
   const renamed = (name: string, end: RenameEnd | null) => {
     setRenaming(null);
     if (end === "blur") return;
+    queueMicrotask(() => focusRow(name));
+  };
+  const focusRow = (name: string) => {
     const selector = `[data-item-id="${CSS.escape(comparisonItemId(table, name))}"] > [data-tree-item]`;
-    queueMicrotask(() =>
-      document.querySelector<HTMLElement>(selector)?.focus(),
+    document.querySelector<HTMLElement>(selector)?.focus();
+  };
+
+  /** Renames comparison `name` for what was `typed`, once the rename has been
+   * checked against the saved Querydown that uses it: the row takes the new
+   * name, and the keyboard with it, once it's made. */
+  const rename = (name: string, typed: string, end: RenameEnd) => {
+    renamed(name, end);
+    const request = renameComparisonRequest(rows, table, name, typed);
+    if (request?.change.kind !== "rename") return;
+    const { newName } = request.change;
+    void requestStructureChange(request.change, request.operations).then(
+      (applied) => {
+        if (applied && end !== "blur") {
+          requestAnimationFrame(() => focusRow(newName));
+        }
+      },
     );
   };
 
@@ -387,11 +372,7 @@ export function CustomComparisonsNode(props: { table: string }): JSX.Element {
             rename={
               renaming === c.name
                 ? {
-                    onCommit: (typed, end) =>
-                      renamed(
-                        renameCustomComparison(table, c.name, typed),
-                        end,
-                      ),
+                    onCommit: (typed, end) => rename(c.name, typed, end),
                     onCancel: () => renamed(c.name, null),
                   }
                 : undefined
@@ -437,14 +418,16 @@ export function CustomComparisonsNode(props: { table: string }): JSX.Element {
             icon={Icons.Delete}
             label="Remove"
             danger
-            onClick={() => setRemoving(menuComparison.name)}
+            onClick={() => {
+              const request = removeComparisonRequest(
+                table,
+                menuComparison.name,
+              );
+              void requestStructureChange(request.change, request.operations);
+            }}
           />
         </ContextMenu>
       )}
-      <RemoveComparisonModal
-        comparison={removing === null ? null : { table, name: removing }}
-        onClose={() => setRemoving(null)}
-      />
     </>
   );
 }

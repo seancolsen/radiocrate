@@ -19,3 +19,8 @@ export function ChangedDot(props: { corner?: boolean }): JSX.Element {
 
 /** What a control marked with {@link ChangedDot} says about it. */
 export const CHANGED_ELSEWHERE = "Changed on another device";
+
+/** What a query's Refresh marked with {@link ChangedDot} says: what its rows
+ * answer has changed since they were run, on another device or by a change to
+ * the database's structure made here. */
+export const CHANGED_SINCE_RUN = "Changed since it ran — refresh to see";

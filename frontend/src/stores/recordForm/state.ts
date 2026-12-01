@@ -279,9 +279,6 @@ export interface FormState {
    * field at the bottom of its fields with its name being typed, which becomes
    * a computed column once the name is settled on. */
   addingComputed: boolean;
-  /** The computed column the user has asked to remove, awaiting their
-   * confirmation, or null. */
-  removingComputed: { table: string; name: string } | null;
   /** The records of the attachments the form's attachment fields hold, by id
    * (`api/attachment.ts`): what such a field shows of one, its type, size and
    * dimensions. `null` for an id with no record, which is an attachment gone
@@ -352,7 +349,6 @@ export function initialFormState(): FormState {
     provisional: null,
     removing: null,
     addingComputed: false,
-    removingComputed: null,
     attachments: {},
     uploads: {},
     saving: false,

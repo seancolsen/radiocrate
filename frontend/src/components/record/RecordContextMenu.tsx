@@ -14,11 +14,19 @@ import {
   type RecordSet,
   type SharedValue,
 } from "../../stores/recordForm";
-import { selectTableMetadata, type RecordRef } from "../../stores/app";
+import {
+  selectTableMetadata,
+  type AppActions,
+  type RecordRef,
+} from "../../stores/app";
 import { useApp, useAppActions, useFormState } from "../../stores/react";
 import { isFieldHidden } from "../../query/fieldMetadata";
 import { hasQueryEditor } from "../../query/fieldQuery";
 import { isColumnLocked } from "../../query/locks";
+import {
+  dropColumnRequest,
+  removeComputedRequest,
+} from "../../query/structureChange/requests";
 import { fieldRef, type FormField } from "../../query/recordForm";
 import { LOCAL_TIME_CODEC } from "../../query/timestamps";
 
@@ -68,6 +76,7 @@ function menuEntries(
    * records — every entry that would change it is grayed out. */
   blocked: boolean,
   value: SharedValue,
+  actions: Pick<AppActions, "requestStructureChange">,
 ): Entry[] {
   if (!field) return [];
   const { recordId } = open.target;
@@ -165,7 +174,13 @@ function menuEntries(
           icon: Icons.Delete,
           danger: true,
           label: "Remove",
-          run: () => model.requestRemoveComputed(table, field.name),
+          run: () => {
+            const request = removeComputedRequest(table, field.name);
+            void actions.requestStructureChange(
+              request.change,
+              request.operations,
+            );
+          },
         },
       );
     }
@@ -292,7 +307,15 @@ export default function RecordContextMenu(props: {
   });
 
   if (!open) return null;
-  const entries = menuEntries(model, open, table, field, blocked, value);
+  const entries = menuEntries(
+    model,
+    open,
+    table,
+    field,
+    blocked,
+    value,
+    actions,
+  );
   if (open.target.kind === "field" && field && table !== undefined) {
     const ref = fieldRef(field);
     const hidden = isFieldHidden(metadata, ref);
@@ -346,8 +369,13 @@ export default function RecordContextMenu(props: {
         danger: true,
         label: "Delete column…",
         disabled: locked,
-        run: () =>
-          actions.openSchemaDialog({ kind: "dropColumn", table, column }),
+        run: () => {
+          const request = dropColumnRequest(table, column);
+          void actions.requestStructureChange(
+            request.change,
+            request.operations,
+          );
+        },
       },
     );
   }

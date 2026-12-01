@@ -18,7 +18,6 @@ import { FakePlayer, fakeEnv } from "./testEnv";
 import { TOAST_MS } from "./actions";
 import { buildResultFromStringRows } from "../../query/result";
 import {
-  comparisonItemId,
   comparisonPath,
   computedColumnPath,
   DEFAULT_EXPANDED,
@@ -26,7 +25,6 @@ import {
   PRELUDE_ITEM,
   presetItemId,
   presetSectionPath,
-  structureFieldId,
   tableSettingPath,
 } from "../../query/structure";
 import {
@@ -6567,150 +6565,6 @@ describe("computed columns", () => {
     expect(selectPrelude(state())).toBe(selectPrelude(state()));
   });
 
-  describe("renaming one", () => {
-    it("renames what's customized about its field with it", async () => {
-      bundle.actions.addComputedColumn("album", "decade");
-      bundle.actions.setFieldHidden("album", field("decade"), true);
-      const before = metadataOf("album", "decade");
-      const open = structureFieldId("album", field("decade"));
-      bundle.actions.revealStructureItem(open);
-      await settle();
-      vi.mocked(metadataFieldSetVisible).mockClear();
-
-      expect(
-        bundle.actions.renameComputedColumn("album", "decade", "era"),
-      ).toBe("era");
-      expect(rows()).toEqual([
-        {
-          schemaName: "main",
-          tableName: "album",
-          name: "era",
-          expression: "",
-        },
-      ]);
-      expect(metadataOf("album", "decade")).toBeUndefined();
-      expect(metadataOf("album", "era")).toEqual(before);
-      expect(before).toMatchObject({ visible: false });
-      // Its row on the Data structure page stays open, and in view.
-      const renamed = structureFieldId("album", field("era"));
-      expect(state().structure.expanded[open]).toBeUndefined();
-      expect(state().structure.expanded[renamed]).toBe(true);
-      expect(state().structure.reveal).toBe(renamed);
-
-      await settle();
-      // One call renames both in the database: no metadata is written apart.
-      expect(metadataComputedColumnRename).toHaveBeenCalledTimes(1);
-      expect(metadataComputedColumnRename).toHaveBeenCalledWith({
-        schemaName: "main",
-        tableName: "album",
-        name: "decade",
-        newName: "era",
-      });
-      expect(metadataFieldSetVisible).not.toHaveBeenCalled();
-    });
-
-    it("goes out after a change to its field's metadata made just before", async () => {
-      bundle.actions.addComputedColumn("album", "decade");
-      await settle();
-      await settle();
-      bundle.actions.setFieldHidden("album", field("decade"), true);
-      bundle.actions.renameComputedColumn("album", "decade", "era");
-      await settle();
-      const [hidden] = vi.mocked(metadataFieldSetVisible).mock
-        .invocationCallOrder;
-      const [renamed] = vi.mocked(metadataComputedColumnRename).mock
-        .invocationCallOrder;
-      expect(hidden).toBeLessThan(renamed!);
-    });
-
-    it("writes an expression held back under the old name first", async () => {
-      vi.useFakeTimers();
-      try {
-        bundle.actions.addComputedColumn("album", "decade");
-        await vi.advanceTimersByTimeAsync(0);
-        vi.mocked(metadataComputedColumnSet).mockClear();
-        bundle.actions.setComputedColumnExpression("album", "decade", "year");
-        bundle.actions.renameComputedColumn("album", "decade", "era");
-        await vi.advanceTimersByTimeAsync(0);
-        expect(metadataComputedColumnSet).toHaveBeenCalledWith({
-          schemaName: "main",
-          tableName: "album",
-          name: "decade",
-          expression: "year",
-        });
-        const [set] = vi.mocked(metadataComputedColumnSet).mock
-          .invocationCallOrder;
-        const [renamed] = vi.mocked(metadataComputedColumnRename).mock
-          .invocationCallOrder;
-        expect(set).toBeLessThan(renamed!);
-        expect(rows()).toEqual([
-          {
-            schemaName: "main",
-            tableName: "album",
-            name: "era",
-            expression: "year",
-          },
-        ]);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("makes the name legal and free, and leaves it be when nothing changes", async () => {
-      bundle.actions.addComputedColumn("album", "decade");
-      bundle.actions.addComputedColumn("album", "era");
-      const rename = bundle.actions.renameComputedColumn;
-      expect(rename("album", "decade", "  ")).toBe("decade");
-      expect(rename("album", "decade", "decade")).toBe("decade");
-      expect(rename("album", "decade", "era")).toBe("era_2");
-      expect(rename("album", "era_2", "the era")).toBe("the_era");
-      // A change of case alone is still the column's own name to take.
-      expect(rename("album", "the_era", "The_Era")).toBe("The_Era");
-      await settle();
-      expect(metadataComputedColumnRename).toHaveBeenCalledTimes(3);
-    });
-
-    it("leaves one of the app's own as it's named", async () => {
-      bundle.actions.setComputedColumnExpression("track", "year", "1999");
-      expect(bundle.actions.renameComputedColumn("track", "year", "y")).toBe(
-        "year",
-      );
-      await settle();
-      expect(metadataComputedColumnRename).not.toHaveBeenCalled();
-    });
-  });
-
-  it("removes one, and what was customized about its field", async () => {
-    bundle.actions.addComputedColumn("album", "decade");
-    bundle.actions.addComputedColumn("album", "era");
-    bundle.actions.setFieldHidden("album", field("decade"), true);
-    bundle.actions.revealStructureItem(
-      structureFieldId("album", field("decade")),
-    );
-    bundle.actions.removeComputedColumn("album", "decade");
-    expect(rows().map((row) => row.name)).toEqual(["era"]);
-    expect(metadataOf("album", "decade")).toBeUndefined();
-    expect(metadataOf("album", "era")).toBeDefined();
-    expect(
-      state().structure.expanded[structureFieldId("album", field("decade"))],
-    ).toBeUndefined();
-    await settle();
-    expect(metadataComputedColumnDelete).toHaveBeenCalledWith({
-      schemaName: "main",
-      tableName: "album",
-      name: "decade",
-    });
-  });
-
-  it("never removes one of the app's own", async () => {
-    bundle.actions.setComputedColumnExpression("track", "year", "1999");
-    bundle.actions.removeComputedColumn("track", "year");
-    bundle.actions.removeComputedColumn("track", "last_play");
-    expect(selectComputedExpression(state(), "track", "year")).toBe("1999");
-    await settle();
-    expect(metadataComputedColumnDelete).not.toHaveBeenCalled();
-  });
-
   describe("an expression", () => {
     const IDLE = 5000;
     beforeEach(() => vi.useFakeTimers());
@@ -6786,7 +6640,7 @@ describe("computed columns", () => {
       });
     });
 
-    it("held back is kept through a reload, and dropped with its column", async () => {
+    it("held back is kept through a reload", async () => {
       bundle.actions.addComputedColumn("album", "decade");
       await vi.advanceTimersByTimeAsync(0);
       vi.mocked(metadataComputedColumnSet).mockClear();
@@ -6801,10 +6655,6 @@ describe("computed columns", () => {
       ]);
       await bundle.actions.loadComputedColumns();
       expect(selectComputedExpression(state(), "album", "decade")).toBe("year");
-
-      bundle.actions.removeComputedColumn("album", "decade");
-      await vi.advanceTimersByTimeAsync(IDLE);
-      expect(metadataComputedColumnSet).not.toHaveBeenCalled();
     });
   });
 
@@ -6832,7 +6682,6 @@ describe("custom comparisons", () => {
   });
   afterEach(() => bundle.dispose());
   const state = () => bundle.store.getState();
-  const rows = () => state().customComparisons.data;
   /** Lets the queued writes reach the mocks. */
   const settle = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -6902,50 +6751,6 @@ describe("custom comparisons", () => {
       tableName: "track",
       name: "artist",
       expression: null,
-    });
-  });
-
-  it("renames one of the user's, keeping its row open, but never the app's", async () => {
-    bundle.actions.addCustomComparison("album", "label");
-    bundle.actions.revealStructureItem(comparisonItemId("album", "label"));
-    expect(
-      bundle.actions.renameCustomComparison("album", "label", "imprint"),
-    ).toBe("imprint");
-    expect(rows()).toEqual([
-      {
-        schemaName: "main",
-        tableName: "album",
-        name: "imprint",
-        expression: "",
-      },
-    ]);
-    const open = comparisonItemId("album", "imprint");
-    expect(state().structure.expanded[open]).toBe(true);
-    expect(state().structure.reveal).toBe(open);
-    expect(
-      bundle.actions.renameCustomComparison("track", "artist", "credited"),
-    ).toBe("artist");
-    await settle();
-    expect(metadataCustomComparisonRename).toHaveBeenCalledTimes(1);
-    expect(metadataCustomComparisonRename).toHaveBeenCalledWith({
-      schemaName: "main",
-      tableName: "album",
-      name: "label",
-      newName: "imprint",
-    });
-  });
-
-  it("removes one of the user's, but never the app's", async () => {
-    bundle.actions.addCustomComparison("album", "label");
-    bundle.actions.removeCustomComparison("album", "label");
-    bundle.actions.removeCustomComparison("track", "artist");
-    expect(rows()).toEqual([]);
-    await settle();
-    expect(metadataCustomComparisonDelete).toHaveBeenCalledTimes(1);
-    expect(metadataCustomComparisonDelete).toHaveBeenCalledWith({
-      schemaName: "main",
-      tableName: "album",
-      name: "label",
     });
   });
 

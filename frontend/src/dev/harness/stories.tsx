@@ -51,6 +51,7 @@ import {
   installRecordFixture,
 } from "../recordFixture";
 import {
+  definitionToStored,
   defsEqual,
   emptyDefinition,
   SECTIONS,
@@ -97,7 +98,18 @@ import RecordDeleteModal from "../../components/RecordDeleteModal";
 import type { PlanItem } from "../../record/deletePlan";
 import DataStructurePage from "../../components/DataStructurePage";
 import SchemaDialogs from "../../components/SchemaDialogs";
-import type { SchemaDialog } from "../../stores/app";
+import type { SchemaDialog, StructureChangeState } from "../../stores/app";
+import StructureChangeModal from "../../components/StructureChangeModal";
+import type {
+  BrokenLine,
+  DependentInfo,
+  PieceName,
+  PlanLine,
+  PlanNode,
+  Remedy,
+  StructureChange,
+  StructurePlan,
+} from "../../query/structureChange/types";
 import LogPage from "../../components/LogPage";
 import type { LogEntry } from "../../log/log";
 import {
@@ -236,6 +248,86 @@ export interface Story {
 }
 
 const [LEMONADE, DEEP_CUTS] = SOURCES_FIXTURE;
+
+// ── Structure change reviews ────────────────────────────────────────────────
+
+/** A story of the review of a structure change, as `state` has it (a plan
+ * built by hand: the planner's own tests are what check that plans are
+ * right). */
+function structureChange(
+  over: Pick<StructureChangeState, "change" | "operations" | "plan"> &
+    Partial<StructureChangeState>,
+): Story {
+  return {
+    setup: (stores) => {
+      stores.app.actions.setSchemaJson(FIXTURE_OWN_SCHEMA_JSON);
+      stores.app.store.setState((s) => {
+        s.structureChange = castDraft({
+          progress: null,
+          chosen: [],
+          status: "ready",
+          error: null,
+          ...over,
+        });
+      });
+    },
+    render: () => <StructureChangeModal />,
+  };
+}
+
+const removeTagCount = (): StructureChange => ({
+  kind: "remove",
+  target: { kind: "computedColumn", table: "track", name: "tag_count" },
+});
+const RENAME_TITLE: StructureChange = {
+  kind: "rename",
+  target: { kind: "column", table: "track", column: "title" },
+  newName: "name",
+};
+const REMOVE_MOOD: StructureChange = {
+  kind: "remove",
+  target: { kind: "column", table: "track", column: "mood" },
+};
+
+function plan(
+  root: PlanNode,
+  over: Partial<Omit<StructurePlan, "root">> = {},
+): StructurePlan {
+  return {
+    root,
+    alreadyBroken: [],
+    goesWith: [],
+    checkedCount: 0,
+    effects: { operations: [], rewrites: [], pages: [], sources: [] },
+    ...over,
+  };
+}
+
+function updated(
+  dependent: DependentInfo,
+  pieces: [PieceName, string, string][],
+): PlanLine {
+  return {
+    kind: "updated",
+    dependent,
+    pieces: pieces.map(([piece, before, after]) => ({ piece, before, after })),
+  };
+}
+
+function broken(
+  dependent: DependentInfo,
+  reason: string,
+  remedy: Remedy,
+): BrokenLine {
+  return {
+    kind: "broken",
+    dependent,
+    reason,
+    pieces: [{ piece: "definition", reason }],
+    remedy,
+    chosen: false,
+  };
+}
 
 /** Folder ids for the explorer-tree stories. */
 const FAVORITES = "00000000-0000-0000-0000-0000000000f1";
@@ -421,6 +513,7 @@ function dataStructure(
       <>
         <DataStructurePage />
         <SchemaDialogs />
+        <StructureChangeModal />
       </>
     ),
   };
@@ -437,7 +530,12 @@ function schemaDialog(
       stores.app.actions.setSchemaJson(schemaJson);
       stores.app.actions.openSchemaDialog(dialog);
     },
-    render: () => <SchemaDialogs />,
+    render: () => (
+      <>
+        <SchemaDialogs />
+        <StructureChangeModal />
+      </>
+    ),
   };
 }
 
@@ -892,6 +990,7 @@ function recordEditor(
     render: () => (
       <div className="flex h-full w-[500px] shrink-0">
         <RecordEditorPanel tabId={LEMONADE.id} />
+        <StructureChangeModal />
       </div>
     ),
   };
@@ -935,6 +1034,7 @@ function attachmentEditor(ns: readonly number[], before?: () => void): Story {
     render: () => (
       <div className="flex h-full w-[500px] shrink-0">
         <RecordEditorPanel tabId={LEMONADE.id} />
+        <StructureChangeModal />
       </div>
     ),
   };
@@ -2265,6 +2365,25 @@ export const STORIES: Record<string, Story> = {
         TAGCOUNT_COLUMN,
       ]),
   ),
+  // The same, with a saved query that shows `tag_count`: renaming the column
+  // is reviewed, since the query is rewritten with it.
+  "data-structure/computed-column-in-use": dataStructure(
+    { height: 760 },
+    [
+      ...TRACK_FIELDS,
+      structureFieldId("track", { computedColumn: "tag_count" }),
+    ],
+    (stores) => {
+      seedComputedColumns(stores, [TAGCOUNT_COLUMN]);
+      stores.app.store.setState((s) => {
+        s.sources.data[0].definition = definitionToStored({
+          ...emptyDefinition(),
+          base: "track",
+          display: { custom: "$title $tag_count" },
+        });
+      });
+    },
+  ),
   // A computed column whose expression doesn't fit the schema: the problem
   // under its editor, located.
   "data-structure/computed-column-problem": dataStructure(
@@ -2492,18 +2611,198 @@ export const STORIES: Record<string, Story> = {
     kind: "addConstraint",
     table: "track",
   }),
-  // Deleting a table, which says what goes with it.
-  "schema-dialog/delete-table": {
-    ...schemaDialog({ kind: "dropTable", table: "concert" }),
-    setup: (stores) => {
-      stores.app.actions.setSchemaJson(FIXTURE_OWN_SCHEMA_JSON);
-      void stores.app.actions.loadTableSummaries();
-      stores.app.actions.openSchemaDialog({
-        kind: "dropTable",
-        table: "concert",
-      });
+  // The review of a removal that nothing stored refers to: it says so, in
+  // one line, at once.
+  "structure-change/nothing-affected": structureChange({
+    change: {
+      kind: "remove",
+      target: { kind: "computedColumn", table: "track", name: "tag_count" },
     },
-  },
+    operations: [
+      {
+        op: "dropComputedColumn",
+        schemaName: "main",
+        tableName: "track",
+        name: "tag_count",
+      },
+    ],
+    plan: plan({ change: removeTagCount(), lines: [] }, { checkedCount: 14 }),
+  }),
+  // A column's rename, which rewrites every kind of thing that names it.
+  "structure-change/rename-updates": structureChange({
+    change: RENAME_TITLE,
+    operations: [
+      {
+        op: "renameColumn",
+        schemaName: "main",
+        tableName: "track",
+        columnName: "title",
+        newName: "name",
+      },
+    ],
+    plan: plan(
+      {
+        change: RENAME_TITLE,
+        lines: [
+          updated(
+            {
+              id: `query:${LEMONADE.id}`,
+              kind: "query",
+              sourceId: LEMONADE.id,
+              name: LEMONADE.name,
+            },
+            [
+              ["filter", "title:love", "name:love"],
+              ["sort", "\\title", "\\name"],
+            ],
+          ),
+          updated(
+            {
+              id: "preset:loud",
+              kind: "preset",
+              presetId: "loud",
+              name: "Loud",
+              table: "track",
+              section: "display",
+            },
+            [["display", "title artist", "name artist"]],
+          ),
+          updated(
+            {
+              id: "computed:track/headline",
+              kind: "computed",
+              table: "track",
+              name: "headline",
+              builtIn: false,
+            },
+            [["definition", "upper(title)", "upper(name)"]],
+          ),
+          updated(
+            {
+              id: "setting:track/defaultTextSearch",
+              kind: "setting",
+              table: "track",
+              setting: "defaultTextSearch",
+            },
+            [["definition", "title:@x", "name:@x"]],
+          ),
+          updated({ id: "prelude", kind: "prelude" }, [
+            ["definition", "@short = title%len < 6", "@short = name%len < 6"],
+          ]),
+        ],
+      },
+      { checkedCount: 23 },
+    ),
+  }),
+  // A column's deletion that breaks things: a computed column, whose removal
+  // is ticked, which in turn takes a query's use of it; a query left broken;
+  // and what goes with the column, and what couldn't be checked.
+  "structure-change/remove-broken": structureChange({
+    change: REMOVE_MOOD,
+    operations: [
+      {
+        op: "dropColumn",
+        schemaName: "main",
+        tableName: "track",
+        columnName: "mood",
+      },
+    ],
+    chosen: ["computed:track/vibe"],
+    plan: plan(
+      {
+        change: REMOVE_MOOD,
+        lines: [
+          {
+            ...broken(
+              {
+                id: "computed:track/vibe",
+                kind: "computed",
+                table: "track",
+                name: "vibe",
+                builtIn: false,
+              },
+              "Its definition can't do without the column `track.mood`.",
+              "remove",
+            ),
+            chosen: true,
+            child: {
+              change: {
+                kind: "remove",
+                target: {
+                  kind: "computedColumn",
+                  table: "track",
+                  name: "vibe",
+                },
+              },
+              lines: [
+                updated(
+                  {
+                    id: `query:${DEEP_CUTS.id}`,
+                    kind: "query",
+                    sourceId: DEEP_CUTS.id,
+                    name: DEEP_CUTS.name,
+                  },
+                  [["display", "title vibe", "title"]],
+                ),
+              ],
+            },
+          },
+          broken(
+            {
+              id: "query:moody",
+              kind: "query",
+              sourceId: "moody",
+              name: "Moody",
+            },
+            "The condition `mood:sad` can't be taken out of `mood:sad | mood:blue` alone.",
+            "delete",
+          ),
+        ],
+      },
+      {
+        checkedCount: 23,
+        goesWith: [
+          {
+            id: 'field:track/["mood"]',
+            kind: "field",
+            table: "track",
+            field: { columnName: "mood" },
+          },
+        ],
+        alreadyBroken: [
+          {
+            dependent: {
+              id: "playlist:road",
+              kind: "playlist",
+              sourceId: "road",
+              name: "Road Trip",
+            },
+            piece: "filter",
+            reason: "There's no column `track.tempo`.",
+            inPrelude: false,
+          },
+        ],
+      },
+    ),
+  }),
+  // A table's rename while the stored Querydown is checked.
+  "structure-change/checking": structureChange({
+    change: {
+      kind: "rename",
+      target: { kind: "table", table: "concert" },
+      newName: "gig",
+    },
+    operations: [
+      {
+        op: "renameTable",
+        schemaName: "main",
+        tableName: "concert",
+        newName: "gig",
+      },
+    ],
+    status: "checking",
+    plan: null,
+  }),
 
   // Deleting "vetted", which a saved query and an open playlist both use.
   "data-structure/preset-delete": {

@@ -27,6 +27,7 @@ import UpdateBanner from "./components/UpdateBanner";
 import ToastHost from "./components/Toast";
 import AboutModal from "./components/AboutModal";
 import SchemaDialogs from "./components/SchemaDialogs";
+import StructureChangeModal from "./components/StructureChangeModal";
 import AddToPlaylistModal from "./components/AddToPlaylistModal";
 import DeleteConfirmModal from "./components/DeleteConfirmModal";
 import RecordDeleteModal from "./components/RecordDeleteModal";
@@ -272,6 +273,9 @@ export default function App(): JSX.Element {
       <TabSwitcher />
       <AboutModal />
       <SchemaDialogs />
+      {/* Raised from the Data structure page, the record editor and the
+          schema dialogs, on a rename or a removal. */}
+      <StructureChangeModal />
       {/* Raised from a query page's actions menu or from the explorer, whose
           query need not be open. */}
       <DeleteConfirmModal />

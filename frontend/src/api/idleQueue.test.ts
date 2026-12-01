@@ -126,4 +126,31 @@ describe("IdleQueue", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(after).toHaveBeenCalledTimes(1);
   });
+
+  it("drains: sends what's waiting, and resolves once every write is answered", async () => {
+    const queue = new IdleQueue(5000);
+    const a = heldWrite();
+    const b = heldWrite();
+    queue.defer("a", a.write);
+    queue.flush("a");
+    // Deferred behind "a"'s write in flight, and one of its own.
+    queue.defer("a", a.write);
+    queue.defer("b", b.write);
+    let drained = false;
+    void queue.drain().then(() => {
+      drained = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.write).toHaveBeenCalledTimes(1);
+    expect(b.write).toHaveBeenCalledTimes(1);
+    a.settle[0]();
+    b.settle[0]();
+    await vi.advanceTimersByTimeAsync(0);
+    // "a"'s second write went out once its first was answered.
+    expect(a.write).toHaveBeenCalledTimes(2);
+    expect(drained).toBe(false);
+    a.settle[1]();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(drained).toBe(true);
+  });
 });

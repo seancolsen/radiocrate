@@ -29,8 +29,8 @@ export class IdleQueue {
   private readonly idleMs: number;
   /** The writes waiting, by key. */
   private readonly waiting = new Map<string, DeferredWrite>();
-  /** Keys whose previous write is still in flight. */
-  private readonly sending = new Set<string>();
+  /** Keys whose previous write is still in flight, and its request. */
+  private readonly sending = new Map<string, Promise<unknown>>();
   /** Requests in flight anywhere in the app ({@link track}). */
   private inFlight = 0;
   /** When the app was last seen doing something (`performance.now()` time:
@@ -71,6 +71,20 @@ export class IdleQueue {
   /** {@link flush} for every key. */
   flushAll(): void {
     for (const key of [...this.waiting.keys()]) this.flush(key);
+  }
+
+  /** {@link flushAll}, then resolves once every write has been answered:
+   * those waiting, those already in flight, and those deferred meanwhile
+   * behind them. What a caller needs before it reads what's stored as the
+   * backend has it. A write's failure is its own to report; this only waits
+   * for it. */
+  async drain(): Promise<void> {
+    while (this.waiting.size > 0 || this.sending.size > 0) {
+      this.flushAll();
+      await Promise.all(
+        [...this.sending.values()].map((p) => p.catch(() => {})),
+      );
+    }
   }
 
   /** Notes a moment of activity: the idle period starts again from now. */
@@ -139,7 +153,6 @@ export class IdleQueue {
     const write = this.waiting.get(key);
     if (write === undefined) return;
     this.waiting.delete(key);
-    this.sending.add(key);
     const done = () => {
       this.sending.delete(key);
       // A write deferred under this key meanwhile has been waiting on this one.
@@ -151,6 +164,7 @@ export class IdleQueue {
     } catch (err) {
       sent = Promise.reject(err);
     }
+    this.sending.set(key, sent);
     void sent.then(done, done);
   }
 }

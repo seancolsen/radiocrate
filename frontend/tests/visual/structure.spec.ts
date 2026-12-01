@@ -967,32 +967,98 @@ test("a computed column of the user's is renamed and removed from its menu, one 
   await expect(stage.getByLabel("Expression of tag_total")).toHaveText(
     "#track_tag",
   );
-  expect(await calls(page, "metadata.computed_column.rename")).toEqual([
+  expect(await calls(page, "ddl")).toEqual([
     {
-      method: "metadata.computed_column.rename",
+      method: "ddl",
       params: {
+        operations: [
+          {
+            op: "renameComputedColumn",
+            schemaName: "main",
+            tableName: "track",
+            name: "tag_count",
+            newName: "tag_total",
+          },
+        ],
+      },
+    },
+  ]);
+
+  // Removing it is reviewed first: here, there's nothing it would break.
+  await renamed.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading")).toHaveText(
+    "Remove computed column",
+  );
+  await expect(dialog).toContainText("Remove “tag_total” from every track?");
+  await expect(dialog).toContainText("Nothing refers to it.");
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect(renamed).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(async () => (await calls(page, "ddl")).at(-1)?.params)
+    .toEqual({
+      operations: [
+        {
+          op: "dropComputedColumn",
+          schemaName: "main",
+          tableName: "track",
+          name: "tag_total",
+        },
+      ],
+    });
+});
+
+test("a computed column a saved query uses is renamed after a review, which rewrites the query", async ({
+  page,
+}) => {
+  const stage = await openStory(
+    page,
+    "data-structure/computed-column-in-use",
+    "light",
+  );
+  await row(stage, "tag_count Computed").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const name = stage.getByLabel("Name of tag_count");
+  await name.fill("tag_total");
+  await name.press("Enter");
+
+  // The query that shows it is listed, with what changes in it.
+  const review = page.getByRole("dialog");
+  await expect(review.getByRole("heading")).toHaveText(
+    "Rename computed column",
+  );
+  await expect(review).toContainText(`Query “${SOURCES_FIXTURE[0].name}”`);
+  await expect(review).toContainText("Updated: display");
+  await review
+    .getByRole("button", { name: /^Expand changes to Query/ })
+    .click();
+  await expect(review.getByText("$title $tag_total")).toBeVisible();
+  expect(await calls(page, "ddl")).toEqual([]);
+
+  await review.getByRole("button", { name: "Rename" }).click();
+  await expect(review).toHaveCount(0);
+  await expect(row(stage, "tag_total Computed")).toBeFocused();
+  const [call] = await calls(page, "ddl");
+  expect(call?.params).toEqual({
+    operations: [
+      {
+        op: "renameComputedColumn",
         schemaName: "main",
         tableName: "track",
         name: "tag_count",
         newName: "tag_total",
       },
-    },
-  ]);
-
-  await renamed.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Remove" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Remove “tag_total” from every track?");
-  await dialog.getByRole("button", { name: "Remove" }).click();
-  await expect(renamed).toHaveCount(0);
-  await expect
-    .poll(() => calls(page, "metadata.computed_column.delete"))
-    .toEqual([
+    ],
+    rewrites: [
       {
-        method: "metadata.computed_column.delete",
-        params: { schemaName: "main", tableName: "track", name: "tag_total" },
+        kind: "queryDefinition",
+        id: SOURCES_FIXTURE[0].id,
+        definition: expect.stringContaining("$title $tag_total"),
       },
-    ]);
+    ],
+  });
 });
 
 test("one of the app's computed columns takes the user's expression, and is reset", async ({
@@ -1097,14 +1163,19 @@ test("a custom comparison is added, renamed and removed, one of the app's only r
   await rename.press("Enter");
   const renamed = row(stage, "label");
   await expect(renamed).toBeFocused();
-  expect(await calls(page, "metadata.custom_comparison.rename")).toEqual([
+  expect(await calls(page, "ddl")).toEqual([
     {
-      method: "metadata.custom_comparison.rename",
+      method: "ddl",
       params: {
-        schemaName: "main",
-        tableName: "track",
-        name: "by_label",
-        newName: "label",
+        operations: [
+          {
+            op: "renameCustomComparison",
+            schemaName: "main",
+            tableName: "track",
+            name: "by_label",
+            newName: "label",
+          },
+        ],
       },
     },
   ]);
@@ -1113,16 +1184,21 @@ test("a custom comparison is added, renamed and removed, one of the app's only r
   await page.getByRole("menuitem", { name: "Remove" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Remove “label” from track?");
+  await expect(dialog).toContainText("Nothing refers to it.");
   await dialog.getByRole("button", { name: "Remove" }).click();
   await expect(renamed).toHaveCount(0);
   await expect
-    .poll(() => calls(page, "metadata.custom_comparison.delete"))
-    .toEqual([
-      {
-        method: "metadata.custom_comparison.delete",
-        params: { schemaName: "main", tableName: "track", name: "label" },
-      },
-    ]);
+    .poll(async () => (await calls(page, "ddl")).at(-1)?.params)
+    .toEqual({
+      operations: [
+        {
+          op: "dropCustomComparison",
+          schemaName: "main",
+          tableName: "track",
+          name: "label",
+        },
+      ],
+    });
 
   // The app's own takes the user's condition, and is reset.
   const artist = stage.getByLabel("Condition of artist on track");
@@ -1558,14 +1634,73 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  test(`schema-dialog/delete-table - ${colorScheme}`, async ({ page }) => {
-    await openStory(page, "schema-dialog/delete-table", colorScheme);
+  test(`structure-change/nothing-affected - ${colorScheme}`, async ({
+    page,
+  }) => {
+    await openStory(page, "structure-change/nothing-affected", colorScheme);
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText(
-      "Delete the table concert and its 42 records?",
+    await expect(dialog.getByRole("heading")).toHaveText(
+      "Remove computed column",
     );
+    await expect(dialog).toContainText(
+      "Nothing refers to it. Checked 14 pieces of saved Querydown.",
+    );
+    await expect(dialog.getByRole("button", { name: "Remove" })).toBeEnabled();
     await expect(dialog).toHaveScreenshot(
-      snapshot("schema-dialog/delete-table", colorScheme),
+      snapshot("structure-change/nothing-affected", colorScheme),
+    );
+  });
+
+  test(`structure-change/rename-updates - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "structure-change/rename-updates", colorScheme);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading")).toHaveText("Rename column");
+    await expect(dialog).toContainText(
+      "Rename the column title of track to name?",
+    );
+    await expect(dialog).toContainText("Updated: filter and sort");
+    await expect(dialog).toContainText("Your Querydown prelude");
+    // A disclosure shows a line's pieces before and after.
+    await dialog
+      .getByRole("button", { name: /^Expand changes to Query/ })
+      .click();
+    await expect(dialog.getByText("name:love")).toBeVisible();
+    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Rename" })).toBeEnabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("structure-change/rename-updates", colorScheme),
+    );
+  });
+
+  test(`structure-change/remove-broken - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "structure-change/remove-broken", colorScheme);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading")).toHaveText("Delete column");
+    await expect(
+      dialog.getByRole("checkbox", { name: "Remove the computed column" }),
+    ).toBeChecked();
+    await expect(
+      dialog.getByRole("checkbox", { name: "Delete the query" }),
+    ).not.toBeChecked();
+    // What the ticked removal does in turn, nested under it.
+    await expect(dialog.locator("ul ul")).toContainText("Updated: display");
+    await expect(dialog).toContainText("Going with it:");
+    await expect(dialog).toContainText("Already not working, so not checked:");
+    await expect(dialog).toContainText("1 will stop working");
+    await expect(dialog.getByRole("button", { name: "Delete" })).toBeEnabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("structure-change/remove-broken", colorScheme),
+    );
+  });
+
+  test(`structure-change/checking - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "structure-change/checking", colorScheme);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading")).toHaveText("Rename table");
+    await expect(dialog).toContainText("Checking saved Querydown…");
+    await expect(dialog.getByRole("button", { name: "Rename" })).toBeDisabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("structure-change/checking", colorScheme),
     );
   });
 }
@@ -1596,6 +1731,7 @@ test("a table's menu renames and deletes it, unless it's locked", async ({
   await name.fill("live show");
   await expect(dialog).toContainText("Saved as live_show");
   await dialog.getByRole("button", { name: "Rename" }).click();
+  // Nothing stored names it, so it's renamed with nothing to review.
   await expect
     .poll(() => calls(page, "ddl"))
     .toEqual([
@@ -1613,6 +1749,21 @@ test("a table's menu renames and deletes it, unless it's locked", async ({
         },
       },
     ]);
+  await expect(dialog).toHaveCount(0);
+
+  // Deleting it is reviewed, and asked for, first.
+  await row(stage, /^concert \d/).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete table…" }).click();
+  await expect(dialog.getByRole("heading")).toHaveText("Delete table");
+  await expect(dialog).toContainText("Nothing refers to it.");
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect
+    .poll(async () => (await calls(page, "ddl")).at(-1)?.params)
+    .toEqual({
+      operations: [
+        { op: "dropTable", schemaName: "main", tableName: "concert" },
+      ],
+    });
   await expect(dialog).toHaveCount(0);
 });
 
