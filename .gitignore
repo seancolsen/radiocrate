@@ -45,5 +45,8 @@ __pycache__/
 # pointed at, including the sample collections under sample-data/.
 .radiocrate/
 
+# Each maintainer's own Docker Compose settings (RADIOCRATE_PORT, USER_UID, …).
+.env
+
 # Temporary files used for AI prompts
 /tmp

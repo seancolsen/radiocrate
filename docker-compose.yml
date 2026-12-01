@@ -2,7 +2,7 @@
 #
 # Usage:
 #   docker compose build
-#   docker compose run --rm dev
+#   docker compose run --rm --service-ports dev
 services:
   dev:
     build:
@@ -14,6 +14,14 @@ services:
     stdin_open: true
     tty: true
     working_dir: /workspace
+    # `radiocrate serve` listens on 3000 inside the container. The host side is
+    # each maintainer's choice: set RADIOCRATE_PORT in a gitignored `.env` next
+    # to this file, or in your shell (which wins). Bound to 127.0.0.1 because
+    # Docker's published ports bypass host firewalls, and the server has no
+    # authentication. `docker compose run` publishes it only with
+    # `--service-ports`. See DEVELOPMENT.md ("Using the app from your host").
+    ports:
+      - "127.0.0.1:${RADIOCRATE_PORT:-3000}:3000"
     volumes:
       # The project source, edited live from the host.
       - .:/workspace

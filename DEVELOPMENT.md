@@ -8,6 +8,7 @@ This project ships a Docker setup so you can do development and testing inside a
 - Build artifacts are kept in a named volume mounted at `/workspace/target`, so the container's builds **don't clobber your host `./target`** and persist across container runs.
 - The cargo registry and git caches are persisted in named volumes, so crates aren't re-downloaded every time.
 - The host `~/.claude` and `~/.claude.json` are mounted into the container, so the container reuses your existing Claude Code login.
+- Port 3000 in the container, where `radiocrate serve` listens, is published on your host's loopback interface, at a host port you choose (see [Using the app from your host](#using-the-app-from-your-host)).
 
 ## First-time setup
 
@@ -23,15 +24,25 @@ If your host UID/GID aren't 1000:1000, pass them explicitly:
 docker compose build --build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g)
 ```
 
+Or set them once in a `.env` file at the repo root, which Docker Compose reads
+and git ignores:
+
+```sh
+USER_UID=1001
+USER_GID=1001
+```
+
 ## Daily use
 
 Open an interactive shell in the container:
 
 ```sh
-docker compose run --rm dev
+docker compose run --rm --service-ports dev
 ```
 
-`--rm` removes the container when you exit; the named volumes (build cache, crate cache) survive, so the next run is fast.
+`--rm` removes the container when you exit; the named volumes (build cache, crate cache) survive, so the next run is fast. `--service-ports` publishes the app's port to your host (see [Using the app from your host](#using-the-app-from-your-host)); `docker compose run` leaves it unpublished without it.
+
+Only one container can hold the published port, so open further shells in the running container with `./dc` (`./dc` alone for a shell, `./dc <command>` to run one), not with a second `docker compose run`.
 
 Inside the container you're at `/workspace` with the full toolchain so you can run cargo commands.
 
@@ -48,8 +59,48 @@ Because the container is isolated and only your project (plus caches) is mounted
 To jump straight into Claude Code without a separate shell step:
 
 ```sh
-docker compose run --rm dev claude --dangerously-skip-permissions
+docker compose run --rm --service-ports dev claude --dangerously-skip-permissions
 ```
+
+## Using the app from your host
+
+To run the server in the container and use the app in a browser on your host:
+
+```sh
+# Inside the container
+./target/release/radiocrate serve sample-data/realistic/collection
+```
+
+then open `http://localhost:3000` on the host. The container's port 3000 is
+published at `127.0.0.1:${RADIOCRATE_PORT:-3000}` (`docker-compose.yml`), so
+any editor, or none, gets the same setup.
+
+- **Choosing the host port.** If 3000 is taken on your machine, pick another in
+  a `.env` file at the repo root (gitignored, so it's yours alone):
+
+  ```sh
+  RADIOCRATE_PORT=3417
+  ```
+
+  or export `RADIOCRATE_PORT` in your shell, which takes precedence over
+  `.env`. Then open `http://localhost:3417`. The server inside the container
+  still listens on 3000, so the `serve` command doesn't change.
+- **A new port takes a new container.** Docker publishes ports when it creates
+  the container: exit and `docker compose run` again, or in VS Code run
+  **"Dev Containers: Rebuild Container"**.
+- **Use `localhost`, not the container's IP address.** On a Linux host
+  `http://<container IP>:3000` would load, but it isn't a secure context, so
+  `crypto.randomUUID`, the clipboard and the service worker are all missing and
+  the app breaks in places. `localhost` counts as secure.
+- **Only your machine can reach it.** The port is bound to `127.0.0.1` on the
+  host, because Docker's published ports bypass host firewalls like `ufw`, and
+  the server has no authentication.
+- **The release binary embeds the frontend** (`frontend/dist`) when it's
+  compiled, so run `bun run build` in `frontend/` before the release build for
+  UI changes to show up.
+- **Use one port per server on your host.** A browser keeps a service worker
+  and storage per origin, so if you also run `radiocrate` natively on your host,
+  give the two different ports.
 
 ## Visual snapshot tests (production frontend — React)
 
@@ -250,6 +301,7 @@ Notes specific to the dev container:
 
 - It sets `overrideCommand: true` so VS Code keeps the container alive with its own keep-alive process; our `entrypoint.sh` still runs first, so the cache-volume ownership fix still applies.
 - The shared `~/.claude` credential mount works the same locally. In **cloud Codespaces** there's no host `~/.claude` to mount, so you'd log into Claude Code separately inside the Codespace.
+- The app's port is published by `docker-compose.yml`, exactly as for `docker compose run` (see [Using the app from your host](#using-the-app-from-your-host)), and `RADIOCRATE_PORT` in `.env` applies here too. `devcontainer.json` tells VS Code not to auto-forward port 3000 as well, which could otherwise put a second copy of the app at a different `localhost` port, with its own storage.
 - This file is only meaningful to VS Code / Codespaces / the `devcontainer` CLI. Plain `docker compose` users can ignore it.
 
 ## Maintenance

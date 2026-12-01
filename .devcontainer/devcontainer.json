@@ -18,6 +18,16 @@
   // container stays up. Our entrypoint.sh still runs ahead of it, so the
   // cache-volume ownership fix still happens.
   "overrideCommand": true,
+  // docker-compose.yml already publishes `radiocrate serve`'s port 3000 on the
+  // host port of your choice (RADIOCRATE_PORT). Don't let VS Code forward a
+  // second copy, possibly on another host port: that would be a separate
+  // origin, with its own service worker and storage.
+  "portsAttributes": {
+    "3000": {
+      "label": "radiocrate",
+      "onAutoForward": "ignore"
+    }
+  },
   "customizations": {
     "vscode": {
       // Match the in-container editor to the host setup.
