@@ -366,6 +366,9 @@ fn dispatch_legacy(
                 set_table_order(conn, &p.orders).map(|()| Value::Null)
             })
         }
+        "metadata.table.reset_order" => state.write_mut(origin, &[Topic::TableSettings], |conn| {
+            reset_table_order(conn).map(|()| Value::Null)
+        }),
         "metadata.table.set_querydown" => {
             let p: MetadataTableSetQuerydownParams = from_params(params)?;
             state.write(origin, &[Topic::TableSettings], |conn| {
@@ -1140,7 +1143,9 @@ pub(crate) fn table_querydown_column(setting: TableQuerydownSetting) -> &'static
 }
 
 /// Creates the row of one table if it has none, or sets `column` on the one it has,
-/// leaving the rest of that row as it is.
+/// leaving the rest of that row as it is. A row left overriding nothing is
+/// deleted: a null column is "the app's", and so is a visible table
+/// (specs/2026-12-built-in-defaults, §4.1).
 fn upsert_table_metadata(
     conn: &Connection,
     schema_name: &str,
@@ -1154,8 +1159,22 @@ fn upsert_table_metadata(
     );
     conn.execute(&sql, duckdb::params![schema_name, table_name, value])
         .map_err(|e| e.to_string())?;
+    conn.execute(
+        &format!(
+            "DELETE FROM metadata.\"table\" \
+             WHERE schema_name = ? AND table_name = ? AND {TABLE_OVERRIDES_NOTHING}"
+        ),
+        duckdb::params![schema_name, table_name],
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
+
+/// The condition true of a row of `metadata."table"` with nothing left to
+/// override: the table visible, and every other column null.
+const TABLE_OVERRIDES_NOTHING: &str = "visible AND \"order\" IS NULL \
+     AND default_text_search IS NULL AND linked_record_comparison IS NULL \
+     AND record_picker_sorting IS NULL AND record_picker_display IS NULL";
 
 /// Sets the sort keys of tables in one transaction, creating the rows of any table
 /// not customized yet. Leaves the rest of their rows as they are.
@@ -1170,6 +1189,19 @@ fn set_table_order(conn: &mut Connection, orders: &[TableOrder]) -> Result<(), S
             &entry.order,
         )?;
     }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Sets aside the user's arrangement of the tables, every schema's: every sort
+/// key goes, so the app's order is in force again, and a row left overriding
+/// nothing goes with it. Leaves what's hidden and the Querydown as they are.
+fn reset_table_order(conn: &mut Connection) -> Result<(), String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute_batch(&format!(
+        "UPDATE metadata.\"table\" SET \"order\" = NULL WHERE \"order\" IS NOT NULL; \
+         DELETE FROM metadata.\"table\" WHERE {TABLE_OVERRIDES_NOTHING};"
+    ))
+    .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())
 }
 
@@ -1507,14 +1539,13 @@ mod tests {
     const F1: &str = "00000000-0000-0000-0000-0000000000f1";
 
     /// A fresh in-memory database with the real migration schema applied, less
-    /// the app's default customizations (migrations 0020 and 0023), so that each test
+    /// the app's default customizations (migration 0020), so that each test
     /// starts from only what it puts there itself.
     fn setup() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::db::migrate_through(&mut conn, u32::MAX);
         conn.execute_batch(
-            "DELETE FROM metadata.\"table\";
-             DELETE FROM metadata.contextual_query;
+            "DELETE FROM metadata.contextual_query;
              DELETE FROM app.preset;
              DELETE FROM app.source;
              DELETE FROM app.query;",
@@ -2424,6 +2455,90 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_table_row_that_overrides_nothing_is_deleted() {
+        let mut conn = setup();
+        upsert_table_metadata(&conn, "main", "role", "visible", &false).unwrap();
+        upsert_table_metadata(&conn, "main", "role", "visible", &true).unwrap();
+        assert_eq!(list_table_metadata(&conn).unwrap(), vec![]);
+
+        // Visible alone makes no row at all, and nor does a setting of null.
+        upsert_table_metadata(&conn, "main", "role", "visible", &true).unwrap();
+        let none: Option<&str> = None;
+        upsert_table_metadata(&conn, "main", "tag", "record_picker_display", &none).unwrap();
+        assert_eq!(list_table_metadata(&conn).unwrap(), vec![]);
+
+        // A setting given back to the app leaves the rest of its row.
+        upsert_table_metadata(
+            &conn,
+            "main",
+            "tag",
+            "record_picker_display",
+            &Some("$name"),
+        )
+        .unwrap();
+        set_table_order(
+            &mut conn,
+            &[TableOrder {
+                schema_name: "main".to_string(),
+                table_name: "tag".to_string(),
+                order: 1.0,
+            }],
+        )
+        .unwrap();
+        upsert_table_metadata(&conn, "main", "tag", "record_picker_display", &none).unwrap();
+        assert_eq!(
+            list_table_metadata(&conn).unwrap(),
+            vec![table_row("tag", true, Some(1.0))]
+        );
+    }
+
+    #[test]
+    fn resetting_the_table_order_leaves_the_rest_alone() {
+        let mut conn = setup();
+        let order = |schema_name: &str, table_name: &str, order: f64| TableOrder {
+            schema_name: schema_name.to_string(),
+            table_name: table_name.to_string(),
+            order,
+        };
+        set_table_order(
+            &mut conn,
+            &[
+                order("main", "track", 1.0),
+                order("main", "role", 2.0),
+                order("main", "tag", 3.0),
+                order("lastfm", "scrobble", 1.0),
+            ],
+        )
+        .unwrap();
+        upsert_table_metadata(&conn, "main", "role", "visible", &false).unwrap();
+        upsert_table_metadata(
+            &conn,
+            "main",
+            "tag",
+            "record_picker_sorting",
+            &Some("\\\\name"),
+        )
+        .unwrap();
+
+        reset_table_order(&mut conn).unwrap();
+        // The rows that held only a key are gone, every schema's; the rest keep
+        // what they override.
+        assert_eq!(
+            list_table_metadata(&conn).unwrap(),
+            vec![
+                table_row("role", false, None),
+                TableMetadataRow {
+                    record_picker_sorting: Some("\\\\name".to_string()),
+                    ..table_row("tag", true, None)
+                },
+            ],
+        );
+        // Nothing arranged is nothing to do.
+        reset_table_order(&mut conn).unwrap();
+        assert_eq!(list_table_metadata(&conn).unwrap().len(), 2);
+    }
+
     /// Writes a field's `column` as the RPCs did before migration 0017, when a
     /// table went by its name alone: what the tests of earlier migrations set
     /// their rows up with.
@@ -3178,10 +3293,9 @@ mod tests {
             .unwrap();
         assert_eq!(roles, ["Composer", "Featured", "Remix"]);
 
-        // Migration 0020's customizations, and 0023's for the ignored albums,
-        // every row of which the RPCs read back.
-        assert_eq!(list_table_metadata(&conn).unwrap().len(), 12);
-        // Fields and presets are the frontend's built-ins now: none is seeded.
+        // Table settings, fields and presets are the frontend's built-ins now:
+        // none is seeded.
+        assert!(list_table_metadata(&conn).unwrap().is_empty());
         assert!(list_field_metadata(&conn).unwrap().is_empty());
         assert!(list_presets(&conn).unwrap().is_empty());
         assert_eq!(
@@ -3193,8 +3307,7 @@ mod tests {
             count(
                 &conn,
                 "SELECT count(*) FROM (
-                   SELECT table_name FROM metadata.\"table\"
-                   UNION ALL SELECT table_name FROM metadata.field
+                   SELECT table_name FROM metadata.field
                    UNION ALL SELECT table_name FROM metadata.contextual_query
                  )
                  WHERE table_name NOT IN (
@@ -3513,6 +3626,11 @@ mod tests {
             (
                 "metadata.table.set_order",
                 json!({ "orders": [{ "schemaName": "main", "tableName": "track", "order": 1.0 }] }),
+                vec![TableSettings],
+            ),
+            (
+                "metadata.table.reset_order",
+                Value::Null,
                 vec![TableSettings],
             ),
             (

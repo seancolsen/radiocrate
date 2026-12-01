@@ -1205,6 +1205,12 @@ pub const METHODS: &[Method] = &[
         result: "null",
     },
     Method {
+        wire: "metadata.table.reset_order",
+        func: "metadataTableResetOrder",
+        params: None,
+        result: "null",
+    },
+    Method {
         wire: "metadata.table.set_querydown",
         func: "metadataTableSetQuerydown",
         params: Some("MetadataTableSetQuerydownParams"),

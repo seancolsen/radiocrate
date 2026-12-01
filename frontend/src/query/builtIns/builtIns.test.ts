@@ -31,7 +31,16 @@ import {
 import { readSchemaTables, schemaLinks } from "../schema";
 import { defaultFields } from "../structure";
 import { fieldRef } from "../recordForm";
-import { generatedPrelude } from "../tableSettings";
+import {
+  defaultTableSettings,
+  generatedPrelude,
+  materializeTableOrders,
+  orderTables,
+  tableMoveOrders,
+  tablesArranged,
+  type TableSettings,
+  type TableSettingsByTable,
+} from "../tableSettings";
 import {
   BUILT_IN_PRESETS,
   builtInDefaults,
@@ -47,6 +56,12 @@ import {
   effectiveTableMetadata,
   embedOrigin,
 } from "./fields";
+import {
+  BUILT_IN_TABLES,
+  builtInPickerSetting,
+  effectiveTableSettings,
+  pickerOrigin,
+} from "./tables";
 import { BUILT_IN_IDS } from "./index";
 
 const SCHEMA_JSON = readFileSync(
@@ -515,6 +530,219 @@ describe("arranging a table's fields", () => {
         refs,
         app,
         fieldMoveOrders(refs, app, second, first, third),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("the built-in tables", () => {
+  const entries = Object.entries(BUILT_IN_TABLES);
+
+  it("are each a table of the app's own, which it locks", () => {
+    for (const [table] of entries) {
+      expect(lockedColumns.has(`main/${table}`), table).toBe(true);
+    }
+  });
+
+  it("are every one of the app's tables in `main`, each with its own place", () => {
+    const main = LOCKED_TABLES.filter((t) => t.schema === "main").map(
+      (t) => t.table,
+    );
+    expect(Object.keys(BUILT_IN_TABLES).sort()).toEqual([...main].sort());
+    const orders = entries.map(([, t]) => t.order);
+    expect(new Set(orders).size).toBe(orders.length);
+  });
+
+  it("open the record picker with Querydown that compiles on their table, naming only what the app locks", () => {
+    let checked = 0;
+    for (const [table, builtIn] of entries) {
+      for (const [section, text] of [
+        ["sort", builtIn.recordPickerSorting],
+        ["display", builtIn.recordPickerDisplay],
+      ] as const) {
+        if (text === undefined) continue;
+        const label = `${table} ${section}`;
+        const problem = checkFragment(
+          SCHEMA_JSON,
+          PRELUDE,
+          table,
+          section,
+          text,
+          { kind: "custom", section },
+        );
+        expect(problem, label).toBeNull();
+        const deps = dependenciesOf({
+          kind: KIND[section],
+          baseTable: table,
+          code: text,
+        });
+        expect(unlockedDependencies(deps), label).toEqual([]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(10);
+  });
+});
+
+/** The user's rows, each over a row that overrides nothing. */
+const tableRows = (
+  over: Record<string, Partial<TableSettings>>,
+): TableSettingsByTable =>
+  Object.fromEntries(
+    Object.entries(over).map(([table, row]) => [
+      table,
+      { ...defaultTableSettings(), ...row },
+    ]),
+  );
+
+describe("the tables in force", () => {
+  it("are the app's where the user has no row", () => {
+    const tables = effectiveTableSettings({});
+    expect(tables.track).toEqual({
+      visible: true,
+      order: -1,
+      defaultTextSearch: null,
+      linkedRecordComparison: null,
+      recordPickerSorting: builtInPickerSetting("track", "recordPickerSorting"),
+      recordPickerDisplay: builtInPickerSetting("track", "recordPickerDisplay"),
+    });
+    expect(tables.ignored_album?.order).toBe(8.5);
+    expect(tables.artist_ignored_album?.order).toBe(9.5);
+    // A table the app has nothing for has nothing.
+    expect(tables.concert).toBeUndefined();
+  });
+
+  it("take each of the user's columns over the app's, leaving the rest the app's", () => {
+    const tables = effectiveTableSettings(
+      tableRows({
+        track: { visible: false, recordPickerSorting: "\\\\title" },
+        concert: { recordPickerDisplay: "$venue" },
+      }),
+    );
+    expect(tables.track).toMatchObject({
+      visible: false,
+      order: -1,
+      recordPickerSorting: "\\\\title",
+      recordPickerDisplay: builtInPickerSetting("track", "recordPickerDisplay"),
+    });
+    expect(tables.concert).toMatchObject({
+      order: null,
+      recordPickerSorting: null,
+      recordPickerDisplay: "$venue",
+    });
+    // Blank is the user's too.
+    const blank = effectiveTableSettings(
+      tableRows({ album: { recordPickerDisplay: "" } }),
+    );
+    expect(blank.album?.recordPickerDisplay).toBe("");
+  });
+
+  it("leave the prelude settings the user's, for the prelude to fall back on", () => {
+    const tables = effectiveTableSettings(
+      tableRows({ album: { defaultTextSearch: "title:@x" } }),
+    );
+    expect(tables.album?.defaultTextSearch).toBe("title:@x");
+    expect(tables.album?.linkedRecordComparison).toBeNull();
+    expect(tables.track?.defaultTextSearch).toBeNull();
+  });
+
+  it("are ordered by the app until the user arranges them, then by the user alone", () => {
+    const names = ["play", "concert", "album", "track", "artist"];
+    const unarranged = tableRows({ album: { visible: false } });
+    expect(tablesArranged(unarranged)).toBe(false);
+    expect(
+      orderTables(names, (n) => n, effectiveTableSettings(unarranged)),
+    ).toEqual(["track", "artist", "album", "play", "concert"]);
+
+    const arranged = tableRows({ play: { order: 1 }, concert: { order: 2 } });
+    expect(tablesArranged(arranged)).toBe(true);
+    const tables = effectiveTableSettings(arranged);
+    expect(tables.track?.order).toBeNull();
+    // The app's tables the user hasn't placed go after, by name.
+    expect(orderTables(names, (n) => n, tables)).toEqual([
+      "play",
+      "concert",
+      "album",
+      "artist",
+      "track",
+    ]);
+  });
+
+  it("keep the same objects until the user's rows change", () => {
+    const user = tableRows({ track: { visible: false } });
+    const all = effectiveTableSettings(user);
+    expect(effectiveTableSettings(user)).toBe(all);
+    // Another table's change leaves this one's object alone.
+    const next = { ...user, ...tableRows({ album: { visible: false } }) };
+    expect(effectiveTableSettings(next).track).toBe(all.track);
+    expect(effectiveTableSettings(next).artist).toBe(all.artist);
+    expect(effectiveTableSettings(next).album).not.toBe(all.album);
+    // But arranging them changes every table's.
+    const arranged = { ...user, ...tableRows({ play: { order: 1 } }) };
+    expect(effectiveTableSettings(arranged).track).not.toBe(all.track);
+  });
+
+  it("tell the app's record picker from the user's", () => {
+    expect(pickerOrigin("track", undefined)).toBe("builtIn");
+    expect(
+      pickerOrigin("track", tableRows({ track: { visible: false } }).track),
+    ).toBe("builtIn");
+    expect(
+      pickerOrigin(
+        "track",
+        tableRows({ track: { recordPickerDisplay: "" } }).track,
+      ),
+    ).toBe("customized");
+    expect(pickerOrigin("play", undefined)).toBe("generated");
+    expect(
+      pickerOrigin(
+        "play",
+        tableRows({ play: { recordPickerSorting: "\\\\id" } }).play,
+      ),
+    ).toBe("customized");
+  });
+});
+
+describe("arranging the tables", () => {
+  const every = allTables.map((t) => t.name);
+  const main = every.filter((name) => !name.startsWith("/"));
+  const shown = (settings: TableSettingsByTable) =>
+    orderTables(main, (n) => n, settings);
+
+  it("writes the app's order with the first move, so only the moved table moves", () => {
+    const app = effectiveTableSettings({});
+    const before = shown(app);
+    const [first, second, third] = before;
+    const moves = tableMoveOrders(main, app, third, undefined, first);
+    // The app's keys leave room: only the moved table needs one of its own.
+    expect(moves).toHaveLength(1);
+    const orders = materializeTableOrders(every, app, moves);
+    // Every table the app places is written, and nothing else.
+    expect(orders.map((o) => o.tableName).sort()).toEqual(
+      every.filter((name) => app[name]?.order != null).sort(),
+    );
+    const user = tableRows(
+      Object.fromEntries(
+        orders.map(({ tableName, order }) => [tableName, { order }]),
+      ),
+    );
+    expect(tablesArranged(user)).toBe(true);
+    expect(shown(effectiveTableSettings(user))).toEqual([
+      third,
+      first,
+      second,
+      ...before.slice(3),
+    ]);
+  });
+
+  it("writes nothing for a move that goes nowhere", () => {
+    const app = effectiveTableSettings({});
+    const [first, second, third] = shown(app);
+    expect(
+      materializeTableOrders(
+        every,
+        app,
+        tableMoveOrders(main, app, second, first, third),
       ),
     ).toEqual([]);
   });

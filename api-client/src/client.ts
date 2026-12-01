@@ -133,6 +133,10 @@ export async function metadataTableSetOrder(params: MetadataTableSetOrderParams)
   return (await rpcCall("metadata.table.set_order", params)) as null;
 }
 
+export async function metadataTableResetOrder(): Promise<null> {
+  return (await rpcCall("metadata.table.reset_order", null)) as null;
+}
+
 export async function metadataTableSetQuerydown(params: MetadataTableSetQuerydownParams): Promise<null> {
   return (await rpcCall("metadata.table.set_querydown", params)) as null;
 }

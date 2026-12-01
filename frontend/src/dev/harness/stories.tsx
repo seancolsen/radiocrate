@@ -2324,8 +2324,8 @@ export const STORIES: Record<string, Story> = {
   // with its columns and rows counted, and the prelude closed below them.
   "data-structure/tables": dataStructure({ height: 420 }, []),
   // The tables as the user has arranged them: `track` and `album` dragged to
-  // the top, and `role` hidden — listed faded, under the pressed "Show hidden
-  // tables".
+  // the top, the rest after them by name, and `role` hidden — listed faded,
+  // under the pressed "Show hidden tables". "Reset arrangement" is beside it.
   "data-structure/tables-arranged": dataStructure(
     { height: 420 },
     [],
@@ -2626,7 +2626,9 @@ export const STORIES: Record<string, Story> = {
   ),
   // What's the app's and what's the user's: `concert`, a table of the user's
   // own, wears no lock, and nor do its columns or its constraints; `artist`,
-  // above it, wears one, and so do both of its constraints.
+  // above it, wears one, and so do both of its constraints. (The user has
+  // dragged the two to the top, or `concert` would be listed after the app's
+  // tables.)
   "data-structure/own-table": dataStructure(
     { height: 520 },
     [
@@ -2636,7 +2638,11 @@ export const STORIES: Record<string, Story> = {
       fieldsItemId("concert"),
       constraintsItemId("concert"),
     ],
-    undefined,
+    (stores) =>
+      seedTableSettings(stores, {
+        artist: { order: 1 },
+        concert: { order: 2 },
+      }),
     FIXTURE_OWN_SCHEMA_JSON,
   ),
   // A column the user added to one of the app's tables: `mood`, the one field

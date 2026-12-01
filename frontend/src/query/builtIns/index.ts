@@ -6,6 +6,7 @@ import { BUILT_IN_PRESETS } from "./presets";
 
 export * from "./fields";
 export * from "./presets";
+export * from "./tables";
 
 /** Every fixed id a built-in goes by, which saved queries, open tabs and the
  * user's rows refer to. Never reused, never changed, and each unique (a test

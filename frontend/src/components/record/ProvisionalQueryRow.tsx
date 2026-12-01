@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, type JSX } from "react";
 import { Icons } from "../../icons";
 import { listableTables } from "../../query/contextualQuery";
 import { listedTables } from "../../query/tableSettings";
+import { selectEffectiveTableSettings } from "../../stores/app";
 import { useApp } from "../../stores/react";
 import IconButton from "../ui/IconButton";
 import { cx } from "../ui/cx";
@@ -31,7 +32,7 @@ export default function ProvisionalQueryRow(props: {
 }): JSX.Element {
   const { name } = props;
   const tables = useApp((s) => s.schema.tables);
-  const settings = useApp((s) => s.tableSettings.data);
+  const settings = useApp(selectEffectiveTableSettings);
   const choices = useMemo(
     () => listableTables(listedTables(tables, settings)),
     [tables, settings],

@@ -53,6 +53,7 @@ const WRITE_TOPICS: Record<string, readonly Topic[]> = {
   "metadata.field.set_sorting": ["field-metadata"],
   "metadata.table.set_visible": ["table-settings"],
   "metadata.table.set_order": ["table-settings"],
+  "metadata.table.reset_order": ["table-settings"],
   "metadata.table.set_querydown": ["table-settings"],
   "metadata.computed_column.set": ["computed-columns"],
   "metadata.computed_column.rename": ["computed-columns", "field-metadata"],

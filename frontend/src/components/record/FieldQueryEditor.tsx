@@ -40,6 +40,7 @@ import { sectionGrammar } from "../../editor/querydownEditor";
 import { listedTables } from "../../query/tableSettings";
 import {
   selectContextualQuery,
+  selectEffectiveTableSettings,
   selectFieldQuerydownOverride,
   selectPreludeText,
 } from "../../stores/app";
@@ -129,7 +130,7 @@ const ContextQuerySource = forwardRef<
     (s) => selectContextualQuery(s, field.queryId)?.definition,
   );
   const tables = useApp((s) => s.schema.tables);
-  const settings = useApp((s) => s.tableSettings.data);
+  const settings = useApp(selectEffectiveTableSettings);
   const base = definition?.base ?? field.table;
   // The tables the user hasn't hidden, in their order, and the query's own.
   const listable = useMemo(

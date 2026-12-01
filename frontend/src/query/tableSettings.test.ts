@@ -12,10 +12,13 @@ import {
   groupBySchema,
   groupTableSettings,
   listedTables,
+  materializeTableOrders,
   orderTables,
   settingCheck,
   tableMoveOrders,
+  tableOverridesNothing,
   tablePrelude,
+  tablesArranged,
   type TableSettings,
   type TableSettingsByTable,
 } from "./tableSettings";
@@ -372,6 +375,62 @@ describe("tableMoveOrders", () => {
     expect(tableMoveOrders(names, {}, "album", undefined, "artist")).toEqual(
       [],
     );
+  });
+});
+
+describe("materializeTableOrders", () => {
+  it("writes every other table's key in force with a move, every schema's", () => {
+    const s = settings({
+      track: { order: -1 },
+      album: { order: 0.5 },
+      "/lastfm/scrobble": {},
+    });
+    const move = tableMoveOrders(
+      ["/lastfm/artist", "/lastfm/scrobble"],
+      s,
+      "/lastfm/scrobble",
+      undefined,
+      "/lastfm/artist",
+    );
+    expect(
+      materializeTableOrders(
+        ["track", "album", "artist", "/lastfm/artist", "/lastfm/scrobble"],
+        s,
+        move,
+      ),
+    ).toEqual([
+      { schemaName: "lastfm", tableName: "scrobble", order: 1 },
+      { schemaName: "lastfm", tableName: "artist", order: 2 },
+      { schemaName: "main", tableName: "track", order: -1 },
+      { schemaName: "main", tableName: "album", order: 0.5 },
+    ]);
+  });
+
+  it("writes nothing for no move", () => {
+    expect(
+      materializeTableOrders(["track"], settings({ track: { order: 1 } }), []),
+    ).toEqual([]);
+  });
+});
+
+describe("the user's rows", () => {
+  it("are arranged once any holds a key", () => {
+    expect(tablesArranged({})).toBe(false);
+    expect(tablesArranged(settings({ role: { visible: false } }))).toBe(false);
+    expect(tablesArranged(settings({ role: { order: 0 } }))).toBe(true);
+  });
+
+  it("override nothing when visible with every other column null", () => {
+    expect(tableOverridesNothing(defaultTableSettings())).toBe(true);
+    expect(
+      tableOverridesNothing({ ...defaultTableSettings(), visible: false }),
+    ).toBe(false);
+    expect(
+      tableOverridesNothing({
+        ...defaultTableSettings(),
+        recordPickerDisplay: "",
+      }),
+    ).toBe(false);
   });
 });
 

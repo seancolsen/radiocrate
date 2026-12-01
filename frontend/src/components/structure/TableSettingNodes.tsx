@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { Icons, type IconComponent } from "../../icons";
 import { checkSetting } from "../../query/compile";
 import type { Section } from "../../query/definition";
+import {
+  builtInPickerSetting,
+  pickerOrigin,
+} from "../../query/builtIns/tables";
 import { recordPickerDefaults } from "../../query/embeddedRecord";
 import { tableSettingItemId } from "../../query/structure";
 import {
@@ -16,7 +20,7 @@ import {
 } from "../../query/tableSettings";
 import {
   selectPreludeText,
-  selectTableQuerydown,
+  selectTableQuerydownOverride,
   selectUserPrelude,
 } from "../../stores/app";
 import { useApp, useAppActions } from "../../stores/react";
@@ -38,7 +42,8 @@ import { TreeName, TreeNode, TreeNote, useFocusOnReveal } from "./Tree";
 //   the app builds into the prelude for the table (`query/tableSettings.ts`),
 //   each opening into its editor;
 // - "Record picker", the sorting and display the record picker opens with on the
-//   table, opening into the same editor a related-records field's query has.
+//   table (the app's own, for most of its tables: `builtIns/tables.ts`),
+//   opening into the same editor a related-records field's query has.
 //
 // What's typed is the table's at once, and written once the app goes quiet, or
 // as the editor goes away. "Reset to default" goes back to the app's own.
@@ -84,7 +89,7 @@ function PreludeSettingEditor(props: {
   setting: PreludeSetting;
 }): JSX.Element {
   const { table, setting } = props;
-  const stored = useApp((s) => selectTableQuerydown(s, table, setting));
+  const stored = useApp((s) => selectTableQuerydownOverride(s, table, setting));
   const builtIn = builtInSetting(table, setting);
   const text = stored ?? builtIn ?? "";
   const tables = useApp((s) => s.schema.allTables);
@@ -190,7 +195,7 @@ export function PreludeSettingNode(props: {
 }): JSX.Element {
   const { table, setting } = props;
   const customized = useApp((s) =>
-    isCustomized(selectTableQuerydown(s, table, setting)),
+    isCustomized(selectTableQuerydownOverride(s, table, setting)),
   );
   const Icon = SETTING_ICONS[setting];
   const id = tableSettingItemId(table, setting);
@@ -218,13 +223,15 @@ function recordPickerHelp(table: string): string {
   return `When selecting a ${table} record, these settings allow you to customize the sorting and display of such records.`;
 }
 
-/** The editor of a table's record picker: its sorting and display, written or
- * generated. */
+/** The editor of a table's record picker: its sorting and display, the user's,
+ * the app's or generated. "Restore default" goes back to the app's, or where
+ * it has none, to what's generated. */
 function RecordPickerEditor(props: { table: string }): JSX.Element {
   const { table } = props;
   const [section, setSection] = useState<"sort" | "display">("sort");
   const part = PICKER_SETTINGS[section];
-  const stored = useApp((s) => selectTableQuerydown(s, table, part));
+  const stored = useApp((s) => selectTableQuerydownOverride(s, table, part));
+  const builtIn = builtInPickerSetting(table, part);
   const tables = useApp((s) => s.schema.allTables);
   const generated = useMemo(
     () => recordPickerDefaults(tables, table),
@@ -253,7 +260,7 @@ function RecordPickerEditor(props: { table: string }): JSX.Element {
         }
         base={table}
         definitions={prelude}
-        text={stored ?? generated[section]}
+        text={stored ?? builtIn ?? generated[section]}
         onChange={(text) => setTableQuerydown(table, part, text)}
         onEscape={() => focusOwnRow(wrapRef.current)}
         help={recordPickerHelp(table)}
@@ -270,14 +277,20 @@ function RecordPickerEditor(props: { table: string }): JSX.Element {
   );
 }
 
-/** A table's record picker: its row says whether its query is customized, and
- * it opens into its sorting and display. */
+/** What's said beside the record picker's name, by where its query comes
+ * from (`pickerOrigin`). */
+const PICKER_NOTES = {
+  customized: "Customized",
+  builtIn: "Built-in",
+  generated: "Generated",
+} as const;
+
+/** A table's record picker: its row says whether its query is the user's, the
+ * app's or generated, and it opens into its sorting and display. */
 export function RecordPickerNode(props: { table: string }): JSX.Element {
   const { table } = props;
-  const customized = useApp(
-    (s) =>
-      selectTableQuerydown(s, table, "recordPickerSorting") !== null ||
-      selectTableQuerydown(s, table, "recordPickerDisplay") !== null,
+  const origin = useApp((s) =>
+    pickerOrigin(table, s.tableSettings.data[table]),
   );
   return (
     <TreeNode
@@ -287,7 +300,7 @@ export function RecordPickerNode(props: { table: string }): JSX.Element {
         <>
           <Icons.RecordPicker className="text-ink-weak size-4 shrink-0" />
           <TreeName>Record picker</TreeName>
-          <TreeNote>{customized ? "Customized" : "Generated"}</TreeNote>
+          <TreeNote>{PICKER_NOTES[origin]}</TreeNote>
         </>
       }
     >

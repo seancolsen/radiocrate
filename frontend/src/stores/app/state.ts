@@ -862,8 +862,11 @@ export interface AppState {
   fieldMetadata: ResourceState<OverridesByTable>;
   /** What the user has customized about each table as a whole — whether it's
    * listed, where, and its Querydown settings (loads via `metadata.table.list`;
-   * see `query/tableSettings.ts`). The live versions: an edit shows here at
-   * once, and a Querydown setting is written once the app goes quiet. */
+   * see `query/tableSettings.ts`): their rows alone, each overriding the
+   * app's built-ins (`builtIns/tables.ts`) a column at a time. Read merged with
+   * those (`selectEffectiveTableSettings`) wherever tables are listed or the
+   * record picker opens. The live versions: an edit shows here at once, and a
+   * Querydown setting is written once the app goes quiet. */
   tableSettings: ResourceState<TableSettingsByTable>;
   /** Every table's contextual queries (`query/contextualQuery.ts`), the live
    * versions: an edit shows here at once and is written once the app goes quiet,

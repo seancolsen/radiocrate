@@ -3,6 +3,7 @@ import { Icons } from "../icons";
 import { tableLabel, type SchemaTable } from "../query/schema";
 import { groupBySchema, listedTables } from "../query/tableSettings";
 import {
+  selectEffectiveTableSettings,
   selectIsFullQuery,
   selectPresetsReady,
   selectQueryTab,
@@ -34,7 +35,7 @@ export default function BaseSubmenu(props: { tabId: string }): JSX.Element {
     (s) => selectQueryTab(s, props.tabId)?.live.base.trim() ?? "",
   );
   const fullMode = useApp((s) => selectIsFullQuery(s, props.tabId));
-  const settings = useApp((s) => s.tableSettings.data);
+  const settings = useApp(selectEffectiveTableSettings);
   const presetsReady = useApp(selectPresetsReady);
   const { setBase, convertToFull } = useAppActions();
   // A hidden base is still listed, checked, while the query is on it.

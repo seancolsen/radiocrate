@@ -4,8 +4,13 @@
 // query goes through these.
 //
 // A table with no row behaves as in a database that has never been customized:
-// listed, in name order, with the app's own defaults for its Querydown. A row can
-// also name a table that no longer exists, which nothing here ever asks about.
+// listed, in the app's order (`builtIns/tables.ts`) or else by name, with the
+// app's own defaults for its Querydown. A row is the user's override of those, a
+// null column meaning "the app's", and one with nothing left to override is
+// deleted. The two merge into the settings in force (`effectiveTableSettings`),
+// which whatever lists tables or opens the record picker reads; the structure
+// change codemods read the user's rows alone. A row can also name a table that
+// no longer exists, which nothing here ever asks about.
 //
 // Two of a table's settings are Querydown definitions the compiler looks for by
 // name, which the app builds into the prelude, ahead of the user's own
@@ -30,8 +35,9 @@
 // under. The app has no prelude of its own beyond that.
 //
 // The other two are the record picker's sorting and display on the table: what
-// it opens with, from then on edited in it or on the Data structure page, and
-// generated from the schema until they are (`embeddedRecord.ts`).
+// it opens with, from then on edited in it or on the Data structure page. Until
+// they are, they're the app's (`builtIns/tables.ts`), or for a table the app
+// has none for, generated from the schema (`embeddedRecord.ts`).
 
 import type {
   ComputedColumnRow,
@@ -51,14 +57,16 @@ import {
   splitTableName,
   tableRef,
 } from "./schema";
-import { byOrder, moveOrders } from "./sortKeys";
+import { byOrder, materializeOrders, moveOrders } from "./sortKeys";
 import { fromSource, joinMapped, unmapped, type Mapped } from "./sourceMap";
 
-/** What's customized about one table. Every Querydown setting is the user's
- * text as they wrote it, or null to go by the app's default. */
+/** What's customized about one table: the user's row, where every Querydown
+ * setting is their text as they wrote it, or null to go by the app's default;
+ * or the same, as it's in force (`effectiveTableSettings`). */
 export interface TableSettings {
   visible: boolean;
-  /** The table's sort key, or null until the tables are rearranged. */
+  /** The table's sort key, or null where nothing places it. The user's keys
+   * are the order only once one of them is set (see {@link tablesArranged}). */
   order: number | null;
   defaultTextSearch: string | null;
   linkedRecordComparison: string | null;
@@ -86,6 +94,20 @@ export function defaultTableSettings(): TableSettings {
 export const NO_TABLE_SETTINGS: TableSettings = Object.freeze(
   defaultTableSettings(),
 );
+
+/** Whether `row` overrides nothing, so it's deleted. */
+export const tableOverridesNothing = (row: TableSettings): boolean =>
+  row.visible &&
+  row.order === null &&
+  QUERYDOWN_SETTINGS.every((setting) => row[setting] === null);
+
+/** Whether the user has arranged the tables: once any of their rows holds a
+ * sort key, their keys are the order, and the app's are set aside. The order
+ * is all or nothing, so a later release can't reshuffle tables the user
+ * placed. */
+export function tablesArranged(rows: TableSettingsByTable): boolean {
+  return Object.values(rows).some((row) => row.order !== null);
+}
 
 /** The rows `metadata.table.list` returns, keyed by table. */
 export function groupTableSettings(
@@ -400,8 +422,9 @@ export function anyTableHidden(settings: TableSettingsByTable): boolean {
 const byName = (a: string, b: string) =>
   a.localeCompare(b, undefined, { sensitivity: "base" });
 
-/** `items`, tables or things standing for them, in the order the user has
- * arranged them: those with a sort key by that key, then the rest by name. */
+/** `items`, tables or things standing for them, in the order `settings` (the
+ * settings in force) put them: those with a sort key by that key, then the
+ * rest by name. */
 export function orderTables<T>(
   items: readonly T[],
   nameOf: (item: T) => string,
@@ -463,7 +486,8 @@ export function groupBySchema<T>(
 
 /** The sort keys that put table `moved` between the tables shown just above and
  * just below where it was dropped (see `moveOrders`). `names` is every table
- * the list could show, hidden ones included. */
+ * the list could show, hidden ones included, and `settings` the settings in
+ * force. */
 export function tableMoveOrders(
   names: readonly string[],
   settings: TableSettingsByTable,
@@ -479,5 +503,27 @@ export function tableMoveOrders(
     moved,
     above,
     below,
+  ).map(({ item, order }) => ({ ...tableRef(item), order }));
+}
+
+/** `orders`, the sort keys a move writes on tables the user hasn't arranged
+ * yet, made whole: every other table of `names` with a key in force (the
+ * app's) gets it written too, so the tables are arranged from then on exactly
+ * as they were shown, with only the moved one in a new place (see
+ * `materializeOrders`). `names` is every table, of every schema: the order is
+ * all or nothing across them all. */
+export function materializeTableOrders(
+  names: readonly string[],
+  settings: TableSettingsByTable,
+  orders: readonly TableOrder[],
+): TableOrder[] {
+  return materializeOrders(
+    names,
+    (name) => name,
+    (name) => settings[name]?.order,
+    orders.map((row) => ({
+      item: qualifiedTableName(row.schemaName, row.tableName),
+      order: row.order,
+    })),
   ).map(({ item, order }) => ({ ...tableRef(item), order }));
 }

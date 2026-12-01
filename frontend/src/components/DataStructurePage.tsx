@@ -28,7 +28,11 @@ import {
   orderTables,
 } from "../query/tableSettings";
 import { dropTableRequest } from "../query/structureChange/requests";
-import { selectPresetsReady } from "../stores/app";
+import {
+  selectEffectiveTableSettings,
+  selectPresetsReady,
+  selectTablesArranged,
+} from "../stores/app";
 import { useApp, useAppActions } from "../stores/react";
 import PresetDeleteModal from "./PresetDeleteModal";
 import { ConstraintsNode } from "./structure/ConstraintNodes";
@@ -46,8 +50,8 @@ import { COUNT_BUBBLE_CLASS } from "./ui/cx";
 // The Data structure page: what the database holds and how the app treats it,
 // as one tree in one tab.
 //
-//   Tables                 in the order the user has dragged them into, less
-//                          those they've hidden
+//   Tables                 in the order the user has dragged them into (or
+//                          the app's), less those they've hidden
 //     <table>              how many rows and columns it has
 //     <schema>             another schema's tables (`metadata`, the user's
 //       <table>            own), after the app's, each schema in a folder
@@ -175,7 +179,7 @@ function TableList(props: {
   onMenu: (menu: TableMenu) => void;
 }): JSX.Element {
   const { shown, all, onMenu } = props;
-  const settings = useApp((s) => s.tableSettings.data);
+  const settings = useApp(selectEffectiveTableSettings);
   const { moveTable } = useAppActions();
   const listRef = useRef<HTMLDivElement>(null);
   const dnd = useFieldDrag({
@@ -287,9 +291,11 @@ interface TableMenu {
 
 /** "Tables": how many are listed, Refresh — which reads them and their
  * statistics again, and spins while it does — the toggle that lists the hidden
- * ones too (while there are any, and the list is open), and the tables, in the
- * order the user has dragged them into: the app's own (`main`'s), then each
- * other schema's in a folder of its own. A table moves among those of its
+ * ones too (while there are any, and the list is open), "Reset arrangement"
+ * (while the user has arranged them, and the list is open), and the tables, in
+ * the order the user has dragged them into, or until they have, the app's
+ * (`builtIns/tables.ts`): the app's own (`main`'s), then each other schema's in
+ * a folder of its own. A table moves among those of its
  * schema. A table's context menu hides it from every list of tables, or brings
  * it back; on a touch screen, holding it raises the menu. */
 function TablesNode(): JSX.Element {
@@ -300,9 +306,10 @@ function TablesNode(): JSX.Element {
   const openTabs = useApp((s) => s.tabs);
   const tables = useApp((s) => s.schema.allTables);
   const schemaStatus = useApp((s) => s.schema.status);
-  const settings = useApp((s) => s.tableSettings.data);
+  const settings = useApp(selectEffectiveTableSettings);
   const showHidden = useApp((s) => s.showHiddenTables);
-  // The toggle is about what's listed under the row: shown only while it is.
+  const arranged = useApp(selectTablesArranged);
+  // The toggles are about what's listed under the row: shown only while it is.
   const open = useApp((s) => s.structure.expanded[TABLES_ITEM] === true);
   const reading = useApp(
     (s) =>
@@ -310,6 +317,7 @@ function TablesNode(): JSX.Element {
   );
   const {
     refreshStructure,
+    resetTableArrangement,
     setTableHidden,
     setShowHiddenTables,
     openSchemaDialog,
@@ -416,6 +424,14 @@ function TablesNode(): JSX.Element {
                 label="Show hidden tables"
                 pressed={showHidden}
                 onClick={() => setShowHiddenTables(!showHidden)}
+              />
+            )}
+            {open && arranged && (
+              <IconButton
+                icon={Icons.Revert}
+                size="sm"
+                label="Reset arrangement"
+                onClick={() => resetTableArrangement()}
               />
             )}
           </>

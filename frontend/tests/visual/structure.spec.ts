@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import type { TableOrder } from "api-client";
 import {
   PRESETS_FIXTURE,
   SOURCES_FIXTURE,
@@ -192,6 +193,7 @@ for (const colorScheme of SCHEMES) {
     await expect(stage.getByRole("alert")).toContainText(
       "Column yeer not found",
     );
+    await scrollToTop(row(stage, /^album \d/));
     await expect(stage).toHaveScreenshot(
       snapshot("data-structure/computed-column-problem", colorScheme),
     );
@@ -377,6 +379,11 @@ async function schemaTableNames(folder: Locator): Promise<string[]> {
   return (await rows.allInnerTexts()).map((text) => text.split(/\s/)[0]);
 }
 
+/** The tables `orders` names, in the order their keys put them. */
+function byKey(orders: readonly TableOrder[]): string[] {
+  return [...orders].sort((a, b) => a.order - b.order).map((o) => o.tableName);
+}
+
 /** Presses on table `from`'s row and moves the mouse to a fraction `at` of the
  * way down table `to`'s row, leaving the button down. */
 async function dragTable(
@@ -395,7 +402,8 @@ async function dragTable(
 
 for (const colorScheme of SCHEMES) {
   // The tables as the user has arranged them: two dragged to the top, and a
-  // hidden one listed faded under the pressed "Show hidden tables".
+  // hidden one listed faded under the pressed "Show hidden tables", with
+  // "Reset arrangement" beside it.
   test(`data-structure/tables-arranged - ${colorScheme}`, async ({ page }) => {
     const stage = await openStory(
       page,
@@ -585,12 +593,17 @@ test("the arrow keys move between rows, and open and close them", async ({
   const album = row(stage, /^album \d/);
   const artist = row(stage, /^artist \d/);
 
+  // The tables are in the app's order: `track`, `artist`, `album`, ….
   await tables.focus();
   await page.keyboard.press("ArrowDown");
-  await expect(album).toBeFocused();
+  await expect(row(stage, /^track \d/)).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(artist).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(album).toBeFocused();
   await page.keyboard.press("ArrowUp");
+  await expect(artist).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(album).toBeFocused();
 
   // Right opens, then steps in; Left steps out, then closes.
@@ -647,9 +660,10 @@ test("a preset is a row of the tree, and Escape leaves an editor for its row", a
   await page.keyboard.press("Escape");
   await expect(featured).toBeFocused();
 
-  // A preset's heading takes the same keys: the first, one of the app's own.
+  // A preset's heading takes the same keys: the first of `album`'s (listed
+  // after `track`), one of the app's own.
   const story = await openStory(page, "data-structure/presets", "light");
-  const sorting = row(story, "Sorting presets").first();
+  const sorting = row(story, "Sorting presets").last();
   await sorting.focus();
   await page.keyboard.press("ArrowDown");
   const preset = story.getByRole("button", {
@@ -670,8 +684,8 @@ test("a row with others under it sticks while they're scrolled", async ({
   const stage = await openStory(page, "data-structure/sticky", "light");
   const tables = row(stage, "Tables");
   const track = row(stage, /^track \d/);
-  // `album`'s, `track`'s and `track_tag`'s are on show.
-  const settings = row(stage, "Query settings").nth(1);
+  // `track`'s, `album`'s and `track_tag`'s are on show.
+  const settings = row(stage, "Query settings").first();
   const filters = row(stage, "Filter presets");
   await scrollToTop(filters);
 
@@ -681,8 +695,9 @@ test("a row with others under it sticks while they're scrolled", async ({
   expect(await offsetIn(stage, track)).toBe(30);
   expect(await offsetIn(stage, settings)).toBe(60);
   expect(await offsetIn(stage, filters)).toBe(90);
-  // The tables above have scrolled away; the rows stuck are of `track` alone.
-  await expect(row(stage, /^album \d/)).not.toBeInViewport();
+  // `track`'s fields above have scrolled away; the rows stuck are those the
+  // filter presets are within.
+  await expect(row(stage, "title Column VARCHAR").first()).not.toBeInViewport();
 
   // Moving up with the keyboard brings a row out from under the stack.
   // Past "Query settings" and "Constraints", to the last of the fields.
@@ -1377,7 +1392,8 @@ test("a table dropped in a new place moves there, and is written", async ({
 }) => {
   const stage = await openStory(page, "data-structure/tables", "light");
   const before = await tableNames(stage);
-  expect(before.slice(0, 2)).toEqual(["album", "artist"]);
+  // The app's order.
+  expect(before.slice(0, 3)).toEqual(["track", "artist", "album"]);
 
   await dragTable(page, stage, "role", "artist", 0.1);
   // Nothing moves until it's dropped.
@@ -1389,14 +1405,12 @@ test("a table dropped in a new place moves there, and is written", async ({
   await expect.poll(() => tableNames(stage)).toEqual(after);
   const writes = await calls(page, "metadata.table.set_order");
   expect(writes).toHaveLength(1);
-  // The first move gives every table a key, in the new order.
-  expect(writes[0].params).toEqual({
-    orders: after.map((tableName, i) => ({
-      schemaName: "main",
-      tableName,
-      order: i + 1,
-    })),
-  });
+  // The first move writes every table's key, the app's for all but the one
+  // moved, in the new order.
+  const { orders } = writes[0].params as { orders: TableOrder[] };
+  expect(orders[0]?.tableName).toBe("role");
+  expect(orders.every((o) => o.schemaName === "main")).toBe(true);
+  expect(byKey(orders)).toEqual(after);
   // The release's click didn't open the table.
   await expect(row(stage, "role ")).toHaveAttribute("aria-expanded", "false");
 });
@@ -1417,13 +1431,47 @@ test("a table of another schema moves among its schema's tables alone", async ({
   expect(await tableNames(stage)).toEqual(mainBefore);
   const writes = await calls(page, "metadata.table.set_order");
   expect(writes).toHaveLength(1);
-  // Only the schema's own tables are given keys, each named by its schema.
-  expect(writes[0].params).toEqual({
-    orders: [
-      { schemaName: "lastfm", tableName: "scrobble", order: 1 },
-      { schemaName: "lastfm", tableName: "artist", order: 2 },
-    ],
+  // The schema's own tables are given keys, each named by its schema. The
+  // tables being arranged from then on, the app's are given the keys they
+  // were listed by, so they stay where they were.
+  const { orders } = writes[0].params as { orders: TableOrder[] };
+  expect(orders.slice(0, 2)).toEqual([
+    { schemaName: "lastfm", tableName: "scrobble", order: 1 },
+    { schemaName: "lastfm", tableName: "artist", order: 2 },
+  ]);
+  const rest = orders.slice(2);
+  expect(rest.every((o) => o.schemaName === "main")).toBe(true);
+  expect(byKey(rest)).toEqual(mainBefore);
+});
+
+test("Reset arrangement puts the tables back in the app's order", async ({
+  page,
+}) => {
+  const stage = await openStory(
+    page,
+    "data-structure/tables-arranged",
+    "light",
+  );
+  const reset = row(stage, "Tables").getByRole("button", {
+    name: "Reset arrangement",
   });
+  expect((await tableNames(stage)).slice(0, 3)).toEqual([
+    "track",
+    "album",
+    "artist",
+  ]);
+
+  await reset.click();
+  await expect
+    .poll(() => calls(page, "metadata.table.reset_order"))
+    .toEqual([{ method: "metadata.table.reset_order", params: null }]);
+  // The app's order, and nothing arranged left to reset. The hidden table
+  // stays hidden.
+  await expect
+    .poll(async () => (await tableNames(stage)).slice(0, 3))
+    .toEqual(["track", "artist", "album"]);
+  await expect(reset).toHaveCount(0);
+  await expect(row(stage, "role ").locator(".opacity-60")).toHaveCount(1);
 });
 
 test("a table is picked up by a long press, and held without a move raises its menu", async ({

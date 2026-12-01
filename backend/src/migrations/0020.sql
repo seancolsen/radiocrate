@@ -6,9 +6,11 @@
 --
 -- The presets have since moved into code, as read-only built-ins
 -- (`frontend/src/query/builtIns/presets.ts`, specs/2026-12-built-in-defaults),
--- and the saved queries below name them by their `builtin:` ids. So has the
+-- and the saved queries below name them by their `builtin:` ids. So have the
 -- arrangement of the record editor's fields (`builtIns/fields.ts`), which the
--- user's rows of `metadata.field` now override.
+-- user's rows of `metadata.field` now override, and the tables' order and
+-- record pickers (`builtIns/tables.ts`), which the user's rows of
+-- `metadata."table"` override.
 --
 -- This migration only inserts rows, all of them into tables that are empty in
 -- a database that has never been customized, and touches nothing else. A
@@ -23,26 +25,6 @@
 --
 -- Contextual queries are keyed by the ids below, which the built-in fields
 -- (`builtIns/fields.ts`) refer to.
-
-insert into metadata."table"
-  (schema_name, table_name, visible, "order", record_picker_sorting, record_picker_display)
-values
-  ('main', 'track', true, -1, '\\play_count \d \\id', '$title
-$main_artists @{color:light}'),
-  ('main', 'artist', true, 0, '\\track_count \d \\id', '$name
-$#track @{suffix:['' track'' '' tracks''] size:small color:light width:55 align:right}'),
-  ('main', 'album', true, 0.5, '\\#play \d \\title \\id', '$title
-$year @{width:30 color:light size:small}
-$main_artists @{color:light width:[100 200]}'),
-  ('main', 'credit', true, 5, null, null),
-  ('main', 'role', true, 5.25, '\\#credit \d \\id', '$name
-$#credit @{size:small color:light suffix:['' credit'' '' credits''] width:55 align:right}'),
-  ('main', 'tag', true, 5.5, '\\#track_tag \d \\id', '$name
-$#track_tag @{size:small color:light suffix:['' track'' '' tracks''] width:55 align:right}'),
-  ('main', 'track_tag', true, 5.75, null, null),
-  ('main', 'file', true, 6, null, null),
-  ('main', 'play', true, 7, null, null),
-  ('main', 'rating', true, 7.5, null, null);
 
 insert into metadata.contextual_query (id, table_name, name, query)
 values

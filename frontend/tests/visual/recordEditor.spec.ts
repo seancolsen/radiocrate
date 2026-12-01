@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import type { FieldMetadataRow } from "api-client";
 import { SOURCES_FIXTURE } from "../../src/dev/fixtures";
+import { BUILT_IN_TABLES } from "../../src/query/builtIns/tables";
 import type { lemonadeGridResult } from "../../src/dev/gridFixture";
 import type { AppStoreFacade } from "../../src/dev/seed";
 import { valueEditor } from "./harness";
@@ -2015,14 +2016,16 @@ test("the picker's sort and display builders re-run the query", async ({
   const editor = editorPanel(page);
   await editor.getByRole("button", { name: "Edit album" }).click();
 
-  // Both builders open pre-filled with what the field shows: the app's
-  // display for a track's album, and the sort the generator chose for it.
+  // Both builders open pre-filled with the app's record picker on albums
+  // (each line of the editor's text is a line of its own, which the DOM's
+  // text runs together).
+  const { recordPickerDisplay, recordPickerSorting } = BUILT_IN_TABLES.album;
   await picker(page).getByRole("button", { name: "Display" }).click();
   const display = picker(page).getByPlaceholder("Display");
-  await expect(display).toHaveText("$title");
+  await expect(display).toHaveText(recordPickerDisplay!.replaceAll("\n", ""));
   await picker(page).getByRole("button", { name: "Sort" }).click();
   await expect(picker(page).getByPlaceholder("Sort")).toHaveText(
-    "\\\\id \\\\title",
+    recordPickerSorting!,
   );
   // Only one section is open at a time, as in the toolbar.
   await expect(display).toBeHidden();
@@ -2446,8 +2449,10 @@ test("a join table's records open onto what they join, and are added by picking 
   await expect(picker.getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(picker).toBeHidden();
-  // Tags aren't kept in order: it goes in at the top — closed, like the rest.
-  await expect(tags.first()).toHaveText("Neo soul");
+  // Tags aren't kept in order: it goes in at the top — closed, like the rest,
+  // showing what the picker showed of it (the app's picker on tags counts
+  // their tracks).
+  await expect(tags.first()).toHaveText("Neo soul1 track");
   await expect(
     editor.getByRole("button", { name: "Expand Neo soul" }),
   ).toBeVisible();

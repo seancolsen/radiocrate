@@ -33,14 +33,17 @@ import {
   effectiveFieldMetadata,
   effectiveTableMetadata,
 } from "../../query/builtIns/fields";
+import { effectiveTableSettings } from "../../query/builtIns/tables";
 import type { ContextualQuery } from "../../query/contextualQuery";
 import type { Mapped } from "../../query/sourceMap";
 import {
   composePrelude,
   generatedPrelude,
   NO_TABLE_SETTINGS,
+  tablesArranged,
   type QuerydownSetting,
   type TableSettings,
+  type TableSettingsByTable,
 } from "../../query/tableSettings";
 import {
   isBuiltInPresetId,
@@ -524,16 +527,30 @@ export const selectTableMetadata = (
 export const selectFieldsArranged = (s: AppState, table: string): boolean =>
   isArranged(s.fieldMetadata.data[table]);
 
-/** What's customized about `table` as a whole, or a shared default object for
- * a table with nothing customized. */
+/** Every table's settings as they're in force: the user's rows over the app's
+ * built-ins (`builtIns/tables.ts`). What lists tables, and what opens the
+ * record picker, reads. The same object until the user's rows change. */
+export const selectEffectiveTableSettings = (
+  s: AppState,
+): TableSettingsByTable => effectiveTableSettings(s.tableSettings.data);
+
+/** `table`'s settings as they're in force, or a shared default object for a
+ * table with nothing customized by the app or the user. */
 export const selectTableSettings = (
   s: AppState,
   table: string,
-): TableSettings => s.tableSettings.data[table] ?? NO_TABLE_SETTINGS;
+): TableSettings => selectEffectiveTableSettings(s)[table] ?? NO_TABLE_SETTINGS;
+
+/** Whether the user has arranged the tables, so the app's order is set aside
+ * (and "Reset arrangement" has something to do). */
+export const selectTablesArranged = (s: AppState): boolean =>
+  tablesArranged(s.tableSettings.data);
 
 /** The Querydown the user has written for one of a table's settings, or null
- * when it goes by the app's default. */
-export const selectTableQuerydown = (
+ * when it goes by the app's default: for a prelude setting, the app's
+ * (`BUILT_IN_TABLE_QUERYDOWN`); for the record picker's, the app's
+ * (`builtIns/tables.ts`), or failing that, what's generated. */
+export const selectTableQuerydownOverride = (
   s: AppState,
   table: string,
   setting: QuerydownSetting,

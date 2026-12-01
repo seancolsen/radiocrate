@@ -38,6 +38,7 @@ import {
   metadataFieldSetVisible,
   metadataTableList,
   collectionLeftoverFolders,
+  metadataTableResetOrder,
   metadataTableSetOrder,
   metadataTableSetQuerydown,
   metadataTableSetVisible,
@@ -332,10 +333,14 @@ import {
   anyTableHidden,
   defaultTableSettings,
   groupTableSettings,
+  materializeTableOrders,
   QUERYDOWN_SETTINGS,
   tableMoveOrders,
+  tableOverridesNothing,
+  tablesArranged,
   type PreludeSetting,
   type QuerydownSetting,
+  type TableSettings,
   type TableSettingsByTable,
 } from "../../query/tableSettings";
 import {
@@ -421,6 +426,7 @@ import {
   selectResultBase,
   selectTableMetadata,
   selectEffectiveFieldMetadata,
+  selectEffectiveTableSettings,
   selectContextualQuery,
   selectTrackIdAt,
   selectGlobalSearchHits,
@@ -622,14 +628,19 @@ export interface AppActions extends TimelineActions {
   /** Moves a table between the two tables shown just above and just below
    * where it was dropped (`undefined` at an edge), writing as few sort keys as
    * it can (`tableMoveOrders`). `tables` is every table the list could show,
-   * hidden ones included. Shows at once; the write follows. Returns whether the
-   * table moved. */
+   * hidden ones included. The first move on tables the user hasn't arranged
+   * writes the app's order for every table too (`materializeTableOrders`).
+   * Shows at once; the write follows. Returns whether the table moved. */
   moveTable: (
     tables: readonly string[],
     table: string,
     above: string | undefined,
     below: string | undefined,
   ) => boolean;
+  /** Puts the tables back in the app's order (`builtIns/tables.ts`, then by
+   * name), setting aside the user's: every table's sort key goes. What's
+   * hidden stays hidden. Shows at once; the write follows. */
+  resetTableArrangement: () => void;
   /** Sets one of a table's Querydown settings; null goes back to the app's
    * default. Shows at once — a prelude setting in every query compiled from
    * then on. The write waits for the app to go quiet, as a query's does (open
@@ -4396,6 +4407,18 @@ export function createAppActions(
     });
     return tableSettingsWrites;
   };
+  /** Sets columns of the user's row for `table`, in `s`: making the row if it
+   * has none, and deleting it once it overrides nothing, as the server does. */
+  const overrideTable = (
+    s: Draft<AppState>,
+    table: string,
+    patch: Partial<TableSettings>,
+  ) => {
+    const rows = s.tableSettings.data;
+    const row = Object.assign(rows[table] ?? defaultTableSettings(), patch);
+    if (tableOverridesNothing(row)) delete rows[table];
+    else rows[table] = row;
+  };
   const tableQuerydownSaveKey = (table: string, setting: QuerydownSetting) =>
     `table-querydown\n${table}\n${setting}`;
 
@@ -5355,8 +5378,7 @@ export function createAppActions(
     },
     setTableHidden: (table, hidden) => {
       set((s) => {
-        (s.tableSettings.data[table] ??= defaultTableSettings()).visible =
-          !hidden;
+        overrideTable(s, table, { visible: !hidden });
         // As for fields: with nothing left hidden, the next table hidden goes
         // away rather than staying up, dimmed.
         if (!anyTableHidden(s.tableSettings.data)) s.showHiddenTables = false;
@@ -5366,28 +5388,41 @@ export function createAppActions(
       );
     },
     moveTable: (tables, table, above, below) => {
-      const orders = tableMoveOrders(
-        tables,
-        get().tableSettings.data,
-        table,
-        above,
-        below,
-      );
+      const s0 = get();
+      const settings = selectEffectiveTableSettings(s0);
+      let orders = tableMoveOrders(tables, settings, table, above, below);
+      // The first move on tables the user hasn't arranged writes the app's
+      // order as well, which is theirs from then on: every table's, of every
+      // schema, since the order is all or nothing.
+      if (!tablesArranged(s0.tableSettings.data)) {
+        orders = materializeTableOrders(
+          s0.schema.allTables.map((t) => t.name),
+          settings,
+          orders,
+        );
+      }
       if (orders.length === 0) return false;
       set((s) => {
         for (const row of orders) {
-          (s.tableSettings.data[rowTable(row)] ??=
-            defaultTableSettings()).order = row.order;
+          overrideTable(s, rowTable(row), { order: row.order });
         }
       });
       void writeTableSettings(() => metadataTableSetOrder({ orders }));
       return true;
     },
+    resetTableArrangement: () => {
+      if (!tablesArranged(get().tableSettings.data)) return;
+      set((s) => {
+        for (const table of Object.keys(s.tableSettings.data)) {
+          overrideTable(s, table, { order: null });
+        }
+      });
+      void writeTableSettings(() => metadataTableResetOrder());
+    },
     setTableQuerydown: (table, setting, text) => {
       if ((get().tableSettings.data[table]?.[setting] ?? null) === text) return;
       set((s) => {
-        (s.tableSettings.data[table] ??= defaultTableSettings())[setting] =
-          text;
+        overrideTable(s, table, { [setting]: text });
       });
       const key = tableQuerydownSaveKey(table, setting);
       const prelude =

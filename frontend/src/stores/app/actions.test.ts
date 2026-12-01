@@ -53,6 +53,7 @@ vi.mock("api-client", async (importOriginal) => {
     metadataTableList: vi.fn(() => Promise.resolve([])),
     metadataTableSetVisible: vi.fn(() => Promise.resolve(null)),
     metadataTableSetOrder: vi.fn(() => Promise.resolve(null)),
+    metadataTableResetOrder: vi.fn(() => Promise.resolve(null)),
     metadataTableSetQuerydown: vi.fn(() => Promise.resolve(null)),
     metadataComputedColumnList: vi.fn(() => Promise.resolve([])),
     metadataComputedColumnSet: vi.fn(() => Promise.resolve(null)),
@@ -162,6 +163,7 @@ import {
   metadataFieldSetSorting,
   metadataFieldSetVisible,
   metadataTableList,
+  metadataTableResetOrder,
   metadataTableSetOrder,
   metadataTableSetQuerydown,
   metadataTableSetVisible,
@@ -229,9 +231,12 @@ import {
   selectFieldsArranged,
   selectPrelude,
   selectTableMetadata,
-  selectTableQuerydown,
+  selectEffectiveTableSettings,
+  selectTableQuerydownOverride,
   selectTableSettings,
+  selectTablesArranged,
 } from "./selectors";
+import { orderTables } from "../../query/tableSettings";
 
 function openQueryTab(bundle: AppStoreBundle, id: string) {
   bundle.actions.openTab({ id, name: id, definition: "{}" });
@@ -6450,6 +6455,7 @@ describe("table settings", () => {
     vi.mocked(metadataTableList).mockClear();
     vi.mocked(metadataTableSetVisible).mockClear();
     vi.mocked(metadataTableSetOrder).mockClear();
+    vi.mocked(metadataTableResetOrder).mockClear();
     vi.mocked(metadataTableSetQuerydown).mockClear();
     bundle = createAppStore(fakeEnv());
     bundle.actions.setSchemaJson(FIXTURE_SCHEMA_JSON);
@@ -6496,18 +6502,71 @@ describe("table settings", () => {
     expect(state().showHiddenTables).toBe(false);
   });
 
-  it("moves a table, writing every key the first time", async () => {
-    const tables = ["album", "artist", "track"];
-    expect(bundle.actions.moveTable(tables, "track", undefined, "album")).toBe(
+  /** The app's own tables, as the Data structure page lists them. */
+  const main = () =>
+    state()
+      .schema.allTables.map((t) => t.name)
+      .filter((name) => !name.startsWith("/"));
+  const shown = () =>
+    orderTables(main(), (n) => n, selectEffectiveTableSettings(state()));
+
+  it("moves a table, writing the app's order for every table the first time", async () => {
+    const before = shown();
+    expect(before.slice(0, 3)).toEqual(["track", "artist", "album"]);
+    expect(selectTablesArranged(state())).toBe(false);
+    expect(bundle.actions.moveTable(main(), "album", undefined, "track")).toBe(
       true,
     );
-    expect(selectTableSettings(state(), "track").order).toBe(1);
-    expect(selectTableSettings(state(), "artist").order).toBe(3);
+    // Nothing moves but the table moved.
+    expect(shown()).toEqual(["album", "track", "artist", ...before.slice(3)]);
+    expect(selectTablesArranged(state())).toBe(true);
     await settle();
     expect(metadataTableSetOrder).toHaveBeenCalledTimes(1);
-    expect(bundle.actions.moveTable(tables, "track", undefined, "album")).toBe(
+    const [{ orders }] = vi.mocked(metadataTableSetOrder).mock.calls[0];
+    // Every table the app places has its key written.
+    expect(orders.map((o) => o.tableName).sort()).toEqual(
+      main()
+        .filter((name) => selectTableSettings(state(), name).order !== null)
+        .sort(),
+    );
+    expect(bundle.actions.moveTable(main(), "album", undefined, "track")).toBe(
       false,
     );
+
+    // From then on, only the table moved has a key written.
+    expect(bundle.actions.moveTable(main(), "track", undefined, "album")).toBe(
+      true,
+    );
+    await settle();
+    expect(vi.mocked(metadataTableSetOrder).mock.calls[1][0].orders).toEqual([
+      { schemaName: "main", tableName: "track", order: expect.any(Number) },
+    ]);
+    expect(shown()).toEqual(["track", "album", "artist", ...before.slice(3)]);
+  });
+
+  it("resets the arrangement to the app's, keeping hidden tables hidden", async () => {
+    const before = shown();
+    bundle.actions.setTableHidden("role", true);
+    bundle.actions.resetTableArrangement();
+    await settle();
+    // Nothing arranged, nothing to reset.
+    expect(metadataTableResetOrder).not.toHaveBeenCalled();
+
+    bundle.actions.moveTable(main(), "album", undefined, "track");
+    bundle.actions.resetTableArrangement();
+    expect(shown()).toEqual(before);
+    expect(selectTablesArranged(state())).toBe(false);
+    // The rows that held only a key are gone; the hidden table's stays.
+    expect(Object.keys(state().tableSettings.data)).toEqual(["role"]);
+    expect(selectTableSettings(state(), "role").visible).toBe(false);
+    await settle();
+    expect(metadataTableResetOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a row that overrides nothing", () => {
+    bundle.actions.setTableHidden("role", true);
+    bundle.actions.setTableHidden("role", false);
+    expect(state().tableSettings.data).toEqual({});
   });
 
   describe("Querydown settings", () => {
@@ -6519,9 +6578,9 @@ describe("table settings", () => {
       const { setTableQuerydown } = bundle.actions;
       setTableQuerydown("track", "defaultTextSearch", "title:");
       setTableQuerydown("track", "defaultTextSearch", "title:@x");
-      expect(selectTableQuerydown(state(), "track", "defaultTextSearch")).toBe(
-        "title:@x",
-      );
+      expect(
+        selectTableQuerydownOverride(state(), "track", "defaultTextSearch"),
+      ).toBe("title:@x");
       await vi.advanceTimersByTimeAsync(IDLE - 1);
       expect(metadataTableSetQuerydown).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
@@ -6580,9 +6639,9 @@ describe("table settings", () => {
       bundle.actions.setTableQuerydown("track", "defaultTextSearch", "a:@x");
       vi.mocked(metadataTableList).mockResolvedValueOnce([]);
       await bundle.actions.loadTableSettings();
-      expect(selectTableQuerydown(state(), "track", "defaultTextSearch")).toBe(
-        "a:@x",
-      );
+      expect(
+        selectTableQuerydownOverride(state(), "track", "defaultTextSearch"),
+      ).toBe("a:@x");
     });
   });
 

@@ -5,7 +5,7 @@ import {
   selectFieldOf,
   type RecordFormModel,
 } from "../../stores/recordForm";
-import { selectPreludeText, selectTableQuerydown } from "../../stores/app";
+import { selectPreludeText, selectTableSettings } from "../../stores/app";
 import {
   useApp,
   useAppActions,
@@ -18,9 +18,9 @@ import type { ScalarLinkField } from "../../query/recordForm";
 /** The record picker for whichever field has one open, or nothing. Rendered
  * once per form, beside its context menu. Adapts the generic `RecordPicker` to
  * the record editor: resolves the field the open picker belongs to, seeds it
- * with the sorting and display the user has settled on for the table it picks
- * from — or, until they have, with what the field's embedded record shows, so
- * what's picked already reads as one — and wires its callbacks back into the
+ * with the sorting and display in force for the table it picks from — the
+ * user's, or the app's (`builtIns/tables.ts`), or with neither, what the
+ * field's embedded record shows, so what's picked already reads as one — and wires its callbacks back into the
  * form model. What the user changes the sorting or display to is the table's
  * from then on, for every picker on it (`setTableQuerydown`). */
 export default function FieldRecordPicker(props: {
@@ -69,14 +69,13 @@ function PickerAdapter(props: {
   const stores = useStores();
   const [initial] = useState(() => {
     const spec = model.fieldSpec(recordId, field);
-    const app = stores.app.store.getState();
+    const settings = selectTableSettings(
+      stores.app.store.getState(),
+      field.table,
+    );
     return {
-      sort:
-        selectTableQuerydown(app, field.table, "recordPickerSorting") ??
-        spec.sort,
-      display:
-        selectTableQuerydown(app, field.table, "recordPickerDisplay") ??
-        spec.display.join(" "),
+      sort: settings.recordPickerSorting ?? spec.sort,
+      display: settings.recordPickerDisplay ?? spec.display.join(" "),
     };
   });
   const prelude = useApp(selectPreludeText);
