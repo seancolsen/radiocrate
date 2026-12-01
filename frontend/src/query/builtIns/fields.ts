@@ -28,6 +28,7 @@ import {
   type TableMetadata,
   type TableOverrides,
 } from "../fieldMetadata";
+import { BUILT_IN_CONTEXTUAL_QUERY_IDS } from "./contextualQueries";
 
 /** What the app sets about one of its fields. Anything left out is the form's
  * own default: visible, placed after the fields that have a key, and embedded
@@ -40,17 +41,6 @@ export interface BuiltInField {
   /** Querydown for their sorting section. */
   sorting?: string;
 }
-
-/** The ids of the app's contextual queries, which `metadata.field` refers to.
- * The queries themselves are still seeded by migration 0020. */
-export const BUILT_IN_CONTEXTUAL_QUERY_IDS = {
-  /** Artist "albums". */
-  artistAlbums: "bd2943ee-b7ed-482b-aa1a-5e189764e839",
-  /** Artist "tags". */
-  artistTags: "276954a9-0032-4786-97cd-d0a9cb297d0b",
-  /** Album "tags". */
-  albumTags: "c605f7f5-3f69-4a95-94d8-f71fe1ddf374",
-} as const;
 
 const column = (columnName: string): FieldRef => ({ columnName });
 const computed = (computedColumn: string): FieldRef => ({ computedColumn });

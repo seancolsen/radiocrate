@@ -264,6 +264,7 @@ const FIELDS: readonly { caption: string; field: FormField }[] = [
       key: "@query",
       label: "featured",
       queryId: "query",
+      builtIn: false,
       table: "credit",
       keyColumns: ["track", "artist"],
     },

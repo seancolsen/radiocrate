@@ -178,6 +178,7 @@ describe("the review's words", () => {
         contextualId: "c",
         table: "artist",
         name: "Featured",
+        builtIn: false,
       }),
     ).toBe("Contextual query “Featured” on artist");
     expect(dependentName({ id: "prelude", kind: "prelude" })).toBe(

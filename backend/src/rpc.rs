@@ -1545,8 +1545,7 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::db::migrate_through(&mut conn, u32::MAX);
         conn.execute_batch(
-            "DELETE FROM metadata.contextual_query;
-             DELETE FROM app.preset;
+            "DELETE FROM app.preset;
              DELETE FROM app.source;
              DELETE FROM app.query;",
         )
@@ -3263,6 +3262,60 @@ mod tests {
     }
 
     #[test]
+    fn migration_0028_lets_a_contextual_query_override_leave_its_name_to_the_app() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate_through(&mut conn, 27);
+        conn.execute_batch(&format!(
+            "INSERT INTO metadata.contextual_query (id, table_name, name, query)
+             VALUES ('{Q1}', 'track', 'Same album', '{{}}');"
+        ))
+        .unwrap();
+        // Before it, a row has to name its query.
+        assert!(
+            conn.execute_batch(&format!(
+                "INSERT INTO metadata.contextual_query (id, table_name, name, query)
+                 VALUES ('{Q2}', 'artist', NULL, NULL);"
+            ))
+            .is_err()
+        );
+
+        crate::db::migrate_through(&mut conn, 28);
+
+        // An override of one of the app's queries, every column the app's.
+        conn.execute_batch(&format!(
+            "INSERT INTO metadata.contextual_query (id, table_name, name, query)
+             VALUES ('{Q2}', 'artist', NULL, NULL);"
+        ))
+        .unwrap();
+        let rows: Vec<(String, Option<String>, Option<String>)> = conn
+            .prepare("SELECT id::text, name, query FROM metadata.contextual_query ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (
+                    Q1.to_string(),
+                    Some("Same album".to_string()),
+                    Some("{}".to_string())
+                ),
+                (Q2.to_string(), None, None),
+            ]
+        );
+        // Still keyed by its id.
+        assert!(
+            conn.execute_batch(&format!(
+                "INSERT INTO metadata.contextual_query (id, table_name, name, query)
+                 VALUES ('{Q2}', 'artist', 'again', NULL);"
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
     fn a_new_library_starts_with_the_apps_defaults() {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::db::migrate_through(&mut conn, u32::MAX);
@@ -3293,38 +3346,13 @@ mod tests {
             .unwrap();
         assert_eq!(roles, ["Composer", "Featured", "Remix"]);
 
-        // Table settings, fields and presets are the frontend's built-ins now:
-        // none is seeded.
+        // Table settings, fields, contextual queries and presets are the
+        // frontend's built-ins now: none is seeded.
         assert!(list_table_metadata(&conn).unwrap().is_empty());
         assert!(list_field_metadata(&conn).unwrap().is_empty());
         assert!(list_presets(&conn).unwrap().is_empty());
         assert_eq!(
             count(&conn, "SELECT count(*) FROM metadata.contextual_query"),
-            3
-        );
-        // Each is about one of the app's own tables, in `main`.
-        assert_eq!(
-            count(
-                &conn,
-                "SELECT count(*) FROM (
-                   SELECT table_name FROM metadata.field
-                   UNION ALL SELECT table_name FROM metadata.contextual_query
-                 )
-                 WHERE table_name NOT IN (
-                   SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'
-                 )"
-            ),
-            0
-        );
-        // Each contextual query's field is one the migration made a query for.
-        assert_eq!(
-            count(
-                &conn,
-                "SELECT count(*) FROM metadata.field
-                 WHERE union_tag(field) = 'contextual_query'
-                   AND union_extract(field, 'contextual_query')
-                     NOT IN (SELECT id FROM metadata.contextual_query)"
-            ),
             0
         );
         // The explorer's saved queries, in order, each on built-in presets of its

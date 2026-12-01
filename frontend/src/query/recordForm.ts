@@ -127,8 +127,11 @@ export interface JoinLink {
  * (see `contextFields`), and loading the record's own data passes it by. */
 export interface ContextQueryField extends FieldBase {
   kind: "contextQuery";
-  /** The `contextual_query` row's id. */
+  /** The contextual query's id. */
   queryId: string;
+  /** Whether the query is one of the app's own, which the user can rename,
+   * rewrite and reset, but not remove. */
+  builtIn: boolean;
   /** The table the query lists. */
   table: string;
   /** The columns identifying one of its records. */

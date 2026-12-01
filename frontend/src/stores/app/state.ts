@@ -21,7 +21,7 @@ import type { QueryDiagnostic } from "../../query/diagnostics";
 import type { PageDefinition, PlaylistDefinition } from "../../query/playlist";
 import type { Rating } from "../../query/ratings";
 import type { QueryResult } from "../../query/result";
-import type { ContextualQuery } from "../../query/contextualQuery";
+import type { ContextualQueryRow } from "../../query/contextualQuery";
 import type { OverridesByTable } from "../../query/fieldMetadata";
 import type { TableSettingsByTable } from "../../query/tableSettings";
 import type { SchemaTable } from "../../query/schema";
@@ -868,10 +868,13 @@ export interface AppState {
    * record picker opens. The live versions: an edit shows here at once, and a
    * Querydown setting is written once the app goes quiet. */
   tableSettings: ResourceState<TableSettingsByTable>;
-  /** Every table's contextual queries (`query/contextualQuery.ts`), the live
-   * versions: an edit shows here at once and is written once the app goes quiet,
-   * as a query's is. Loaded once, as raw SQL. */
-  contextualQueries: ResourceState<readonly ContextualQuery[]>;
+  /** The user's rows of every table's contextual queries
+   * (`query/contextualQuery.ts`): their own queries, and their overrides of
+   * the app's (`builtIns/contextualQueries.ts`). Read merged with those
+   * (`selectEffectiveContextualQueries`, `selectContextualQuery`). The live
+   * versions: an edit shows here at once and is written once the app goes
+   * quiet, as a query's is. Loaded once, as raw SQL. */
+  contextualQueries: ResourceState<readonly ContextualQueryRow[]>;
   /** The user's side of every table's computed columns: the ones they've
    * defined, and their expressions for the app's own (loads via
    * `metadata.computed_column.list`; see `query/computedColumns.ts`). The live

@@ -828,10 +828,11 @@ pub enum DdlRewrite {
         display: Option<String>,
     },
     /// A contextual query's stored definition (JSON): the `query` column of
-    /// `metadata.contextual_query`.
+    /// `metadata.contextual_query`. `None` takes an override of one of the
+    /// app's built-in queries back to the app's own.
     ContextualQuery {
         id: String,
-        definition: String,
+        definition: Option<String>,
     },
     /// The user's Querydown prelude: the `querydown_prelude` setting. An empty
     /// `text` is the default, so it deletes the setting's row, as the frontend

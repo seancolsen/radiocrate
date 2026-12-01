@@ -76,7 +76,7 @@ import {
   defaultTableSettings,
   type TableSettings,
 } from "../../query/tableSettings";
-import type { ContextualQuery } from "../../query/contextualQuery";
+import type { ContextualQueryRow } from "../../query/contextualQuery";
 import type { AnnotationValue } from "querydown-js";
 import { columnMetadataFromAnnotation } from "../../query/columns";
 import type { QueryDiagnostic } from "../../query/diagnostics";
@@ -1131,7 +1131,7 @@ function withFieldMetadata(
 /** `story`, with `queries` as the contextual queries the app has loaded. */
 function withContextualQueries(
   story: Story,
-  queries: readonly ContextualQuery[],
+  queries: readonly ContextualQueryRow[],
 ): Story {
   return {
     ...story,
@@ -1160,7 +1160,7 @@ function withComputedColumns(
 
 /** A contextual query of tracks: the credits of the track it's shown on that
  * feature another artist. */
-const FEATURED_QUERY: ContextualQuery = {
+const FEATURED_QUERY: ContextualQueryRow = {
   id: "query-featured",
   tableName: "track",
   name: "featured",
@@ -1175,7 +1175,7 @@ const FEATURED_QUERY: ContextualQuery = {
 
 /** A contextual query of tracks that groups what it finds: the track's credits,
  * counted by artist. Its rows are artists' counts, not credits. */
-const CREDITS_BY_ARTIST_QUERY: ContextualQuery = {
+const CREDITS_BY_ARTIST_QUERY: ContextualQueryRow = {
   id: "query-by-artist",
   tableName: "track",
   name: "by artist",

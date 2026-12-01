@@ -4,7 +4,7 @@
 // a remedy dropped) is left to the operation.
 
 import type { FieldRef } from "api-client";
-import { definitionToStored } from "../definition";
+import { definitionToStored, type QueryDefinition } from "../definition";
 import { fieldRefFromKey } from "./world";
 import { playlistDefinitionToStored } from "../playlist";
 import { tableRef } from "../schema";
@@ -141,8 +141,10 @@ export function effectsBetween(
       continue;
     }
     if (next === query) continue;
-    const definition = definitionToStored(next.definition);
-    if (definition === definitionToStored(query.definition)) continue;
+    const stored = (def: QueryDefinition | null) =>
+      def === null ? null : definitionToStored(def);
+    const definition = stored(next.definition);
+    if (definition === stored(query.definition)) continue;
     rewrites.push({ kind: "contextualQuery", id: query.id, definition });
   }
 

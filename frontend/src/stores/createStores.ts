@@ -3,6 +3,7 @@ import { shallow } from "zustand/vanilla/shallow";
 import { browserEnv, type AppEnv } from "./env";
 import {
   createAppStore,
+  selectEffectiveContextualQueries,
   selectEffectiveFieldMetadata,
   type AppState,
   type AppStoreBundle,
@@ -174,7 +175,7 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
   // A contextual query shows on every record of its table, so every form is told
   // when one is added, renamed, edited or removed.
   const unsubscribeContextualQueries = app.store.subscribe(
-    (s) => s.contextualQueries.data,
+    selectEffectiveContextualQueries,
     () => {
       const remote = app.isApplyingRemote();
       for (const entry of forms.store.getState().entries) {

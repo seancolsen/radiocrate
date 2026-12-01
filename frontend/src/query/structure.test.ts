@@ -64,6 +64,8 @@ const QUERY: ContextualQuery = {
   tableName: "track",
   name: "same album",
   definition: { ...emptyDefinition(), base: "track" },
+  builtIn: false,
+  customized: false,
 };
 
 const DECADE = {

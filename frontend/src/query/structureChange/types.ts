@@ -20,7 +20,7 @@ import type {
   QuerydownModification,
   QuerydownModOutcome,
 } from "querydown-js";
-import type { ContextualQuery } from "../contextualQuery";
+import type { ContextualQueryRow } from "../contextualQuery";
 import type { QueryDefinition, Section } from "../definition";
 import type { OverridesByTable } from "../fieldMetadata";
 import type { PageDefinition, PlaylistDefinition } from "../playlist";
@@ -70,7 +70,8 @@ export interface StructureWorld {
   sources: readonly Pick<Source, "id" | "kind" | "name" | "definition">[];
   pages: readonly PlanPage[];
   fieldMetadata: OverridesByTable;
-  contextualQueries: readonly ContextualQuery[];
+  /** The user's rows: their own queries, and their overrides of the app's. */
+  contextualQueries: readonly ContextualQueryRow[];
 }
 
 /** What analyzes and modifies Querydown code: `QuerydownAnalyzer` is one. */
@@ -100,7 +101,8 @@ export interface Codemodder {
  *   own, or their override of one of the app's: `builtIn`).
  * - `setting:<table>/<setting>`: a table's customized Querydown setting.
  * - `field:<table>/<fieldRefKey>`: a related-record field's sort and display.
- * - `contextual:<id>`.
+ * - `contextual:<id>`: a contextual query of the user's own, or their
+ *   override of the query of one of the app's (`builtIn`).
  * - `prelude`: the user's Querydown prelude. */
 export type DependentInfo =
   | { id: string; kind: "query"; sourceId: string; name: string }
@@ -148,6 +150,7 @@ export type DependentInfo =
       /** The table on whose records it shows. */
       table: string;
       name: string;
+      builtIn: boolean;
     }
   | { id: "prelude"; kind: "prelude" };
 
@@ -164,8 +167,9 @@ export type PieceName =
  * - `delete`: a saved query, a preset or a contextual query;
  * - `remove`: the user's own computed column or custom comparison, which is a
  *   target itself, so its removal is checked in turn;
- * - `reset`: an override of the app's computed column or comparison, a table
- *   setting, or a field's sort and display, back to the default;
+ * - `reset`: an override of the app's computed column, comparison or
+ *   contextual query, a table setting, or a field's sort and display, back to
+ *   the default;
  * - `clearSection`: a playlist's broken section;
  * - `null`: nothing (an open page's draft, the user's prelude): it's left
  *   broken. */

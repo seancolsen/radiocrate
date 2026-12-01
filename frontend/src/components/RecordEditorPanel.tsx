@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
 import {
   isNewRecord,
+  selectEffectiveContextualQueries,
   selectEffectiveFieldMetadata,
   selectEffectivePresets,
   selectFieldsArranged,
@@ -449,7 +450,8 @@ function PanelForm(props: {
         prelude: () => selectPreludeText(stores.app.store.getState()),
         expansion: stores.recordExpansion,
         contextualQueries: {
-          list: () => stores.app.store.getState().contextualQueries.data,
+          list: () =>
+            selectEffectiveContextualQueries(stores.app.store.getState()),
           presets: () => selectEffectivePresets(stores.app.store.getState()),
         },
         openContextualQuery: (queryId, value) =>

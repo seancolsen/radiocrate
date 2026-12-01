@@ -19,8 +19,12 @@ import {
   hasExpression,
   tableComputedColumns,
 } from "../computedColumns";
-import { contextDefinitions } from "../contextualQuery";
-import type { ContextualQuery } from "../contextualQuery";
+import {
+  contextDefinitions,
+  DEFAULT_CONTEXTUAL_QUERY_NAME,
+  type ContextualQueryRow,
+} from "../contextualQuery";
+import { builtInContextualQuery } from "../builtIns/contextualQueries";
 import {
   asSection,
   definitionFromStored,
@@ -92,7 +96,10 @@ export interface WorldState {
    * locks, so no change can break one, and none is a dependent (spec
    * 2026-12-built-in-defaults §7). */
   fieldMetadata: OverridesByTable;
-  contextualQueries: readonly ContextualQuery[];
+  /** The user's rows alone: their own queries, and their overrides of the
+   * app's, whose query, when they've written one, is a dependent like any
+   * other. The app's own queries aren't (§7). */
+  contextualQueries: readonly ContextualQueryRow[];
 }
 
 export function worldState(world: StructureWorld): WorldState {
@@ -519,7 +526,7 @@ function setField(
 function replaceContextual(
   world: WorldState,
   id: string,
-  update: (query: ContextualQuery) => ContextualQuery | null,
+  update: (query: ContextualQueryRow) => ContextualQueryRow | null,
 ): WorldState {
   return {
     ...world,
@@ -737,27 +744,31 @@ export function dependentsOf(world: WorldState): Dependent[] {
 
   const contextPrelude = contextDefinitions(full, "");
   for (const query of world.contextualQueries) {
+    // An unwritten query, or the app's query of one of its own: nothing of
+    // the user's to break.
     const def = query.definition;
+    if (def === null) continue;
     const base = def.base.trim();
+    const info = contextualInfo(query);
     deps.push({
-      info: {
-        id: `contextual:${query.id}`,
-        kind: "contextual",
-        contextualId: query.id,
-        table: query.tableName,
-        name: query.name,
-      },
+      info,
       prelude: contextPrelude,
       pieces: base === "" ? [] : sectionPieces(def, base),
       base: base === "" ? undefined : base,
       baseIsStored: true,
-      remedy: "delete",
+      // One of the app's goes back to the app's query, which no change can
+      // break; one of the user's own goes.
+      remedy: info.builtIn ? "reset" : "delete",
       write: (w, texts) =>
-        replaceContextual(w, query.id, (q) => ({
-          ...q,
-          definition: writeQuery(q.definition, texts),
-        })),
-      remedied: (w) => replaceContextual(w, query.id, () => null),
+        replaceContextual(w, query.id, (q) =>
+          q.definition === null
+            ? q
+            : { ...q, definition: writeQuery(q.definition, texts) },
+        ),
+      remedied: (w) =>
+        replaceContextual(w, query.id, (q) =>
+          info.builtIn ? { ...q, definition: null } : null,
+        ),
     });
   }
 
@@ -973,6 +984,21 @@ export function dependentsOf(world: WorldState): Dependent[] {
   }));
 }
 
+/** A contextual query's row, as a dependent: named as it's shown. */
+function contextualInfo(
+  row: ContextualQueryRow,
+): Extract<DependentInfo, { kind: "contextual" }> {
+  const app = builtInContextualQuery(row.id);
+  return {
+    id: `contextual:${row.id}`,
+    kind: "contextual",
+    contextualId: row.id,
+    table: app?.table ?? row.tableName,
+    name: row.name ?? app?.name ?? DEFAULT_CONTEXTUAL_QUERY_NAME,
+    builtIn: app !== undefined,
+  };
+}
+
 export const computedId = (table: string, name: string) =>
   `computed:${table}/${name}`;
 export const comparisonId = (table: string, name: string) =>
@@ -1055,16 +1081,7 @@ export function presetUsers(
     );
   }
   for (const q of world.contextualQueries) {
-    add(
-      {
-        id: `contextual:${q.id}`,
-        kind: "contextual",
-        contextualId: q.id,
-        table: q.tableName,
-        name: q.name,
-      },
-      q.definition,
-    );
+    if (q.definition !== null) add(contextualInfo(q), q.definition);
   }
   return users;
 }
@@ -1093,6 +1110,7 @@ export function withoutPreset(world: WorldState, id: string): WorldState {
       return live === p.live ? p : { ...p, live };
     }),
     contextualQueries: world.contextualQueries.map((q) => {
+      if (q.definition === null) return q;
       const definition = withoutPresets(q.definition, gone, QUERY_FALLBACK);
       return definition === q.definition ? q : { ...q, definition };
     }),
@@ -1186,14 +1204,10 @@ function tableRecords(world: WorldState, table: string): DependentInfo[] {
   }
   if (schema === "main") {
     for (const q of world.contextualQueries) {
-      if (q.tableName !== tableName) continue;
-      out.push({
-        id: `contextual:${q.id}`,
-        kind: "contextual",
-        contextualId: q.id,
-        table: q.tableName,
-        name: q.name,
-      });
+      // An override of one of the app's queries is on one of the app's
+      // tables, which can't be dropped.
+      if (q.tableName !== tableName || builtInContextualQuery(q.id)) continue;
+      out.push(contextualInfo(q));
     }
   }
   return out;

@@ -72,7 +72,14 @@ const query = (
   tableName: string,
   name: string,
   definition = credits(),
-): ContextualQuery => ({ id, tableName, name, definition });
+): ContextualQuery => ({
+  id,
+  tableName,
+  name,
+  definition,
+  builtIn: false,
+  customized: false,
+});
 
 describe("contextFields", () => {
   it("lists a table's queries by name, each over the table it lists", () => {
@@ -87,6 +94,7 @@ describe("contextFields", () => {
         key: "@q1",
         label: "Appearances",
         queryId: "q1",
+        builtIn: false,
         table: "credit",
         keyColumns: ["id"],
       },
@@ -95,6 +103,7 @@ describe("contextFields", () => {
         key: "@q2",
         label: "credits",
         queryId: "q2",
+        builtIn: false,
         table: "credit",
         keyColumns: ["id"],
       },

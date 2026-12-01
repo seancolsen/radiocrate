@@ -34,7 +34,11 @@ import {
   effectiveTableMetadata,
 } from "../../query/builtIns/fields";
 import { effectiveTableSettings } from "../../query/builtIns/tables";
-import type { ContextualQuery } from "../../query/contextualQuery";
+import type {
+  ContextualQuery,
+  ContextualQueryRow,
+} from "../../query/contextualQuery";
+import { effectiveContextualQueries } from "../../query/builtIns/contextualQueries";
 import type { Mapped } from "../../query/sourceMap";
 import {
   composePrelude,
@@ -576,12 +580,29 @@ export const selectComparisonExpression = (
 ): string | null | undefined =>
   findComparisonRow(s.customComparisons.data, table, name)?.expression;
 
-/** One contextual query, by id — `undefined` once it's removed. */
+/** Every contextual query as it's in force: the app's, with the user's
+ * overrides applied, then the user's own. The same list until the user's
+ * rows or the schema change. */
+export const selectEffectiveContextualQueries = (
+  s: AppState,
+): readonly ContextualQuery[] =>
+  effectiveContextualQueries(s.contextualQueries.data, s.schema.tables);
+
+/** One contextual query as it's in force, by id — `undefined` once it's
+ * removed. */
 export const selectContextualQuery = (
   s: AppState,
   id: string,
 ): ContextualQuery | undefined =>
-  s.contextualQueries.data.find((query) => query.id === id);
+  selectEffectiveContextualQueries(s).find((query) => query.id === id);
+
+/** The user's row for contextual query `id`: one of their own queries, or
+ * their override of one of the app's. `undefined` with none. */
+export const selectContextualQueryRow = (
+  s: AppState,
+  id: string,
+): ContextualQueryRow | undefined =>
+  s.contextualQueries.data.find((row) => row.id === id);
 
 export const selectRecordEditor = (
   s: AppState,

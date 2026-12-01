@@ -8,9 +8,10 @@
 -- (`frontend/src/query/builtIns/presets.ts`, specs/2026-12-built-in-defaults),
 -- and the saved queries below name them by their `builtin:` ids. So have the
 -- arrangement of the record editor's fields (`builtIns/fields.ts`), which the
--- user's rows of `metadata.field` now override, and the tables' order and
--- record pickers (`builtIns/tables.ts`), which the user's rows of
--- `metadata."table"` override.
+-- user's rows of `metadata.field` now override, the tables' order and record
+-- pickers (`builtIns/tables.ts`), which the user's rows of `metadata."table"`
+-- override, and the contextual queries (`builtIns/contextualQueries.ts`),
+-- which a row of `metadata.contextual_query` with one of their ids overrides.
 --
 -- This migration only inserts rows, all of them into tables that are empty in
 -- a database that has never been customized, and touches nothing else. A
@@ -23,15 +24,6 @@
 -- (`customComparisons.ts`), and each table's text search and linked record
 -- comparison (`tableSettings.ts`). What's here is what has no such default.
 --
--- Contextual queries are keyed by the ids below, which the built-in fields
--- (`builtIns/fields.ts`) refer to.
-
-insert into metadata.contextual_query (id, table_name, name, query)
-values
-  ('bd2943ee-b7ed-482b-aa1a-5e189764e839', 'artist', 'albums', '{"base":"album","filter":{"custom":"++#track{++#credit{artist.id:@id}}","presets":[]},"sort":{"custom":"\\\\year \\d"},"display":{"custom":"$title $year @{width:35 color:light}"}}'),
-  ('276954a9-0032-4786-97cd-d0a9cb297d0b', 'artist', 'tags', '{"base":"tag","filter":{"custom":"++#track_tag{track{++#credit{artist.id:@id}}}","presets":[]},"sort":{"custom":"\\\\#track{++#credit{artist.id:@id}} \\d\n\\\\name \\\\id"},"display":{"custom":"$name\n$#track{++#credit{artist.id:@id}} @{size:small color:light width:20 align:right}"}}'),
-  ('c605f7f5-3f69-4a95-94d8-f71fe1ddf374', 'album', 'tags', '{"base":"tag","filter":{"custom":"++#track_tag{track.album.id:@id}","presets":[]},"sort":{"custom":"\\\\#track{album.id:@id} \\d\n\\\\name \\\\id"},"display":{"custom":"$name\n$#track{album.id:@id} @{size:small color:light width:20 align:right}"}}');
-
 -- A few saved queries in the explorer, so that a new library has something to
 -- open: every track, album and artist, each with its table's default presets,
 -- as a new query on that table gets them.

@@ -16,6 +16,7 @@ import {
   type SharedValue,
 } from "../../stores/recordForm";
 import {
+  selectContextualQuery,
   selectTableMetadata,
   type AppActions,
   type RecordRef,
@@ -56,6 +57,11 @@ interface Entry {
   run?: () => void;
 }
 
+/** The entries kept last, below "Hide field": removing a contextual query or
+ * a computed column, and resetting one of the app's queries. */
+const REMOVE_LABEL = "Remove";
+const RESET_LABEL = "Reset to default";
+
 /** Puts a field's current value on the clipboard. Best-effort: a browser that
  * refuses (no permission, no secure context) leaves the form alone. */
 function copyValue(text: string): void {
@@ -77,7 +83,10 @@ function menuEntries(
    * records — every entry that would change it is grayed out. */
   blocked: boolean,
   value: SharedValue,
-  actions: Pick<AppActions, "requestStructureChange">,
+  /** Whether the field is a contextual query of the app's that the user has
+   * renamed or rewritten. */
+  customized: boolean,
+  actions: Pick<AppActions, "requestStructureChange" | "resetContextualQuery">,
 ): Entry[] {
   if (!field) return [];
   const { recordId } = open.target;
@@ -119,7 +128,9 @@ function menuEntries(
   if (open.target.kind === "scalarEmbed") return [clear];
 
   // A contextual query's field is the query: what's offered is writing it,
-  // naming it and removing it — for every record of the table, at once.
+  // naming it and removing it — for every record of the table, at once. One
+  // of the app's isn't removed (it's hidden), but what the user changed about
+  // it can be undone.
   if (field.kind === "contextQuery") {
     return [
       editQuery,
@@ -128,12 +139,19 @@ function menuEntries(
         label: "Rename",
         run: () => model.beginRename(recordId, field.key),
       },
-      {
-        icon: Icons.Delete,
-        danger: true,
-        label: "Remove",
-        run: () => model.requestRemove(field.queryId),
-      },
+      field.builtIn
+        ? {
+            icon: Icons.Revert,
+            label: RESET_LABEL,
+            disabled: !customized,
+            run: () => actions.resetContextualQuery(field.queryId),
+          }
+        : {
+            icon: Icons.Delete,
+            danger: true,
+            label: REMOVE_LABEL,
+            run: () => model.requestRemove(field.queryId),
+          },
     ];
   }
 
@@ -174,7 +192,7 @@ function menuEntries(
         {
           icon: Icons.Delete,
           danger: true,
-          label: "Remove",
+          label: REMOVE_LABEL,
           run: () => {
             const request = removeComputedRequest(table, field.name);
             void actions.requestStructureChange(
@@ -316,6 +334,12 @@ export default function RecordContextMenu(props: {
       : undefined;
   });
 
+  const customized = useApp(
+    (s) =>
+      field?.kind === "contextQuery" &&
+      selectContextualQuery(s, field.queryId)?.customized === true,
+  );
+
   if (!open) return null;
   const entries = menuEntries(
     model,
@@ -324,16 +348,19 @@ export default function RecordContextMenu(props: {
     field,
     blocked,
     value,
+    customized,
     actions,
   );
   if (open.target.kind === "field" && field && table !== undefined) {
     const ref = fieldRef(field);
     const hidden = isFieldHidden(metadata, ref);
     // Below what the field offers — but above removing a contextual query or
-    // a computed column, which is the one entry that's best kept last.
-    const removes = entries[entries.length - 1]?.label === "Remove";
+    // a computed column, or resetting one of the app's queries, which is the
+    // one entry that's best kept last.
+    const last = entries[entries.length - 1]?.label;
+    const keptLast = last === REMOVE_LABEL || last === RESET_LABEL;
     entries.splice(
-      removes ? entries.length - 1 : entries.length,
+      keptLast ? entries.length - 1 : entries.length,
       0,
       hidden
         ? {

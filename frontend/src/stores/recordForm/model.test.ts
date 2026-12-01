@@ -2243,6 +2243,8 @@ describe("contextual queries", () => {
         tableName: "track",
         name: "credits",
         definition: definition(filter),
+        builtIn: false,
+        customized: false,
       },
     ];
     const model = form(keys, {
@@ -2286,6 +2288,7 @@ describe("contextual queries", () => {
       key: QUERY,
       label: "credits",
       queryId: "q1",
+      builtIn: false,
       table: "credit",
       keyColumns: ["id"],
     });
@@ -2598,6 +2601,8 @@ describe("contextual queries", () => {
         tableName: "track",
         name: "credits",
         definition: definition(),
+        builtIn: false,
+        customized: false,
       },
     ];
     const open = () =>
@@ -2642,6 +2647,8 @@ describe("contextual queries", () => {
       tableName: "track",
       name: "Bandmates",
       definition: definition(""),
+      builtIn: false,
+      customized: false,
     });
     model.syncContextualQueries();
     model.finishProvisional("q2");
@@ -2754,6 +2761,8 @@ describe("computed columns", () => {
             tableName: "disc",
             name: "others",
             definition: { ...emptyDefinition(), base: "disc" },
+            builtIn: false,
+            customized: false,
           },
         ],
         presets: () => [],

@@ -11,7 +11,8 @@ import type {
   Source,
 } from "api-client";
 import { FIXTURE_SCHEMA_JSON } from "../../dev/recordFixture";
-import type { ContextualQuery } from "../contextualQuery";
+import type { ContextualQueryRow } from "../contextualQuery";
+import { BUILT_IN_CONTEXTUAL_QUERY_IDS } from "../builtIns/contextualQueries";
 import {
   definitionFromStored,
   definitionToStored,
@@ -197,15 +198,16 @@ describe("renaming a column", () => {
         },
       },
     };
-    const contextual: ContextualQuery = {
+    const definition = {
+      ...emptyDefinition(),
+      base: "credit",
+      filter: { custom: "artist.id:=@id track.title:love", presets: [] },
+    };
+    const contextual: ContextualQueryRow = {
       id: "cq",
       tableName: "artist",
       name: "Credits",
-      definition: {
-        ...emptyDefinition(),
-        base: "credit",
-        filter: { custom: "artist.id:=@id track.title:love", presets: [] },
-      },
+      definition,
     };
     const w = world({
       sources: [
@@ -274,7 +276,7 @@ describe("renaming a column", () => {
     );
     expect(
       query1 && "definition" in query1
-        ? definitionFromStored(query1.definition).filter.custom
+        ? definitionFromStored(query1.definition ?? "").filter.custom
         : null,
     ).toBe("name:x");
     const pl = rewrites.find((r) => r.kind === "playlistDefinition");
@@ -309,7 +311,7 @@ describe("renaming a column", () => {
       kind: "contextualQuery",
       id: "cq",
       definition: definitionToStored({
-        ...contextual.definition,
+        ...definition,
         filter: { custom: "artist.id:=@id track.name:love", presets: [] },
       }),
     });
@@ -419,6 +421,57 @@ describe("removing a column used by a computed column", () => {
         expression: null,
       },
     ]);
+  });
+});
+
+describe("removing the table an override of the app's contextual query lists", () => {
+  const id = BUILT_IN_CONTEXTUAL_QUERY_IDS.artistAlbums;
+  const removePlay: StructureChange = {
+    kind: "remove",
+    target: { kind: "table", table: "play" },
+  };
+  const w = world({
+    contextualQueries: [
+      {
+        id,
+        tableName: "artist",
+        name: "records",
+        definition: {
+          ...emptyDefinition(),
+          base: "play",
+          filter: { custom: "track:x", presets: [] },
+        },
+      },
+    ],
+  });
+
+  it("resets it to the app's query, keeping the user's name", () => {
+    const unchosen = plan(w, removePlay);
+    const found = broken(unchosen.root, `contextual:${id}`);
+    expect(found.remedy).toBe("reset");
+    expect(found.dependent).toMatchObject({
+      kind: "contextual",
+      name: "records",
+      table: "artist",
+      builtIn: true,
+    });
+    expect(unchosen.effects.rewrites).toEqual([]);
+
+    const chosen = plan(w, removePlay, [`contextual:${id}`]);
+    expect(chosen.effects.rewrites).toEqual([
+      { kind: "contextualQuery", id, definition: null },
+    ]);
+  });
+
+  it("has nothing to reset when the user has only renamed it", () => {
+    const renamed = world({
+      contextualQueries: [
+        { id, tableName: "artist", name: "records", definition: null },
+      ],
+    });
+    expect(
+      line(plan(renamed, removePlay).root, `contextual:${id}`),
+    ).toBeUndefined();
   });
 });
 

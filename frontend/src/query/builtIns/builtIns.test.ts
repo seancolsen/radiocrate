@@ -49,7 +49,6 @@ import {
   withBuiltInPresets,
 } from "./presets";
 import {
-  BUILT_IN_CONTEXTUAL_QUERY_IDS,
   BUILT_IN_FIELDS,
   builtInField,
   effectiveFieldMetadata,
@@ -62,7 +61,24 @@ import {
   effectiveTableSettings,
   pickerOrigin,
 } from "./tables";
+import {
+  BUILT_IN_CONTEXTUAL_QUERIES,
+  BUILT_IN_CONTEXTUAL_QUERY_IDS,
+  builtInContextualQuery,
+  effectiveContextualQueries,
+  normalizedOverride,
+} from "./contextualQueries";
 import { BUILT_IN_IDS } from "./index";
+import {
+  contextDefinitions,
+  sectionText,
+  type ContextualQueryRow,
+} from "../contextualQuery";
+import {
+  definitionFromStored,
+  SECTIONS,
+  type QueryDefinition,
+} from "../definition";
 
 const SCHEMA_JSON = readFileSync(
   new URL("./appSchema.json", import.meta.url),
@@ -745,5 +761,221 @@ describe("arranging the tables", () => {
         tableMoveOrders(main, app, second, first, third),
       ),
     ).toEqual([]);
+  });
+});
+
+/** The queries migration 0020 seeded, as it stored them, which the built-ins
+ * replaced. */
+const SEEDED_CONTEXTUAL_QUERIES: Record<string, [string, string, string]> = {
+  [BUILT_IN_CONTEXTUAL_QUERY_IDS.artistAlbums]: [
+    "artist",
+    "albums",
+    String.raw`{"base":"album","filter":{"custom":"++#track{++#credit{artist.id:@id}}","presets":[]},"sort":{"custom":"\\\\year \\d"},"display":{"custom":"$title $year @{width:35 color:light}"}}`,
+  ],
+  [BUILT_IN_CONTEXTUAL_QUERY_IDS.artistTags]: [
+    "artist",
+    "tags",
+    String.raw`{"base":"tag","filter":{"custom":"++#track_tag{track{++#credit{artist.id:@id}}}","presets":[]},"sort":{"custom":"\\\\#track{++#credit{artist.id:@id}} \\d\n\\\\name \\\\id"},"display":{"custom":"$name\n$#track{++#credit{artist.id:@id}} @{size:small color:light width:20 align:right}"}}`,
+  ],
+  [BUILT_IN_CONTEXTUAL_QUERY_IDS.albumTags]: [
+    "album",
+    "tags",
+    String.raw`{"base":"tag","filter":{"custom":"++#track_tag{track.album.id:@id}","presets":[]},"sort":{"custom":"\\\\#track{album.id:@id} \\d\n\\\\name \\\\id"},"display":{"custom":"$name\n$#track{album.id:@id} @{size:small color:light width:20 align:right}"}}`,
+  ],
+};
+
+describe("the built-in contextual queries", () => {
+  // As the record editor runs one: under the prelude, then `@id`.
+  const definitions = contextDefinitions(PRELUDE.text, "");
+
+  it("are what migration 0020 seeded", () => {
+    expect(BUILT_IN_CONTEXTUAL_QUERIES).toHaveLength(3);
+    for (const q of BUILT_IN_CONTEXTUAL_QUERIES) {
+      const [table, name, stored] = SEEDED_CONTEXTUAL_QUERIES[q.id] ?? [];
+      expect([q.table, q.name], q.id).toEqual([table, name]);
+      expect(q.definition, q.id).toEqual(definitionFromStored(stored ?? ""));
+    }
+  });
+
+  it("each compile, section by section, on the table they list", () => {
+    for (const q of BUILT_IN_CONTEXTUAL_QUERIES) {
+      expect(lockedColumns.has(`main/${q.table}`), q.id).toBe(true);
+      for (const section of SECTIONS) {
+        const text = sectionText(q.definition, section);
+        expect(text, `${q.id} ${section}`).not.toBe("");
+        const problem = checkFragment(
+          SCHEMA_JSON,
+          definitions,
+          q.definition.base,
+          section,
+          text,
+          { kind: "custom", section },
+        );
+        expect(problem, `${q.id} ${section}`).toBeNull();
+      }
+    }
+  });
+
+  it("name only what the app locks", () => {
+    for (const q of BUILT_IN_CONTEXTUAL_QUERIES) {
+      for (const section of SECTIONS) {
+        const deps =
+          analyzer.analyze(
+            definitions,
+            {
+              kind: KIND[section],
+              baseTable: q.definition.base,
+              code: sectionText(q.definition, section),
+            },
+            { dependencies: true },
+          ).dependencies ?? [];
+        expect(deps.length, `${q.id} ${section}`).toBeGreaterThan(0);
+        expect(unlockedDependencies(deps), `${q.id} ${section}`).toEqual([]);
+      }
+    }
+  });
+
+  it("have unique ids, each one of the fixed ones", () => {
+    const ids = BUILT_IN_CONTEXTUAL_QUERIES.map((q) => q.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(ids)).toEqual(
+      new Set(Object.values(BUILT_IN_CONTEXTUAL_QUERY_IDS)),
+    );
+    for (const id of ids) expect(BUILT_IN_IDS).toContain(id);
+  });
+});
+
+describe("the contextual queries in force", () => {
+  const ALBUMS = BUILT_IN_CONTEXTUAL_QUERY_IDS.artistAlbums;
+  const TAGS = BUILT_IN_CONTEXTUAL_QUERY_IDS.albumTags;
+  const app = (id: string) => builtInContextualQuery(id)!;
+  const TABLES = [{ name: "artist" }, { name: "album" }, { name: "track" }];
+  const written = (filter: string): QueryDefinition => ({
+    ...app(ALBUMS).definition,
+    filter: { custom: filter, presets: [] },
+  });
+  const row = (over: Partial<ContextualQueryRow>): ContextualQueryRow => ({
+    id: ALBUMS,
+    tableName: "artist",
+    name: null,
+    definition: null,
+    ...over,
+  });
+
+  it("are the app's where the user has no row", () => {
+    const queries = effectiveContextualQueries([], TABLES);
+    expect(queries.map((q) => q.id)).toEqual(
+      BUILT_IN_CONTEXTUAL_QUERIES.map((q) => q.id),
+    );
+    expect(queries[0]).toEqual({
+      id: ALBUMS,
+      tableName: "artist",
+      name: "albums",
+      definition: app(ALBUMS).definition,
+      builtIn: true,
+      customized: false,
+    });
+  });
+
+  it("take the app's name and query for a null column", () => {
+    const [albums] = effectiveContextualQueries([row({})], TABLES);
+    expect(albums).toMatchObject({
+      name: "albums",
+      definition: app(ALBUMS).definition,
+      customized: false,
+    });
+  });
+
+  it("apply the user's override, a column at a time", () => {
+    const renamed = effectiveContextualQueries(
+      [row({ name: "records" })],
+      TABLES,
+    );
+    expect(renamed[0]).toMatchObject({
+      name: "records",
+      definition: app(ALBUMS).definition,
+      builtIn: true,
+      customized: true,
+    });
+    const rewritten = effectiveContextualQueries(
+      [row({ definition: written("year:>2000") })],
+      TABLES,
+    );
+    expect(rewritten[0]).toMatchObject({
+      name: "albums",
+      definition: written("year:>2000"),
+      customized: true,
+    });
+    // On the app's table, whatever the row says.
+    const moved = effectiveContextualQueries(
+      [row({ tableName: "track", name: "x" })],
+      TABLES,
+    );
+    expect(moved[0]?.tableName).toBe("artist");
+  });
+
+  it("list the user's own after the app's", () => {
+    const mine = row({
+      id: "mine",
+      tableName: "track",
+      name: "same album",
+      definition: written("x"),
+    });
+    const unnamed = row({ id: "unnamed", tableName: "track" });
+    const queries = effectiveContextualQueries([mine, unnamed], TABLES);
+    expect(queries).toHaveLength(BUILT_IN_CONTEXTUAL_QUERIES.length + 2);
+    expect(queries.at(-2)).toEqual({
+      ...mine,
+      builtIn: false,
+      customized: false,
+    });
+    // An unwritten query, by the default name.
+    expect(queries.at(-1)).toMatchObject({
+      name: "query",
+      definition: definitionFromStored(""),
+      builtIn: false,
+    });
+  });
+
+  it("pass over one of the app's on a table the database lacks", () => {
+    const queries = effectiveContextualQueries(
+      [row({ name: "records" })],
+      [{ name: "album" }],
+    );
+    expect(queries.map((q) => q.id)).toEqual([TAGS]);
+  });
+
+  it("are the same objects until what they're of changes", () => {
+    const rows = [row({ name: "records" })];
+    const first = effectiveContextualQueries(rows, TABLES);
+    expect(effectiveContextualQueries(rows, TABLES)).toBe(first);
+    // Another row's change keeps the others' objects.
+    const next = [...rows, row({ id: TAGS, name: "labels" })];
+    const second = effectiveContextualQueries(next, TABLES);
+    expect(second).not.toBe(first);
+    expect(second[0]).toBe(first[0]);
+    expect(second[1]).toBe(first[1]);
+    // A new list of tables is merged again, with the same queries.
+    const third = effectiveContextualQueries(rows, [...TABLES]);
+    expect(third).not.toBe(first);
+    expect(third[0]).toBe(first[0]);
+  });
+
+  it("store an override that says what the app says as the app's", () => {
+    const albums = app(ALBUMS);
+    expect(
+      normalizedOverride(
+        albums,
+        row({ name: "albums", definition: { ...albums.definition } }),
+      ),
+    ).toBeNull();
+    expect(
+      normalizedOverride(
+        albums,
+        row({ name: "records", definition: { ...albums.definition } }),
+      ),
+    ).toEqual(row({ name: "records" }));
+    const kept = row({ name: "records" });
+    expect(normalizedOverride(albums, kept)).toBe(kept);
   });
 });

@@ -29,7 +29,9 @@ import {
   type SchemaTable,
 } from "./schema";
 
-/** One contextual query, as the app holds it. */
+/** One contextual query, as it's in force: one of the user's own, or one of
+ * the app's (`builtIns/contextualQueries.ts`) with the user's override of it
+ * applied. */
 export interface ContextualQuery {
   id: string;
   /** The table on whose records the query shows. */
@@ -38,6 +40,23 @@ export interface ContextualQuery {
   name: string;
   /** What it runs. Its base is the table it lists, not {@link tableName}. */
   definition: QueryDefinition;
+  /** Whether it's one of the app's, which the user can override (rename,
+   * rewrite) and reset, but not remove. */
+  builtIn: boolean;
+  /** Whether it's one of the app's that the user has overridden. */
+  customized: boolean;
+}
+
+/** One row of `metadata.contextual_query`, as stored. With the id of one of
+ * the app's queries, it's the user's override of that query, each null
+ * column meaning "the app's", and its `tableName` is the app's whatever it
+ * says. With any other id, it's one of the user's own queries: a null `name`
+ * is the default name, and a null `definition` a query not yet written. */
+export interface ContextualQueryRow {
+  id: string;
+  tableName: string;
+  name: string | null;
+  definition: QueryDefinition | null;
 }
 
 /** What a contextual query is called until the user names it. */
@@ -83,6 +102,7 @@ export function contextFields(
         key: contextFieldKey(query.id),
         label: query.name,
         queryId: query.id,
+        builtIn: query.builtIn,
         table: base,
         keyColumns: listed ? identifyingColumns(listed) : [],
       };

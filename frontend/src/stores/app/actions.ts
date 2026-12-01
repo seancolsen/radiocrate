@@ -303,11 +303,17 @@ import {
   seedDefinition,
   withSectionText,
   type ContextualQuery,
+  type ContextualQueryRow,
 } from "../../query/contextualQuery";
+import {
+  builtInContextualQuery,
+  normalizedOverride,
+} from "../../query/builtIns/contextualQueries";
 import {
   deleteContextualQuery,
   fetchContextualQueries,
   insertContextualQuery,
+  putContextualQueryOverride,
   renameContextualQuery as writeContextualQueryName,
   writeContextualQueryDefinition,
 } from "../../api/contextualQuery";
@@ -428,6 +434,8 @@ import {
   selectEffectiveFieldMetadata,
   selectEffectiveTableSettings,
   selectContextualQuery,
+  selectContextualQueryRow,
+  selectEffectiveContextualQueries,
   selectTrackIdAt,
   selectGlobalSearchHits,
   isNewRecord,
@@ -705,7 +713,8 @@ export interface AppActions extends TimelineActions {
    * fields. Shows at once; the write follows. */
   addContextualQuery: (table: string, name: string, base: string) => string;
   /** Renames a contextual query — its field's label, in every record editor. A
-   * blank name is no name, and leaves it as it was. */
+   * blank name is no name, and leaves it as it was. One of the app's is
+   * renamed by the user's override of it. */
   renameContextualQuery: (id: string, name: string) => void;
   /** Sets one section of a contextual query's Querydown. Shows at once — every
    * form showing its records runs it again — and is written once the app goes
@@ -723,8 +732,16 @@ export interface AppActions extends TimelineActions {
    * written was about the old table. Shows at once, and is written at once.
    * The same table leaves it as it was. */
   setContextualQueryBase: (id: string, base: string) => void;
-  /** Deletes a contextual query, its field going from every record editor. */
+  /** Deletes a contextual query, its field going from every record editor.
+   * One of the app's can't be: it's left as it is. */
   removeContextualQuery: (id: string) => void;
+  /** Takes one of the app's contextual queries back to the app's own, name
+   * and query, deleting the user's override of it. Its field's metadata
+   * (hidden, placed) is the field's, and stays. */
+  resetContextualQuery: (id: string) => void;
+  /** Takes the query of one of the app's contextual queries back to the
+   * app's own, keeping the name the user gave it. */
+  resetContextualQueryDefinition: (id: string) => void;
   /** Opens the records contextual query `id` finds for the record whose key is
    * `value` in a new query tab beside `besideTabId`, named after the query. */
   openContextualQueryTab: (
@@ -4316,7 +4333,7 @@ export function createAppActions(
       s.schema.allTables,
       table,
       s.computedColumns.data,
-      s.contextualQueries.data,
+      selectEffectiveContextualQueries(s),
     ).map(fieldRef);
 
   /** Puts `field`, just added to `table`, at the end of its fields — in state
@@ -4384,16 +4401,52 @@ export function createAppActions(
     return contextualQueryWrites;
   };
   const contextualQuerySaveKey = (id: string) => `contextual-query\n${id}`;
+  /** Changes contextual query `id` as it's in force, in state: one of the
+   * user's own in its row, and one of the app's in the user's override of
+   * it, which is made if there's none, and goes once it overrides nothing
+   * (`normalizedOverride`). */
   const patchContextualQuery = (
     id: string,
-    patch: (query: ContextualQuery) => ContextualQuery,
-  ) =>
+    patch: (
+      query: ContextualQuery,
+    ) => Partial<Pick<ContextualQueryRow, "name" | "definition">>,
+  ) => {
+    const query = selectContextualQuery(get(), id);
+    if (!query) return;
+    const changes = patch(query);
+    const app = builtInContextualQuery(id);
     set((s) => {
-      const at = s.contextualQueries.data.findIndex((q) => q.id === id);
-      if (at === -1) return;
-      const next = [...s.contextualQueries.data];
-      next[at] = patch(next[at]);
-      s.contextualQueries.data = next;
+      const rows = s.contextualQueries.data;
+      const at = rows.findIndex((q) => q.id === id);
+      const old: ContextualQueryRow | undefined = rows[at];
+      if (!app && !old) return;
+      const changed: ContextualQueryRow = {
+        ...(old ?? { id, tableName: query.tableName, name: null }),
+        definition: old?.definition ?? null,
+        ...changes,
+      };
+      const row = app ? normalizedOverride(app, changed) : changed;
+      const next = [...rows];
+      if (row === null) {
+        if (at !== -1) next.splice(at, 1);
+      } else if (at === -1) next.push(row);
+      else next[at] = row;
+      s.contextualQueries.data = castDraft(next);
+    });
+  };
+  /** Writes what's in state for contextual query `id`: for one of the user's
+   * own, `write`; for one of the app's, the user's override as it's in state
+   * as the write goes out, made, updated or deleted. */
+  const writeQueryOrOverride = (
+    id: string,
+    write: (row: ContextualQueryRow) => Promise<unknown>,
+  ) =>
+    writeContextualQuery(() => {
+      const row = selectContextualQueryRow(get(), id);
+      if (builtInContextualQuery(id)) {
+        return putContextualQueryOverride(id, row ?? null);
+      }
+      return row ? write(row) : Promise.resolve();
     });
 
   // Table settings writes go out one at a time too.
@@ -4589,18 +4642,24 @@ export function createAppActions(
   /** The contextual queries, with each edit still waiting to be written kept
    * as it's on screen. */
   const mergedContextualQueries = (
-    data: readonly ContextualQuery[],
-  ): readonly ContextualQuery[] => {
+    data: readonly ContextualQueryRow[],
+  ): readonly ContextualQueryRow[] => {
     const local = get().contextualQueries.data;
     const byId = new Map(local.map((query) => [query.id, query]));
-    return keepIfEqual(
-      local,
-      data.map((query) =>
-        saves.has(contextualQuerySaveKey(query.id))
-          ? (byId.get(query.id) ?? query)
-          : query,
-      ),
-    );
+    const waiting = (id: string) => saves.has(contextualQuerySaveKey(id));
+    const merged = data.flatMap((query) => {
+      if (!waiting(query.id)) return [query];
+      // An override of one of the app's queries that's to go when the write
+      // waiting goes out is gone already.
+      const kept = byId.get(query.id);
+      return kept ? [kept] : [];
+    });
+    // And one that the write waiting will make is there already.
+    const fetched = new Set(data.map((query) => query.id));
+    for (const query of local) {
+      if (waiting(query.id) && !fetched.has(query.id)) merged.push(query);
+    }
+    return keepIfEqual(local, merged);
   };
 
   /** Whether page tab `t` holds an edit the backend hasn't acknowledged:
@@ -5596,7 +5655,7 @@ export function createAppActions(
     },
     addContextualQuery: (table, name, base) => {
       const s0 = get();
-      const query: ContextualQuery = {
+      const query = {
         id: newUuid(),
         tableName: table,
         name: name.trim() || DEFAULT_CONTEXTUAL_QUERY_NAME,
@@ -5617,20 +5676,25 @@ export function createAppActions(
       const trimmed = name.trim();
       const query = selectContextualQuery(get(), id);
       if (!query || trimmed === "" || trimmed === query.name) return;
-      patchContextualQuery(id, (q) => ({ ...q, name: trimmed }));
-      void writeContextualQuery(() => writeContextualQueryName(id, trimmed));
+      patchContextualQuery(id, () => ({ name: trimmed }));
+      void writeQueryOrOverride(id, () =>
+        writeContextualQueryName(id, trimmed),
+      );
     },
     setContextualQuerySection: (id, section, text) => {
       patchContextualQuery(id, (q) => ({
-        ...q,
         definition: withSectionText(q.definition, section, text),
       }));
-      saves.defer(contextualQuerySaveKey(id), () => {
-        const query = selectContextualQuery(get(), id);
-        return query
-          ? writeContextualQuery(() => writeContextualQueryDefinition(query))
-          : Promise.resolve();
-      });
+      saves.defer(contextualQuerySaveKey(id), () =>
+        writeQueryOrOverride(id, (row) =>
+          row.definition
+            ? writeContextualQueryDefinition({
+                id,
+                definition: row.definition,
+              })
+            : Promise.resolve(),
+        ),
+      );
     },
     flushContextualQuery: (id) => saves.flush(contextualQuerySaveKey(id)),
     setContextualQueryBase: (id, base) => {
@@ -5641,14 +5705,16 @@ export function createAppActions(
         query.tableName,
         base,
       );
-      patchContextualQuery(id, (q) => ({ ...q, definition }));
+      patchContextualQuery(id, () => ({ definition }));
       // Anything held back was about the old table: this replaces it.
       saves.cancel(contextualQuerySaveKey(id));
-      void writeContextualQuery(() =>
-        writeContextualQueryDefinition({ ...query, definition }),
+      void writeQueryOrOverride(id, () =>
+        writeContextualQueryDefinition({ id, definition }),
       );
     },
     removeContextualQuery: (id) => {
+      // One of the app's is hidden, or reset, but never removed.
+      if (builtInContextualQuery(id)) return;
       saves.cancel(contextualQuerySaveKey(id));
       set((s) => {
         s.contextualQueries.data = s.contextualQueries.data.filter(
@@ -5656,6 +5722,32 @@ export function createAppActions(
         );
       });
       void writeContextualQuery(() => deleteContextualQuery(id));
+    },
+    resetContextualQuery: (id) => {
+      if (!builtInContextualQuery(id)) return;
+      // What's held back is replaced by what's written now: the state the
+      // override is left in.
+      const key = contextualQuerySaveKey(id);
+      const pending = saves.has(key);
+      saves.cancel(key);
+      const overridden = selectContextualQueryRow(get(), id) !== undefined;
+      if (!overridden && !pending) return;
+      set((s) => {
+        s.contextualQueries.data = s.contextualQueries.data.filter(
+          (row) => row.id !== id,
+        );
+      });
+      void writeQueryOrOverride(id, () => Promise.resolve());
+    },
+    resetContextualQueryDefinition: (id) => {
+      if (!builtInContextualQuery(id)) return;
+      const key = contextualQuerySaveKey(id);
+      const pending = saves.has(key);
+      saves.cancel(key);
+      const rewritten = selectContextualQueryRow(get(), id)?.definition != null;
+      if (!rewritten && !pending) return;
+      patchContextualQuery(id, () => ({ definition: null }));
+      void writeQueryOrOverride(id, () => Promise.resolve());
     },
     openContextualQueryTab: (besideTabId, id, value) => {
       const query = selectContextualQuery(get(), id);

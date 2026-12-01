@@ -34,7 +34,12 @@ import {
   structureFields,
   tableSummary,
 } from "../../query/structure";
-import { selectFieldsArranged, selectTableMetadata } from "../../stores/app";
+import {
+  selectContextualQuery,
+  selectEffectiveContextualQueries,
+  selectFieldsArranged,
+  selectTableMetadata,
+} from "../../stores/app";
 import { useApp, useAppActions } from "../../stores/react";
 import ComputedColumnEditor from "../record/ComputedColumnEditor";
 import FieldQueryEditor from "../record/FieldQueryEditor";
@@ -143,6 +148,16 @@ function ComputedNote(props: { table: string; name: string }): JSX.Element {
   return <TreeNote>{customized ? "Customized" : "Built-in"}</TreeNote>;
 }
 
+/** What's said beside one of the app's own contextual queries: whether it's
+ * as the app has it, or the user has renamed it or rewritten its query. One
+ * of the user's own says nothing. */
+function ContextualNote(props: { queryId: string }): JSX.Element {
+  const customized = useApp(
+    (s) => selectContextualQuery(s, props.queryId)?.customized === true,
+  );
+  return <TreeNote>{customized ? "Customized" : "Built-in"}</TreeNote>;
+}
+
 /** What's said beside a field whose embedded records the app has Querydown
  * for (`builtIns/fields.ts`): whether what they show is the user's or the
  * app's. A field the app has none for says nothing. */
@@ -229,6 +244,9 @@ function FieldNode(props: {
           {field.kind === "computed" && field.builtIn && (
             <ComputedNote table={table} name={field.name} />
           )}
+          {field.kind === "contextQuery" && field.builtIn && (
+            <ContextualNote queryId={field.queryId} />
+          )}
           {(field.kind === "multiRecord" || field.kind === "scalarLink") && (
             <EmbedNote table={table} field={fieldRef(field)} />
           )}
@@ -252,16 +270,17 @@ function FieldNode(props: {
  * too (while the table has any, and the list is open), "Reset arrangement"
  * (while the user has arranged them, and the list is open), and the fields. A
  * field's context menu hides it from the record editor, or brings it back; a
- * contextual query's renames and removes it too, and so does that of a computed
- * column of the user's own; a column's edits and deletes it, unless the app
- * relies on it, when it wears a lock. */
+ * contextual query's renames and removes it too — or for one of the app's,
+ * resets it — and so does that of a computed column of the user's own; a
+ * column's edits and deletes it, unless the app relies on it, when it wears a
+ * lock. */
 export function FieldsNode(props: { table: string }): JSX.Element {
   const { table } = props;
   // The record editor's tables are every schema's, and so are the links it
   // lists; contextual queries are on the current schema's tables alone.
   const current = isCurrentSchemaTable(table);
   const tables = useApp((s) => s.schema.allTables);
-  const queries = useApp((s) => s.contextualQueries.data);
+  const queries = useApp(selectEffectiveContextualQueries);
   const computed = useApp((s) => s.computedColumns.data);
   const metadata = useApp((s) => selectTableMetadata(s, table));
   const summary = useApp((s) => tableSummary(s.tableSummaries.data, table));
@@ -277,6 +296,7 @@ export function FieldsNode(props: { table: string }): JSX.Element {
     openSchemaDialog,
     renameContextualQuery,
     requestStructureChange,
+    resetContextualQuery,
     resetFieldArrangement,
     revealStructureItem,
     setStructureExpanded,
@@ -317,6 +337,10 @@ export function FieldsNode(props: { table: string }): JSX.Element {
     y: number;
   } | null>(null);
   const menuField = fields.find((field) => field.key === menu?.fieldKey);
+  // The contextual query the menu's field stands for, when it stands for one.
+  const menuQuery = queries.find(
+    (q) => menuField?.kind === "contextQuery" && q.id === menuField.queryId,
+  );
   // The column the menu's field stands for, when it stands for one.
   const menuColumn =
     menuField?.kind === "primitive" ||
@@ -596,7 +620,17 @@ export function FieldsNode(props: { table: string }): JSX.Element {
               />
             </>
           )}
-          {menuField.kind === "contextQuery" && (
+          {/* One of the app's queries isn't removed: it's hidden, and what
+              the user changed about it can be undone. */}
+          {menuField.kind === "contextQuery" && menuField.builtIn && (
+            <MenuItem
+              icon={Icons.Revert}
+              label="Reset to default"
+              disabled={menuQuery?.customized !== true}
+              onClick={() => resetContextualQuery(menuField.queryId)}
+            />
+          )}
+          {menuField.kind === "contextQuery" && !menuField.builtIn && (
             <MenuItem
               icon={Icons.Delete}
               label="Remove"

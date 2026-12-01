@@ -34,7 +34,11 @@ import {
 } from "../../dev/recordFixture";
 import { PLAYLIST_SOURCE } from "../../dev/fixtures";
 import { castDraft } from "immer";
-import { cloneDefinition, type QueryDefinition } from "../../query/definition";
+import {
+  cloneDefinition,
+  definitionToStored,
+  type QueryDefinition,
+} from "../../query/definition";
 
 // `settingSet`/`settingDelete`/`dml`, the query-tree writes and the preset writes are the only
 // api-client calls the tests below exercise directly; every other export is used as-is (its return value
@@ -187,7 +191,7 @@ import {
   type Source,
 } from "api-client";
 import { fetchMaxPosition, fetchPlaylistEntries } from "../../api/playlist";
-import { runSql } from "../../api/query";
+import { runSql, runSqlScalar } from "../../api/query";
 import { fetchRatings } from "../../query/ratings";
 import { compilePlaylist, compileSavedQuery } from "../../query/compile";
 import {
@@ -210,6 +214,7 @@ import {
   orderFields,
 } from "../../query/fieldMetadata";
 import { fieldRef } from "../../query/recordForm";
+import { BUILT_IN_CONTEXTUAL_QUERY_IDS } from "../../query/builtIns/contextualQueries";
 import {
   selectCanConvertToPlaylist,
   selectCanExport,
@@ -227,6 +232,8 @@ import {
   selectSortApplied,
   selectComparisonExpression,
   selectComputedExpression,
+  selectContextualQuery,
+  selectEffectiveContextualQueries,
   selectFieldQuerydownOverride,
   selectFieldsArranged,
   selectPrelude,
@@ -5696,7 +5703,7 @@ describe("field metadata", () => {
       state().schema.tables,
       table,
       state().computedColumns.data,
-      [],
+      selectEffectiveContextualQueries(state()),
     );
   /** `table`'s fields, as the form lists them. */
   const shown = (table: string) =>
@@ -6082,7 +6089,7 @@ describe("contextual queries", () => {
         state().schema.tables,
         "artist",
         state().computedColumns.data,
-        queries(),
+        selectEffectiveContextualQueries(state()),
       ),
       selectTableMetadata(state(), "artist"),
     ).map(fieldRef);
@@ -6140,7 +6147,7 @@ describe("contextual queries", () => {
       await vi.advanceTimersByTimeAsync(0);
       vi.mocked(dml).mockClear();
       bundle.actions.setContextualQuerySection(id, "filter", "artist:=@id");
-      expect(queries()[0]?.definition.filter.custom).toBe("artist:=@id");
+      expect(queries()[0]?.definition?.filter.custom).toBe("artist:=@id");
       await vi.advanceTimersByTimeAsync(4999);
       expect(dml).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
@@ -6199,6 +6206,166 @@ describe("contextual queries", () => {
           where: { id },
         },
       ]);
+    });
+  });
+
+  describe("one of the app's", () => {
+    const ALBUMS = BUILT_IN_CONTEXTUAL_QUERY_IDS.artistAlbums;
+    const albums = () => selectContextualQuery(state(), ALBUMS);
+    /** Whether the override is stored, as the write asks before it goes. */
+    const stored = (yes: boolean) =>
+      vi.mocked(runSqlScalar).mockResolvedValueOnce(yes ? "1" : "0");
+    beforeEach(() => vi.mocked(runSqlScalar).mockReset());
+
+    it("is listed, as the app has it, with no row of the user's", () => {
+      expect(queries()).toEqual([]);
+      expect(albums()).toMatchObject({
+        tableName: "artist",
+        name: "albums",
+        builtIn: true,
+        customized: false,
+      });
+    });
+
+    it("is renamed by an override, made by an insert, then updated", async () => {
+      stored(false);
+      bundle.actions.renameContextualQuery(ALBUMS, " records ");
+      expect(queries()).toEqual([
+        { id: ALBUMS, tableName: "artist", name: "records", definition: null },
+      ]);
+      expect(albums()).toMatchObject({ name: "records", customized: true });
+      await settle();
+      expect(operations(0)).toEqual([
+        {
+          operation: "insert",
+          id: "op1",
+          schema: "metadata",
+          table: "contextual_query",
+          values: {
+            id: ALBUMS,
+            table_name: "artist",
+            name: "records",
+            query: null,
+          },
+        },
+      ]);
+
+      stored(true);
+      bundle.actions.renameContextualQuery(ALBUMS, "discs");
+      await settle();
+      expect(operations(1)).toEqual([
+        {
+          operation: "update",
+          id: "op1",
+          schema: "metadata",
+          table: "contextual_query",
+          where: { id: ALBUMS },
+          values: { name: "discs", query: null },
+        },
+      ]);
+    });
+
+    it("goes back to the app's name, and the override with it, when renamed to it", async () => {
+      stored(false);
+      bundle.actions.renameContextualQuery(ALBUMS, "records");
+      await settle();
+      stored(true);
+      bundle.actions.renameContextualQuery(ALBUMS, "albums");
+      expect(queries()).toEqual([]);
+      expect(albums()?.customized).toBe(false);
+      await settle();
+      expect(operations(1)).toEqual([
+        expect.objectContaining({ operation: "delete", where: { id: ALBUMS } }),
+      ]);
+    });
+
+    it("is rewritten by an override holding its whole query", async () => {
+      vi.useFakeTimers();
+      try {
+        stored(false);
+        bundle.actions.setContextualQuerySection(ALBUMS, "sort", "\\\\title");
+        const definition = albums()?.definition;
+        expect(definition?.sort).toEqual({ custom: "\\\\title" });
+        expect(definition?.filter.custom).toBe(
+          "++#track{++#credit{artist.id:@id}}",
+        );
+        expect(queries()[0]).toMatchObject({ name: null, definition });
+        bundle.actions.flushContextualQuery(ALBUMS);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(operations(0)?.[0]).toMatchObject({
+          operation: "insert",
+          values: {
+            id: ALBUMS,
+            name: null,
+            query: definitionToStored(definition!),
+          },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("goes back to the app's query, keeping its name", async () => {
+      stored(false);
+      bundle.actions.renameContextualQuery(ALBUMS, "records");
+      bundle.actions.setContextualQueryBase(ALBUMS, "credit");
+      expect(albums()?.definition.base).toBe("credit");
+      stored(true);
+      await settle();
+      stored(true);
+      bundle.actions.resetContextualQueryDefinition(ALBUMS);
+      expect(albums()).toMatchObject({
+        name: "records",
+        definition: { base: "album" },
+        customized: true,
+      });
+      await settle();
+      expect(operations(2)).toEqual([
+        expect.objectContaining({
+          operation: "update",
+          values: { name: "records", query: null },
+        }),
+      ]);
+    });
+
+    it("is reset to the default, deleting the override", async () => {
+      stored(false);
+      bundle.actions.renameContextualQuery(ALBUMS, "records");
+      await settle();
+      stored(true);
+      bundle.actions.resetContextualQuery(ALBUMS);
+      expect(queries()).toEqual([]);
+      expect(albums()).toMatchObject({ name: "albums", customized: false });
+      await settle();
+      expect(operations(1)).toEqual([
+        expect.objectContaining({ operation: "delete", where: { id: ALBUMS } }),
+      ]);
+      // With nothing overridden, there's nothing to reset.
+      bundle.actions.resetContextualQuery(ALBUMS);
+      await settle();
+      expect(dml).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps an override waiting to be made through another device's change", async () => {
+      vi.useFakeTimers();
+      try {
+        bundle.actions.setContextualQuerySection(ALBUMS, "filter", "x");
+        // The list read back has no override yet (`runSql` is stubbed empty).
+        await bundle.actions.refreshLive("contextual-queries", () => false);
+        expect(albums()?.definition.filter.custom).toBe("x");
+        stored(false);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(operations(0)?.[0]).toMatchObject({ operation: "insert" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("can't be removed", async () => {
+      bundle.actions.removeContextualQuery(ALBUMS);
+      expect(albums()).toBeDefined();
+      await settle();
+      expect(dml).not.toHaveBeenCalled();
     });
   });
 

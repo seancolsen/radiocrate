@@ -40,6 +40,7 @@ import { sectionGrammar } from "../../editor/querydownEditor";
 import { listedTables } from "../../query/tableSettings";
 import {
   selectContextualQuery,
+  selectContextualQueryRow,
   selectEffectiveTableSettings,
   selectFieldQuerydownOverride,
   selectPreludeText,
@@ -88,7 +89,9 @@ interface FieldQueryEditorProps {
  *
  * - A contextual query's sections are the query's own: filter, sorting and
  *   display, checked under the prelude and `@id`. Choosing another base table
- *   starts the query over on that table (`setContextualQueryBase`).
+ *   starts the query over on that table (`setContextualQueryBase`). One of the
+ *   app's (`builtIns/contextualQueries.ts`) goes back to the app's query with
+ *   "Reset to default", in the ⋮ inside the text.
  * - A related-records or linked-record field's sections are its embedded
  *   records' sorting and display, kept in the field's metadata: what's
  *   generated for them until the user writes their own, which "Restore
@@ -125,9 +128,14 @@ const ContextQuerySource = forwardRef<
     setContextualQuerySection,
     flushContextualQuery,
     setContextualQueryBase,
+    resetContextualQueryDefinition,
   } = useAppActions();
   const definition = useApp(
     (s) => selectContextualQuery(s, field.queryId)?.definition,
+  );
+  // Whether the user has rewritten one of the app's queries.
+  const rewritten = useApp(
+    (s) => selectContextualQueryRow(s, field.queryId)?.definition != null,
   );
   const tables = useApp((s) => s.schema.tables);
   const settings = useApp(selectEffectiveTableSettings);
@@ -180,6 +188,16 @@ const ContextQuerySource = forwardRef<
         </Menu>
       }
       help={CONTEXT_QUERY_HELP}
+      inputActions={
+        field.builtIn ? (
+          <MenuItem
+            icon={Icons.Revert}
+            label="Reset to default"
+            disabled={!rewritten}
+            onClick={() => resetContextualQueryDefinition(field.queryId)}
+          />
+        ) : undefined
+      }
     />
   );
 });
