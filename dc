@@ -10,7 +10,7 @@
 #   - runs through a login shell, so PATH etc. from profile scripts apply
 #
 # The container must already be running (opened in VS Code, or started with
-# the compose setup described in docs/docker-dev.md).
+# the compose setup described in DEVELOPMENT.md).
 set -euo pipefail
 
 # This script lives in the project root.
@@ -30,7 +30,7 @@ fi
 
 if [ -z "$cid" ]; then
   echo "error: no running dev container found for $ROOT" >&2
-  echo "Open the project in VS Code (Reopen in Container), or start it as described in docs/docker-dev.md." >&2
+  echo "Open the project in VS Code (Reopen in Container), or start it as described in DEVELOPMENT.md." >&2
   exit 1
 fi
 
