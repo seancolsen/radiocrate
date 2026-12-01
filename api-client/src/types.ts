@@ -96,6 +96,10 @@ export type PresetUpdateParams = { id: string, name: string, definition: string,
 
 export type PresetDeleteParams = { id: string, };
 
+export type BuiltInPresetDefault = { id: string, isDefault: boolean, };
+
+export type PresetBuiltInDefaultSetParams = { defaults: Array<BuiltInPresetDefault>, };
+
 export type KeybindingDeleteParams = { commandId: string, };
 
 export type SettingDeleteParams = { key: string, };

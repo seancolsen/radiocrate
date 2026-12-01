@@ -4,6 +4,10 @@
 -- for every table, applied by default where it has one, and saved queries of
 -- its tracks, albums and artists in the explorer.
 --
+-- The presets have since moved into code, as read-only built-ins
+-- (`frontend/src/query/builtIns/presets.ts`, specs/2026-12-built-in-defaults),
+-- and the saved queries below name them by their `builtin:` ids.
+--
 -- This migration only inserts rows, all of them into tables that are empty in
 -- a database that has never been customized, and touches nothing else. A
 -- database whose metadata was customized before this release can be left at
@@ -17,8 +21,7 @@
 --
 -- Fields name the app's computed columns, and contextual queries are keyed by
 -- the ids below, which `metadata.field` refers to. Presets are written against
--- the app's computed columns and table settings too, and the saved queries
--- name their tables' default presets by id.
+-- the app's computed columns and table settings too.
 
 insert into metadata."table"
   (schema_name, table_name, visible, "order", record_picker_sorting, record_picker_display)
@@ -133,109 +136,14 @@ from (values
   ('artist', '276954a9-0032-4786-97cd-d0a9cb297d0b'::uuid, true, 12, null, null)
 ) as v (table_name, value, visible, "order", display, sorting);
 
-insert into app.preset (id, name, base_table, section, definition, is_default, created_at, modified_at)
-select id::uuid, name, base_table, section, definition, is_default, now()::timestamp_s, now()::timestamp_s
-from (values
-  ('e6c56c27-1c41-4b26-96a6-3b114ad2ba37', 'Basic', 'album', 'display', '$id @{hide:yes}
-$title @{width:[150 200]}
-$year @{width:35}
-$main_artists @{width:[200 300]}
-$track_count @{suffix:[" track" " tracks"] width:50 color:light size:small align:right}
-$play_count @{suffix:['' play'' '' plays''] width:55 align:right color:light size:small}
-$avg_rating @{suffix:'' avg rating'' size:small color:light formatter:{type:number decimalPlaces:1} width:70 align:right}
-$added @{width:90 prefix:''added '' formatter:{type:relativeTime} color:light size:small}', true),
-  ('33368d96-cbcf-4464-a8b8-42160b642d02', 'Added recently', 'album', 'filter', 'added:<6m', false),
-  ('39265b89-7e0f-4663-b01d-965a87aefbcb', 'artist, year', 'album', 'sort', '\\main_artists \\year \d \\title \\id', true),
-  ('fb900a96-9e8f-4bdf-9d6a-7647763ff035', 'year', 'album', 'sort', '\\year \d
-\\id', false),
-  ('e36ed370-671d-4b9b-af2e-d80cf4d38eac', 'Basic', 'artist', 'display', '$id @{hide:yes}
-$name @{width:[200 300]}
-$album_count @{suffix:[" album" " albums"] width:50 color:light size:small align:right}
-$track_count @{suffix:[" track" " tracks"] width:50 color:light size:small align:right}
-$play_count @{suffix:['' play'' '' plays''] width:55 align:right color:light size:small}
-$avg_rating @{suffix:'' avg rating'' size:small color:light formatter:{type:number decimalPlaces:1} width:70 align:right}', true),
-  ('538f4baa-9442-4528-8321-5ec86bdbadac', 'New', 'artist', 'filter', 'added:<6m', false),
-  ('4256c6c8-1316-4a05-82c1-394b6e192e9a', 'name', 'artist', 'sort', '\\name', true),
-  ('894533bf-bc90-4df4-8978-5d691bcd204e', 'Basic', 'credit', 'display', '$track @{hide:yes}
-$artist @{hide:yes}
-$artist.name @{width:[200 300]}
-$track.title @{width:[200 400]}
-$track.album.title @{size:small color:light width:[100 200]}
-$role.name|if_null(''Main artist'') @{prefix:''('' suffix:'')'' size:small color:light width:70}
-$order @{prefix:''#'' size:small color:light width:20}', true),
-  ('fef0c7c9-51b6-4a2a-8f39-b204020c0ddd', 'artist, album', 'credit', 'sort', '\\artist.name
-\\track.album.year
-\\track.album.title
-\\track.disc_number
-\\track.track_number
-\\track.id', true),
-  ('d85ed9b5-ba1c-4c2c-8504-bf492e717ead', 'Path', 'file', 'display', '$id @{hide:yes}
-$path @{truncate:start}', true),
-  ('0b02102a-5b21-4f32-88d7-9c0deffbfb9d', 'Path', 'file', 'sort', '\\path', true),
-  ('840c808e-8bbd-4cd9-bdc9-e24a905686f8', 'Basic', 'play', 'display', '$track @{hide:yes}
-$track.id @{hide:yes}
-$timestamp \sd @{width:150 formatter:{type:relativeTime} prefix:"played " color:light}
-$track.title @{width:[200 300]}
-$track.artists @{width:[200 400]}
-$track.rating.symbol @{width:20 align:center}', true),
-  ('3cd9cf37-c527-4714-94d1-84110ce5af91', 'recent first', 'play', 'sort', '\\timestamp \d \\track.id', true),
-  ('bf1c49e7-e474-4de0-ac29-8aedc7370dff', 'Basic', 'rating', 'display', '$id @{hide:yes}
-$value $symbol
-$description
-$#track @{suffix:'' tracks'' color:light size:small}', true),
-  ('fd861e2c-bcd1-4739-8787-ae496a0cf7ce', 'value', 'rating', 'sort', '\\value', true),
-  ('d9d8effa-db90-44df-b05e-a437783812fa', 'Basic', 'role', 'display', '$id @{hide:yes}
-$name
-$#credit @{color:light suffix:['' credit'' '' credits'']}', true),
-  ('703c3274-7563-4f35-a13e-97f658de3e87', 'Name', 'role', 'sort', '\\name', true),
-  ('b7b6bd87-6bd8-47ec-9726-a0d4d9ad4c35', 'Basic', 'tag', 'display', '$id @{hide:yes}
-$name
-$track_count @{suffix:['' track'' '' tracks''] color:light}', true),
-  ('9e183b70-0bf4-4d6f-81a1-61b6ae230e8b', 'Most tracks', 'tag', 'sort', '\\track_count \d', false),
-  ('50314136-f8d9-4257-be79-6aab2e3a489c', 'Name', 'tag', 'sort', '\\name', true),
-  ('664c00e4-5d71-4c05-bfda-fe106f0701e5', 'Basic', 'track', 'display', '$id @{hide:yes}
-$artists @{width:[120 400]}
-$title @{width:[100 400]}
-$year @{width:35}
-$duration @{width:30 align:right size:small formatter:{type:duration}}
-$rating.symbol @{width:20 align:center}
-$play_count @{suffix:''𝅘𝅥𝅮'' width:25 align:right}
-$last_play @{width:[80 150] formatter:{type:relativeTime}}', true),
-  ('84c4fda4-6a74-4089-b387-e14222fb82c1', 'Good', 'track', 'filter', '!rating:<0', false),
-  ('bf14d5ab-af20-4650-ae80-19fbc67aae34', 'Great', 'track', 'filter', 'rating:>0', false),
-  ('1cd6e574-1713-45a1-b7a4-14b6ddaca5ea', 'Not played', 'track', 'filter', 'play_count:0', false),
-  ('2fc3a8ca-6c23-4351-8c90-19e2c03c712e', 'Not played recently', 'track', 'filter', '!last_play:<1m', false),
-  ('3203d50f-42c1-468c-b604-5673356e872c', 'Added recently', 'track', 'sort', '\\added \d
-\\album.year
-\\album.title
-\\album.id
-\\disc_number
-\\track_number
-\\id', false),
-  ('a3f60c66-b4b3-4473-b327-ce58fac140f1', 'Artist, album, year', 'track', 'sort', '\\album.main_artists
-\\album.year \d
-\\album.title
-\\disc_number
-\\track_number', true),
-  ('34d394c5-7a7b-4ca4-8589-09a7b3a2fc36', 'Basic', 'track_tag', 'display', '$track @{hide:yes}
-$tag @{hide:yes}
-$track.main_artists @{size:small width:[100 200]}
-$track.title
-$tag.name @{width:[150 300]}', true),
-  ('e22b3dfa-b4c9-4bd5-b9e7-614d49e5d963', 'Most popular', 'track_tag', 'sort', '\\track.#play \d
-\\track.id
-\\tag.track_count \d
-\\tag.id', true)
-) as v (id, name, base_table, section, definition, is_default);
-
 -- A few saved queries in the explorer, so that a new library has something to
 -- open: every track, album and artist, each with its table's default presets,
 -- as a new query on that table gets them.
 insert into app.query (id, definition)
 values
-  ('bafb2a66-f062-445b-906b-4349e13c107e', '{"base":"track","filter":{"custom":"","presets":[]},"sort":{"preset":"a3f60c66-b4b3-4473-b327-ce58fac140f1"},"display":{"preset":"664c00e4-5d71-4c05-bfda-fe106f0701e5"}}'),
-  ('598cf1e7-2966-4982-88ef-9030474b83a1', '{"base":"album","filter":{"custom":"","presets":[]},"sort":{"preset":"39265b89-7e0f-4663-b01d-965a87aefbcb"},"display":{"preset":"e6c56c27-1c41-4b26-96a6-3b114ad2ba37"}}'),
-  ('8af59b39-e734-4cdc-86e6-6ec3ab01c994', '{"base":"artist","filter":{"custom":"","presets":[]},"sort":{"preset":"4256c6c8-1316-4a05-82c1-394b6e192e9a"},"display":{"preset":"e36ed370-671d-4b9b-af2e-d80cf4d38eac"}}');
+  ('bafb2a66-f062-445b-906b-4349e13c107e', '{"base":"track","filter":{"custom":"","presets":[]},"sort":{"preset":"builtin:track/sort/artist-album-year"},"display":{"preset":"builtin:track/display/basic"}}'),
+  ('598cf1e7-2966-4982-88ef-9030474b83a1', '{"base":"album","filter":{"custom":"","presets":[]},"sort":{"preset":"builtin:album/sort/artist-year"},"display":{"preset":"builtin:album/display/basic"}}'),
+  ('8af59b39-e734-4cdc-86e6-6ec3ab01c994', '{"base":"artist","filter":{"custom":"","presets":[]},"sort":{"preset":"builtin:artist/sort/name"},"display":{"preset":"builtin:artist/display/basic"}}');
 
 insert into app.source (id, name, created_at, modified_at, last_play, source_folder, position, query)
 select id::uuid, name, now()::timestamp_s, now()::timestamp_s, now()::timestamp_s, null, position, query::uuid

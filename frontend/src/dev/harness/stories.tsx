@@ -2272,6 +2272,39 @@ export const STORIES: Record<string, Story> = {
     render: () => <QueryBuilder tabId={LEMONADE.id} />,
   },
 
+  // Sort on one of the app's built-in presets: framed as a preset, marked
+  // "Built-in" and "Default", with "Edit a copy" beside its name.
+  "sort-builder/built-in": {
+    width: 1280,
+    setup: (stores) => {
+      const id = openWithDefinition(stores, {
+        base: "track",
+        filter: { custom: "", presets: [] },
+        sort: { preset: "builtin:track/sort/artist-album-year" },
+        display: { custom: "" },
+      });
+      stores.app.actions.toggleBuilderSection(id, "sort");
+    },
+    render: () => <QueryBuilder tabId={LEMONADE.id} />,
+  },
+  // A built-in display preset, open: "Apply by default" and its definition,
+  // read-only, with no name to change.
+  "display-builder/built-in-open": {
+    width: 1280,
+    setup: (stores) => {
+      const preset = "builtin:track/display/basic";
+      const id = openWithDefinition(stores, {
+        base: "track",
+        filter: { custom: "", presets: [] },
+        sort: { custom: "" },
+        display: { preset },
+      });
+      stores.app.actions.toggleBuilderSection(id, "display");
+      stores.app.actions.toggleExpandPreset(id, preset);
+    },
+    render: () => <QueryBuilder tabId={LEMONADE.id} />,
+  },
+
   // ── The Data structure page ──────────────────────────────────────────────
   // As it first opens: "Tables" open on every table of the schema, each closed,
   // with its columns and rows counted, and the prelude closed below them.

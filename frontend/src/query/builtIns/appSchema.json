@@ -1,0 +1,1158 @@
+{
+  "links": [
+    {
+      "from": {
+        "column": "artist",
+        "table": "artist_ignored_album"
+      },
+      "to": {
+        "column": "id",
+        "table": "artist"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "ignored_album",
+        "table": "artist_ignored_album"
+      },
+      "to": {
+        "column": "id",
+        "table": "ignored_album"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "track",
+        "table": "credit"
+      },
+      "to": {
+        "column": "id",
+        "table": "track"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "artist",
+        "table": "credit"
+      },
+      "to": {
+        "column": "id",
+        "table": "artist"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "role",
+        "table": "credit"
+      },
+      "to": {
+        "column": "id",
+        "table": "role"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "track",
+        "table": "play"
+      },
+      "to": {
+        "column": "id",
+        "table": "track"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "file",
+        "table": "track"
+      },
+      "to": {
+        "column": "id",
+        "table": "file"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "album",
+        "table": "track"
+      },
+      "to": {
+        "column": "id",
+        "table": "album"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "rating",
+        "table": "track"
+      },
+      "to": {
+        "column": "id",
+        "table": "rating"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "track",
+        "table": "track_tag"
+      },
+      "to": {
+        "column": "id",
+        "table": "track"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "tag",
+        "table": "track_tag"
+      },
+      "to": {
+        "column": "id",
+        "table": "tag"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "playlist",
+        "schema": ["app"],
+        "table": "playlist_track"
+      },
+      "to": {
+        "column": "id",
+        "schema": ["app"],
+        "table": "playlist"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "track",
+        "schema": ["app"],
+        "table": "playlist_track"
+      },
+      "to": {
+        "column": "id",
+        "table": "track"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "source_folder",
+        "schema": ["app"],
+        "table": "source"
+      },
+      "to": {
+        "column": "id",
+        "schema": ["app"],
+        "table": "source_folder"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "query",
+        "schema": ["app"],
+        "table": "source"
+      },
+      "to": {
+        "column": "id",
+        "schema": ["app"],
+        "table": "query"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "playlist",
+        "schema": ["app"],
+        "table": "source"
+      },
+      "to": {
+        "column": "id",
+        "schema": ["app"],
+        "table": "playlist"
+      },
+      "unique": false
+    },
+    {
+      "from": {
+        "column": "parent",
+        "schema": ["app"],
+        "table": "source_folder"
+      },
+      "to": {
+        "column": "id",
+        "schema": ["app"],
+        "table": "source_folder"
+      },
+      "unique": false
+    }
+  ],
+  "tables": [
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "title",
+          "nullable": true,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "year",
+          "nullable": true,
+          "type": "USMALLINT"
+        }
+      ],
+      "name": "album",
+      "primary_key": ["id"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "artist",
+      "primary_key": ["id"],
+      "unique_constraints": [["id"], ["name"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "artist",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "ignored_album",
+          "nullable": false,
+          "type": "UUID"
+        }
+      ],
+      "name": "artist_ignored_album",
+      "primary_key": ["artist", "ignored_album"],
+      "unique_constraints": [["artist", "ignored_album"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "track",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "artist",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "order",
+          "nullable": true,
+          "type": "FLOAT"
+        },
+        {
+          "default": null,
+          "name": "role",
+          "nullable": true,
+          "type": "UUID"
+        }
+      ],
+      "name": "credit",
+      "primary_key": ["track", "artist"],
+      "unique_constraints": [["track", "artist"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "path",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "hash",
+          "nullable": false,
+          "type": "BLOB"
+        },
+        {
+          "default": null,
+          "name": "size",
+          "nullable": false,
+          "type": "UINTEGER"
+        },
+        {
+          "default": null,
+          "name": "format",
+          "nullable": false,
+          "type": "ENUM('aac', 'adpcm', 'aiff', 'alac', 'ape', 'caf', 'flac', 'mkv', 'mp1', 'mp2', 'mp3', 'mp4', 'ogg', 'opus', 'vorbis', 'wav', 'webm', 'wma', 'wv')"
+        },
+        {
+          "default": null,
+          "name": "duration",
+          "nullable": false,
+          "type": "INTERVAL"
+        },
+        {
+          "default": null,
+          "name": "mtime",
+          "nullable": false,
+          "type": "BIGINT"
+        },
+        {
+          "default": null,
+          "name": "added",
+          "nullable": false,
+          "type": "TIMESTAMP"
+        }
+      ],
+      "name": "file",
+      "primary_key": ["id"],
+      "unique_constraints": [["id"], ["path"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "title",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "year",
+          "nullable": true,
+          "type": "USMALLINT"
+        },
+        {
+          "default": null,
+          "name": "timestamp",
+          "nullable": false,
+          "type": "TIMESTAMP_S"
+        },
+        {
+          "default": null,
+          "name": "reason",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "ignored_album",
+      "primary_key": ["id"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "track",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "timestamp",
+          "nullable": false,
+          "type": "TIMESTAMP_S"
+        }
+      ],
+      "name": "play",
+      "primary_key": ["track", "timestamp"],
+      "unique_constraints": [["track", "timestamp"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "value",
+          "nullable": false,
+          "type": "FLOAT"
+        },
+        {
+          "default": null,
+          "name": "symbol",
+          "nullable": true,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "description",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "rating",
+      "primary_key": ["id"],
+      "unique_constraints": [["id"], ["symbol"], ["value"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "role",
+      "primary_key": ["id"],
+      "unique_constraints": [["id"], ["name"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "tag",
+      "primary_key": ["id"],
+      "unique_constraints": [["id"], ["name"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "file",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "start_position",
+          "nullable": true,
+          "type": "INTERVAL"
+        },
+        {
+          "default": null,
+          "name": "end_position",
+          "nullable": true,
+          "type": "INTERVAL"
+        },
+        {
+          "default": null,
+          "name": "title",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "album",
+          "nullable": true,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "disc_number",
+          "nullable": true,
+          "type": "UTINYINT"
+        },
+        {
+          "default": null,
+          "name": "track_number",
+          "nullable": true,
+          "type": "DOUBLE"
+        },
+        {
+          "default": null,
+          "name": "rating",
+          "nullable": true,
+          "type": "UUID"
+        }
+      ],
+      "name": "track",
+      "primary_key": ["id"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "track",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "tag",
+          "nullable": false,
+          "type": "UUID"
+        }
+      ],
+      "name": "track_tag",
+      "primary_key": ["track", "tag"],
+      "unique_constraints": [["track", "tag"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "mime",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "size",
+          "nullable": false,
+          "type": "BIGINT"
+        },
+        {
+          "default": null,
+          "name": "width",
+          "nullable": true,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "name": "height",
+          "nullable": true,
+          "type": "INTEGER"
+        },
+        {
+          "default": "now()",
+          "name": "added",
+          "nullable": false,
+          "type": "TIMESTAMP"
+        }
+      ],
+      "name": "attachment",
+      "primary_key": ["id"],
+      "schema": ["app"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "is_default",
+          "nullable": false,
+          "type": "BOOLEAN"
+        }
+      ],
+      "name": "built_in_preset_default",
+      "primary_key": ["id"],
+      "schema": ["app"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "definition",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "playlist",
+      "primary_key": ["id"],
+      "schema": ["app"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "playlist",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "track",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": "0",
+          "name": "position",
+          "nullable": false,
+          "type": "DOUBLE"
+        }
+      ],
+      "name": "playlist_track",
+      "primary_key": ["id"],
+      "schema": ["app"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "base_table",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "section",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "definition",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": "false",
+          "name": "is_default",
+          "nullable": false,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": null,
+          "name": "created_at",
+          "nullable": false,
+          "type": "TIMESTAMP_S"
+        },
+        {
+          "default": null,
+          "name": "modified_at",
+          "nullable": false,
+          "type": "TIMESTAMP_S"
+        },
+        {
+          "default": "'querydown'",
+          "name": "filter_strategy",
+          "nullable": false,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "preset",
+      "primary_key": ["id"],
+      "schema": ["app"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "definition",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "query",
+      "primary_key": ["id"],
+      "schema": ["app"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "created_at",
+          "nullable": false,
+          "type": "TIMESTAMP_S"
+        },
+        {
+          "default": null,
+          "name": "modified_at",
+          "nullable": false,
+          "type": "TIMESTAMP_S"
+        },
+        {
+          "default": null,
+          "name": "last_play",
+          "nullable": false,
+          "type": "TIMESTAMP_S"
+        },
+        {
+          "default": null,
+          "name": "source_folder",
+          "nullable": true,
+          "type": "UUID"
+        },
+        {
+          "default": "0",
+          "name": "position",
+          "nullable": false,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "name": "query",
+          "nullable": true,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "playlist",
+          "nullable": true,
+          "type": "UUID"
+        }
+      ],
+      "name": "source",
+      "primary_key": ["id"],
+      "schema": ["app"],
+      "unique_constraints": [["id"], ["playlist"], ["query"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "parent",
+          "nullable": true,
+          "type": "UUID"
+        },
+        {
+          "default": "0",
+          "name": "position",
+          "nullable": false,
+          "type": "INTEGER"
+        }
+      ],
+      "name": "source_folder",
+      "primary_key": ["id"],
+      "schema": ["app"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "value",
+          "nullable": false,
+          "type": "UINTEGER"
+        }
+      ],
+      "name": "version",
+      "primary_key": [],
+      "schema": ["meta"],
+      "unique_constraints": []
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "schema_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "table_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "expression",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "computed_column",
+      "primary_key": ["schema_name", "table_name", "name"],
+      "schema": ["metadata"],
+      "unique_constraints": [["schema_name", "table_name", "name"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "id",
+          "nullable": false,
+          "type": "UUID"
+        },
+        {
+          "default": null,
+          "name": "table_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "query",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "contextual_query",
+      "primary_key": ["id"],
+      "schema": ["metadata"],
+      "unique_constraints": [["id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "schema_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "table_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "expression",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "custom_comparison",
+      "primary_key": ["schema_name", "table_name", "name"],
+      "schema": ["metadata"],
+      "unique_constraints": [["schema_name", "table_name", "name"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "schema_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "table_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "field",
+          "nullable": false,
+          "type": "UNION(column_name VARCHAR, multi_link STRUCT(related_table_name VARCHAR, fk_column_name VARCHAR), contextual_query UUID, computed_column VARCHAR)"
+        },
+        {
+          "default": "true",
+          "name": "visible",
+          "nullable": false,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": null,
+          "name": "order",
+          "nullable": true,
+          "type": "DOUBLE"
+        },
+        {
+          "default": null,
+          "name": "display",
+          "nullable": true,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "sorting",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "field",
+      "primary_key": [],
+      "schema": ["metadata"],
+      "unique_constraints": []
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "schema_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "table_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "column_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "target_schema_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "target_table_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "relationship",
+      "primary_key": [
+        "schema_name",
+        "table_name",
+        "column_name",
+        "target_schema_name",
+        "target_table_name"
+      ],
+      "schema": ["metadata"],
+      "unique_constraints": [
+        [
+          "schema_name",
+          "table_name",
+          "column_name",
+          "target_schema_name",
+          "target_table_name"
+        ]
+      ]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "schema_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "table_name",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": "true",
+          "name": "visible",
+          "nullable": false,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": null,
+          "name": "order",
+          "nullable": true,
+          "type": "DOUBLE"
+        },
+        {
+          "default": null,
+          "name": "default_text_search",
+          "nullable": true,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "linked_record_comparison",
+          "nullable": true,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "record_picker_sorting",
+          "nullable": true,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "record_picker_display",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "table",
+      "primary_key": ["schema_name", "table_name"],
+      "schema": ["metadata"],
+      "unique_constraints": [["schema_name", "table_name"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "command_id",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "chord",
+          "nullable": true,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "keybinding",
+      "primary_key": ["command_id"],
+      "schema": ["settings"],
+      "unique_constraints": [["command_id"]]
+    },
+    {
+      "columns": [
+        {
+          "default": null,
+          "name": "key",
+          "nullable": false,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "value",
+          "nullable": false,
+          "type": "VARCHAR"
+        }
+      ],
+      "name": "settings",
+      "primary_key": ["key"],
+      "schema": ["settings"],
+      "unique_constraints": [["key"]]
+    }
+  ]
+}

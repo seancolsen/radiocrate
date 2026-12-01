@@ -736,11 +736,19 @@ export interface AppState {
   pages: Record<string, QueryPageState>;
   /** Whether the initial `preset.list` load has landed. */
   presetsStatus: ResourceStatus;
-  /** Saved query-section presets, as the user has them: `preset.list`, plus
-   * every local change from the moment it's made. */
+  /** Saved query-section presets: the app's built-ins
+   * (`query/builtIns/presets.ts`), then the user's, as they have them:
+   * `preset.list`, plus every local change from the moment it's made. */
   presets: Preset[];
   /** Saved presets with changes the backend hasn't acknowledged. */
   presetSaves: Record<string, PresetSaveState>;
+  /** The user's choices about which built-in presets are defaults
+   * (`app.built_in_preset_default`), by id. A built-in with none is a default
+   * when its code says so. `presets` holds the built-ins with these applied. */
+  builtInPresetDefaults: Record<string, boolean>;
+  /** A preset whose editor, once open, takes the caret in its definition
+   * rather than its name: a copy just made of a built-in. */
+  presetDefinitionFocus: string | null;
   /** Presets the backend has never heard of: being written, in a query that
    * already runs with them or on the Data structure page. A query can use one
    * like any other, but what it stores leaves the reference out until the
@@ -1032,6 +1040,8 @@ export function initialState(env: AppEnv): AppState {
     presetsStatus: "loading",
     presets: [],
     presetSaves: {},
+    builtInPresetDefaults: {},
+    presetDefinitionFocus: null,
     unsavedPresets,
     presetSave: null,
     structure: initialStructure(env),

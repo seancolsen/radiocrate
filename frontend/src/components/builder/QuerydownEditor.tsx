@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type JSX,
 } from "react";
-import { Compartment } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, placeholder as placeholderText } from "@codemirror/view";
 import type { QueryDiagnostic } from "../../query/diagnostics";
 import {
@@ -45,7 +45,7 @@ import { cx } from "../ui/cx";
  * text the editor holds (its `source` is the text), its range is underlined.
  *
  * The ref forwards to the element that takes the caret, so a caller can
- * focus it. */
+ * focus it. `readOnly` shows text that can't be edited. */
 const QuerydownEditor = forwardRef<
   HTMLElement,
   {
@@ -65,6 +65,9 @@ const QuerydownEditor = forwardRef<
     plain?: boolean;
     diagnostic?: QueryDiagnostic | null;
     onKeyDown?: (event: KeyboardEvent) => void;
+    /** Shows the text without letting it be changed (a built-in preset's):
+     * it can still be selected and copied. Read once, like the look. */
+    readOnly?: boolean;
   }
 >(function QuerydownEditor(props, ref): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -124,6 +127,7 @@ const QuerydownEditor = forwardRef<
           onKeyDown: (event) => latest.current.onKeyDown?.(event),
         }),
         attributes.of(describe(initial)),
+        initial.readOnly ? EditorState.readOnly.of(true) : [],
       ],
     });
     viewRef.current = view;

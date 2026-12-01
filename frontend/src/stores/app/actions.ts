@@ -9,6 +9,8 @@ import {
   folderList,
   folderRename,
   presetAdd,
+  presetBuiltInDefaultList,
+  presetBuiltInDefaultSet,
   presetDelete,
   presetList,
   presetUpdate,
@@ -38,6 +40,7 @@ import {
   metadataTableSetOrder,
   metadataTableSetQuerydown,
   metadataTableSetVisible,
+  type BuiltInPresetDefault,
   type ComputedColumnRow,
   type CustomComparisonRow,
   type DdlOperation,
@@ -82,6 +85,11 @@ import {
   type IgnoreInfo,
 } from "../../record/ignoreAlbum";
 import { nowUtcText } from "../../query/timestamps";
+import {
+  builtInDefaults,
+  isBuiltInPresetId,
+  withBuiltInPresets,
+} from "../../query/builtIns/presets";
 import {
   fetchTrackMetadata,
   fetchTrackRatingId,
@@ -1425,6 +1433,15 @@ export interface AppActions extends TimelineActions {
   /** Start an unsaved copy of preset `id` at the top of its own section on the
    * page. */
   duplicatePreset: (id: string) => void;
+  /** Customizes built-in preset `id` by making an unsaved, editable copy of
+   * it, named "<name> copy", which takes over as the default once saved where
+   * the built-in is one. From page `tabId`'s builder, the copy takes the
+   * built-in's place in its section there, with its editor open; without one,
+   * it starts at the top of its section on the Data structure page. Either
+   * way, its editor takes the caret in its definition. */
+  editPresetCopy: (id: string, tabId?: string) => void;
+  /** Consumes `presetDefinitionFocus`, once the editor has the caret. */
+  clearPresetDefinitionFocus: () => void;
   /** Asks to delete preset `id`. An unsaved one has nothing to lose but its
    * text, and is discarded there and then. */
   requestPresetDelete: (id: string) => void;
@@ -2442,12 +2459,15 @@ export function createAppActions(
 
   /** Makes `preset` the only default for its section on its table, where that
    * section takes just one ({@link hasSingleDefault}), mirroring the backend:
-   * whichever other preset was the default stops being it. */
+   * whichever other preset was the default stops being it. A built-in can't
+   * be written, so one that was the default is recorded as no longer being
+   * it: the choices returned, for {@link sendBuiltInDefaults}. */
   const displaceDefault = (
     s: Draft<AppState>,
     preset: Pick<Preset, "id" | "baseTable" | "section">,
-  ) => {
-    if (!hasSingleDefault(preset.section)) return;
+  ): BuiltInPresetDefault[] => {
+    if (!hasSingleDefault(preset.section)) return [];
+    const displaced: BuiltInPresetDefault[] = [];
     for (const other of s.presets) {
       if (
         other.id === preset.id ||
@@ -2456,10 +2476,80 @@ export function createAppActions(
       ) {
         continue;
       }
+      if (isBuiltInPresetId(other.id)) {
+        if (other.isDefault) {
+          displaced.push({ id: other.id, isDefault: false });
+          s.builtInPresetDefaults[other.id] = false;
+        }
+        other.isDefault = false;
+        continue;
+      }
       other.isDefault = false;
       const save = s.presetSaves[other.id];
       if (save) save.saved.isDefault = false;
     }
+    return displaced;
+  };
+
+  /** Brings each built-in preset's `isDefault` in line with the user's choices
+   * and own defaults (`builtInDefaults`), after a change to either. */
+  const settleBuiltInPresets = (s: Draft<AppState>) => {
+    const defaults = builtInDefaults(s.presets, s.builtInPresetDefaults);
+    for (const preset of s.presets) {
+      if (!isBuiltInPresetId(preset.id)) continue;
+      const isDefault = defaults.get(preset.id) ?? false;
+      if (preset.isDefault !== isDefault) preset.isDefault = isDefault;
+    }
+  };
+
+  /** Writes the user's `choices` about built-in presets being defaults,
+   * already in state, at once: there's nothing to wait for the app to go
+   * quiet over. */
+  const sendBuiltInDefaults = (choices: readonly BuiltInPresetDefault[]) => {
+    if (choices.length === 0) return;
+    void presetBuiltInDefaultSet({ defaults: [...choices] }).catch((err) =>
+      console.error("built-in preset defaults failed", err),
+    );
+  };
+
+  /** Makes built-in preset `id` a default, or not, as the user has asked. As
+   * a default of a sort or display, it displaces whichever preset was: a
+   * built-in by recording that, one of the user's by writing it. */
+  const setBuiltInDefault = (id: string, isDefault: boolean) => {
+    const before = get().presets;
+    let choices: BuiltInPresetDefault[] = [{ id, isDefault }];
+    const demoted: string[] = [];
+    set((s) => {
+      const preset = s.presets.find((p) => p.id === id);
+      if (!preset) return;
+      s.builtInPresetDefaults[id] = isDefault;
+      preset.isDefault = isDefault;
+      if (isDefault) {
+        choices = [...choices, ...displaceDefault(s, preset)];
+        // The user's presets it displaced, as the backend still has them.
+        for (const other of before) {
+          if (
+            other.isDefault &&
+            other.id !== id &&
+            !isBuiltInPresetId(other.id) &&
+            other.baseTable === preset.baseTable &&
+            other.section === preset.section &&
+            hasSingleDefault(other.section)
+          ) {
+            demoted.push(other.id);
+            s.presetSaves[other.id] ??= {
+              saved: castDraft({ ...other }),
+              failed: false,
+            };
+          }
+        }
+      }
+      settleBuiltInPresets(s);
+    });
+    sendBuiltInDefaults(choices);
+    // The backend displaces a default only for one of the user's presets
+    // becoming one, so the user's presets this one displaced are written.
+    for (const other of demoted) deferPresetSave(other);
   };
 
   /** Every open page that uses preset `id` and has rows to change: a pristine
@@ -2486,6 +2576,7 @@ export function createAppActions(
    * backend has it, what it has is the preset's baseline, and anything the
    * user has changed since is all that's left unacknowledged. */
   const writePreset = async (id: string) => {
+    if (isBuiltInPresetId(id)) return;
     const preset = get().presets.find((p) => p.id === id);
     if (!preset) return;
     const name = preset.name.trim();
@@ -2542,13 +2633,16 @@ export function createAppActions(
       createdAt: now,
       modifiedAt: now,
     };
+    let displaced: BuiltInPresetDefault[] = [];
     set((s) => {
       s.unsavedPresets = s.unsavedPresets.filter((p) => p.id !== id);
       s.presets.push(preset);
-      if (preset.isDefault) displaceDefault(s, preset);
+      if (preset.isDefault) displaced = displaceDefault(s, preset);
+      settleBuiltInPresets(s);
       const m = s.structure;
       m.drafts = m.drafts.filter((d) => d !== id);
     });
+    sendBuiltInDefaults(displaced);
     const key = presetSaveKey(id);
     saves.defer(key, () =>
       presetAdd(preset).catch((err) => {
@@ -4327,14 +4421,28 @@ export function createAppActions(
   /** `preset.list` merged into the presets as this device has them: a preset
    * with changes the backend hasn't acknowledged keeps them, and the
    * backend's copy becomes what a revert goes back to. */
-  const mergePresets = (s: Draft<AppState>, data: readonly Preset[]) => {
+  const mergePresets = (
+    s: Draft<AppState>,
+    data: readonly Preset[],
+    choices: readonly BuiltInPresetDefault[] | null,
+  ) => {
+    // A stand-in backend may answer a list it doesn't know with nothing.
+    const chosen = Object.fromEntries(
+      (choices ?? []).map((c) => [c.id, c.isDefault]),
+    );
+    if (!deepEqual(get().builtInPresetDefaults, chosen)) {
+      s.builtInPresetDefaults = chosen;
+    }
     const local = new Map(get().presets.map((p) => [p.id, p]));
-    const merged = data.map((p) => {
-      const save = s.presetSaves[p.id];
-      if (!save) return p;
-      if (!deepEqual(save.saved, p)) save.saved = p;
-      return local.get(p.id) ?? p;
-    });
+    const merged = withBuiltInPresets(
+      data.map((p) => {
+        const save = s.presetSaves[p.id];
+        if (!save) return p;
+        if (!deepEqual(save.saved, p)) save.saved = p;
+        return local.get(p.id) ?? p;
+      }),
+      chosen,
+    );
     if (!deepEqual(get().presets, merged)) s.presets = merged;
     noteListedNames(s);
   };
@@ -4574,9 +4682,12 @@ export function createAppActions(
         break;
       }
       case "presets": {
-        const data = await presetList();
+        const [data, choices] = await Promise.all([
+          presetList(),
+          presetBuiltInDefaultList(),
+        ]);
         if (superseded()) return false;
-        asRemote(() => set((s) => mergePresets(s, data)));
+        asRemote(() => set((s) => mergePresets(s, data, choices)));
         break;
       }
       case "settings": {
@@ -5055,12 +5166,15 @@ export function createAppActions(
         s.presetsStatus = "loading";
       });
       try {
-        const data = await presetList();
+        const [data, choices] = await Promise.all([
+          presetList(),
+          presetBuiltInDefaultList(),
+        ]);
         const first = !presetsListed;
         presetsListed = true;
         let seeded: string[] = [];
         set((s) => {
-          mergePresets(s, data);
+          mergePresets(s, data, choices);
           s.presetsStatus = "ready";
           if (first) seeded = seedPristineDefaults(s);
         });
@@ -7079,6 +7193,13 @@ export function createAppActions(
     patchPreset: (id, patch) => {
       const before = selectPreset(get(), id);
       if (!before) return;
+      if (isBuiltInPresetId(id)) {
+        // Read-only, but for whether it's a default, which is the user's.
+        if (patch.isDefault !== undefined)
+          setBuiltInDefault(id, patch.isDefault);
+        return;
+      }
+      let displaced: BuiltInPresetDefault[] = [];
       set((s) => {
         const unsaved = s.unsavedPresets.find((p) => p.id === id);
         if (unsaved) {
@@ -7089,8 +7210,10 @@ export function createAppActions(
         if (!preset) return;
         s.presetSaves[id] ??= { saved: castDraft(before), failed: false };
         Object.assign(preset, patch);
-        if (patch.isDefault) displaceDefault(s, preset);
+        if (patch.isDefault) displaced = displaceDefault(s, preset);
+        if (patch.isDefault !== undefined) settleBuiltInPresets(s);
       });
+      sendBuiltInDefaults(displaced);
       if (!isUnsavedPreset(id)) deferPresetSave(id);
       if (
         (patch.definition !== undefined &&
@@ -7223,10 +7346,13 @@ export function createAppActions(
         createdAt: now,
         modifiedAt: now,
       };
+      let displaced: BuiltInPresetDefault[] = [];
       set((s) => {
         s.presets.push(preset);
-        if (preset.isDefault) displaceDefault(s, preset);
+        if (preset.isDefault) displaced = displaceDefault(s, preset);
+        settleBuiltInPresets(s);
       });
+      sendBuiltInDefaults(displaced);
       void presetAdd(preset).catch((err) =>
         console.error("preset add failed", err),
       );
@@ -7528,7 +7654,51 @@ export function createAppActions(
         // (filter) — a copy starts out as an ordinary preset.
       });
     },
+    editPresetCopy: (id, tabId) => {
+      const preset = selectPreset(get(), id);
+      if (!preset || !isBuiltInPresetId(id)) return;
+      const section = asSection(preset.section);
+      const copy: Preset = {
+        ...blankPreset(preset.baseTable, section),
+        name: `${preset.name} copy`,
+        definition: preset.definition,
+        filterStrategy: preset.filterStrategy,
+        // The copy takes over as the default once it's saved, so customizing
+        // the default is one gesture.
+        isDefault: preset.isDefault,
+      };
+      if (tabId === undefined) {
+        addManagerDraft(copy);
+        set((s) => {
+          s.presetDefinitionFocus = copy.id;
+        });
+        return;
+      }
+      if (!selectPageTab(get(), tabId)) return;
+      set((s) => {
+        s.unsavedPresets.push(copy);
+        s.presetDefinitionFocus = copy.id;
+        const page = pageDraft(s, tabId);
+        page.builderSection = section;
+        page.expandedPresets.push(copy.id);
+      });
+      editLive(tabId, (def) => {
+        if (section === "filter") {
+          const at = def.filter.presets.indexOf(id);
+          if (at === -1) def.filter.presets.push(copy.id);
+          else def.filter.presets[at] = copy.id;
+        } else {
+          def[section] = { preset: copy.id };
+        }
+      });
+      forgetPageUse(tabId, id);
+    },
+    clearPresetDefinitionFocus: () =>
+      set((s) => {
+        s.presetDefinitionFocus = null;
+      }),
     requestPresetDelete: (id) => {
+      if (isBuiltInPresetId(id)) return;
       if (isUnsavedPreset(id)) {
         actions.revertPreset(id);
         return;
@@ -7547,6 +7717,7 @@ export function createAppActions(
       set((s) => {
         s.pendingPresetDelete = null;
         s.presets = s.presets.filter((p) => p.id !== id);
+        settleBuiltInPresets(s);
         delete s.presetSaves[id];
         const m = s.structure;
         delete m.expanded[presetItemId(id)];

@@ -11,6 +11,7 @@ import {
   selectPreset,
   selectPresetUnsaved,
 } from "../../stores/app";
+import { isBuiltInPresetId } from "../../query/builtIns/presets";
 import { useApp } from "../../stores/react";
 import { cx } from "../ui/cx";
 import PresetEditor from "./PresetEditor";
@@ -26,13 +27,15 @@ export type PresetToggleProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 /** A preset's look, given what it shows: as wide as its heading (chevron, name,
- * "Default" badge, ✱ marker, then the caller's `actions`), unless it's open,
+ * "Built-in" and "Default" badges, ✱ marker, then the caller's `actions`), unless it's open,
  * when it's as wide as its column and the rest of the heading toggles it too.
  * An open preset's heading ends with `usage`, then `openActions` in its top
  * right corner, and `children` (its editor) sit below.
  * `problem` outlines it in red: the error strip's problem is in this preset. */
 export function PresetRowView(props: {
   name: string;
+  /** One of the app's presets, which can't be edited. */
+  builtIn?: boolean;
   isDefault?: boolean;
   unsaved?: boolean;
   expanded: boolean;
@@ -79,6 +82,11 @@ export function PresetRowView(props: {
           >
             {named ? props.name : "Unnamed preset"}
           </span>
+          {props.builtIn && (
+            <span className="text-ink-weak shrink-0 text-xs leading-4">
+              Built-in
+            </span>
+          )}
           {props.isDefault && (
             <span className="text-ink-weak shrink-0 text-xs leading-4">
               Default
@@ -142,8 +150,7 @@ function PresetUsage(props: { id: string }): JSX.Element {
 
 /** A saved or unsaved preset — in a query's builder or on the Data structure
  * page, which bring their own `actions` and say what's open — with its editor
- * below it when
- * it's open. Its own component so a row's subscriptions are narrow to its own
+ * below it when it's open: a built-in's shows its definition, read-only. Its own component so a row's subscriptions are narrow to its own
  * preset. Renders nothing for a preset that's gone. */
 export default function PresetRow(props: {
   id: string;
@@ -166,6 +173,7 @@ export default function PresetRow(props: {
   return (
     <PresetRowView
       name={preset.name}
+      builtIn={isBuiltInPresetId(props.id)}
       isDefault={preset.isDefault}
       unsaved={unsaved}
       expanded={props.expanded}

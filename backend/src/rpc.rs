@@ -9,18 +9,18 @@
 use std::sync::Arc;
 
 use api_schema::{
-    AppVersion, CLIENT_ID_HEADER, CollectionLeftoverFoldersParams, ColumnSummary,
-    ComputedColumnRow, CustomComparisonRow, FieldMetadataRow, FieldOrder, FieldRef, FilterStrategy,
-    FolderDeleteParams, FolderRenameParams, Keybinding, KeybindingDeleteParams,
+    AppVersion, BuiltInPresetDefault, CLIENT_ID_HEADER, CollectionLeftoverFoldersParams,
+    ColumnSummary, ComputedColumnRow, CustomComparisonRow, FieldMetadataRow, FieldOrder, FieldRef,
+    FilterStrategy, FolderDeleteParams, FolderRenameParams, Keybinding, KeybindingDeleteParams,
     MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams,
     MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams,
     MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams,
     MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams,
-    MetadataTableSetVisibleParams, MultiLink, Placement, Preset, PresetDeleteParams,
-    PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams, Source,
-    SourceArrangeParams, SourceFolder, SourceKind, SourceRecordPlayParams, SourceRenameParams,
-    SourceUpdateDefinitionParams, TableMetadataRow, TableOrder, TableQuerydownSetting,
-    TableSummary, Topic, TreeItemKind,
+    MetadataTableSetVisibleParams, MultiLink, Placement, Preset, PresetBuiltInDefaultSetParams,
+    PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams,
+    Source, SourceArrangeParams, SourceFolder, SourceKind, SourceRecordPlayParams,
+    SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableOrder,
+    TableQuerydownSetting, TableSummary, Topic, TreeItemKind,
 };
 use axum::Json;
 use axum::extract::State;
@@ -285,6 +285,16 @@ fn dispatch_legacy(
             state.write(origin, &[Topic::Presets], |conn| {
                 delete_preset(conn, &p.id)?;
                 Ok(Value::Null)
+            })
+        }
+        "preset.built_in_default.list" => state.read(|conn| -> Result<Value, String> {
+            let rows = list_built_in_preset_defaults(conn)?;
+            serde_json::to_value(rows).map_err(|e| e.to_string())
+        }),
+        "preset.built_in_default.set" => {
+            let p: PresetBuiltInDefaultSetParams = from_params(params)?;
+            state.write_mut(origin, &[Topic::Presets], |conn| {
+                set_built_in_preset_defaults(conn, &p.defaults).map(|()| Value::Null)
             })
         }
         "metadata.field.list" => state.read(|conn| -> Result<Value, String> {
@@ -863,6 +873,42 @@ fn delete_preset(conn: &Connection, id: &str) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// The user's choices about which built-in presets are defaults, by id.
+fn list_built_in_preset_defaults(conn: &Connection) -> Result<Vec<BuiltInPresetDefault>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, is_default FROM app.built_in_preset_default ORDER BY id")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(BuiltInPresetDefault {
+                id: row.get(0)?,
+                is_default: row.get(1)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Records each of `defaults`, over any choice already recorded for the same
+/// built-in, in one transaction. The built-ins live in the frontend's code, so
+/// nothing here checks an id names one: an id that doesn't is a row nothing
+/// reads.
+fn set_built_in_preset_defaults(
+    conn: &mut Connection,
+    defaults: &[BuiltInPresetDefault],
+) -> Result<(), String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    for d in defaults {
+        tx.execute(
+            "INSERT INTO app.built_in_preset_default (id, is_default) VALUES (?, ?) \
+             ON CONFLICT (id) DO UPDATE SET is_default = excluded.is_default",
+            duckdb::params![d.id, d.is_default],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 
 fn list_field_metadata(conn: &Connection) -> Result<Vec<FieldMetadataRow>, String> {
@@ -1681,6 +1727,34 @@ mod tests {
         .unwrap();
         assert_eq!(preset_defaults(&conn)[0], ("a".to_string(), true));
         assert_eq!(preset_defaults(&conn)[3], ("d".to_string(), false));
+    }
+
+    #[test]
+    fn built_in_preset_defaults_are_set_and_listed() {
+        let mut conn = setup();
+        assert!(list_built_in_preset_defaults(&conn).unwrap().is_empty());
+        let choice = |id: &str, is_default: bool| BuiltInPresetDefault {
+            id: id.to_string(),
+            is_default,
+        };
+        set_built_in_preset_defaults(
+            &mut conn,
+            &[
+                choice("builtin:track/sort/artist-album-year", false),
+                choice("builtin:album/sort/year", true),
+            ],
+        )
+        .unwrap();
+        // A second choice for the same built-in replaces the first.
+        set_built_in_preset_defaults(&mut conn, &[choice("builtin:album/sort/year", false)])
+            .unwrap();
+        assert_eq!(
+            list_built_in_preset_defaults(&conn).unwrap(),
+            [
+                choice("builtin:album/sort/year", false),
+                choice("builtin:track/sort/artist-album-year", false),
+            ]
+        );
     }
 
     #[test]
@@ -2933,7 +3007,8 @@ mod tests {
         // every row of which the RPCs read back.
         assert_eq!(list_table_metadata(&conn).unwrap().len(), 12);
         assert_eq!(list_field_metadata(&conn).unwrap().len(), 60);
-        assert_eq!(list_presets(&conn).unwrap().len(), 33);
+        // Presets are the frontend's built-ins now: none is seeded.
+        assert!(list_presets(&conn).unwrap().is_empty());
         assert_eq!(
             count(&conn, "SELECT count(*) FROM metadata.contextual_query"),
             3
@@ -2946,7 +3021,6 @@ mod tests {
                    SELECT table_name FROM metadata.\"table\"
                    UNION ALL SELECT table_name FROM metadata.field
                    UNION ALL SELECT table_name FROM metadata.contextual_query
-                   UNION ALL SELECT base_table FROM app.preset
                  )
                  WHERE table_name NOT IN (
                    SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'
@@ -2965,8 +3039,8 @@ mod tests {
             ),
             0
         );
-        // The explorer's saved queries, in order, each on its table's default
-        // presets and no others.
+        // The explorer's saved queries, in order, each on built-in presets of its
+        // own table (which are its defaults: a frontend test checks that).
         let sources: Vec<(String, String)> = list_sources(&conn)
             .unwrap()
             .into_iter()
@@ -2974,25 +3048,17 @@ mod tests {
             .collect();
         let names: Vec<&str> = sources.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["Tracks", "Albums", "Artists"]);
-        let presets = list_presets(&conn).unwrap();
         for (name, definition) in &sources {
             let def: serde_json::Value = serde_json::from_str(definition).unwrap();
             let base = def["base"].as_str().unwrap();
-            let mut used: Vec<&str> = def["filter"]["presets"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .chain([&def["sort"]["preset"], &def["display"]["preset"]])
-                .filter_map(|id| id.as_str())
-                .collect();
-            let mut defaults: Vec<&str> = presets
-                .iter()
-                .filter(|p| p.is_default && p.base_table == base)
-                .map(|p| p.id.as_str())
-                .collect();
-            used.sort_unstable();
-            defaults.sort_unstable();
-            assert_eq!(used, defaults, "{name}");
+            assert_eq!(def["filter"]["presets"].as_array().unwrap().len(), 0);
+            for section in ["sort", "display"] {
+                let id = def[section]["preset"].as_str().unwrap();
+                assert!(
+                    id.starts_with(&format!("builtin:{base}/{section}/")),
+                    "{name}: {id}"
+                );
+            }
         }
     }
 
@@ -3233,6 +3299,12 @@ mod tests {
                 vec![Presets],
             ),
             ("preset.delete", json!({ "id": P1 }), vec![Presets]),
+            ("preset.built_in_default.list", Value::Null, vec![]),
+            (
+                "preset.built_in_default.set",
+                json!({ "defaults": [{ "id": "builtin:track/sort/x", "isDefault": false }] }),
+                vec![Presets],
+            ),
             (
                 "metadata.field.set_visible",
                 json!({ "schemaName": "main", "tableName": "track", "field": field, "visible": false }),

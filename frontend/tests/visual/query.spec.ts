@@ -426,6 +426,33 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
+  // Sort on a built-in preset: "Edit a copy" beside its name.
+  test(`sort-builder/built-in - ${colorScheme}`, async ({ page }) => {
+    const stage = await openStory(page, "sort-builder/built-in", colorScheme);
+    await expect(
+      stage.getByRole("button", { name: "Edit a copy" }),
+    ).toBeVisible();
+    await expect(stage).toHaveScreenshot(
+      snapshot("sort-builder/built-in", colorScheme),
+    );
+  });
+
+  // A built-in display preset, open on its read-only definition.
+  test(`display-builder/built-in-open - ${colorScheme}`, async ({ page }) => {
+    const stage = await openStory(
+      page,
+      "display-builder/built-in-open",
+      colorScheme,
+    );
+    await expect(stage.getByLabel("Preset definition")).toContainText(
+      "$artists",
+    );
+    await expect(stage.getByLabel("Preset name")).toHaveCount(0);
+    await expect(stage).toHaveScreenshot(
+      snapshot("display-builder/built-in-open", colorScheme),
+    );
+  });
+
   // A playlist's filter, applying a condition: its two buttons at the foot.
   test(`filter-builder/playlist - ${colorScheme}`, async ({ page }) => {
     const stage = await openStory(page, "filter-builder/playlist", colorScheme);

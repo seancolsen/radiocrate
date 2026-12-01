@@ -174,7 +174,10 @@ const TOPIC_TABLES: &[(Topic, &[&str])] = &[
             "app.source_folder",
         ],
     ),
-    (Topic::Presets, &["app.preset"]),
+    (
+        Topic::Presets,
+        &["app.preset", "app.built_in_preset_default"],
+    ),
     (Topic::Settings, &["settings.settings"]),
     (Topic::Keybindings, &["settings.keybinding"]),
     (Topic::FieldMetadata, &["metadata.field"]),

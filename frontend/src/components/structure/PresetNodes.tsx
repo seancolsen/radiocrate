@@ -10,6 +10,7 @@ import {
   querySettingsItemId,
 } from "../../query/structure";
 import { useApp, useAppActions } from "../../stores/react";
+import { isBuiltInPresetId } from "../../query/builtIns/presets";
 import { PRELUDE_SETTINGS } from "../../query/tableSettings";
 import PresetRow from "../builder/PresetRow";
 import IconButton from "../ui/IconButton";
@@ -27,7 +28,9 @@ import { PreludeSettingNode, RecordPickerNode } from "./TableSettingNodes";
 // A table's query settings on the Data structure page: its presets, a list for
 // each section of a query, then its other settings (`TableSettingNodes.tsx`). A preset is the same row, with the same editor, as in
 // a query's builder (and the same preset, so a change made in one shows in the
-// other), and any number can be open; its ⋮ menu duplicates or deletes it. Each
+// other), and any number can be open; its ⋮ menu duplicates or deletes it.
+// The app's built-ins are listed first, read-only, and their ⋮ menu makes an
+// editable copy instead. Each
 // list's "+" starts a new preset, unsaved, at the top of it.
 
 const SECTION_ICONS: Record<Section, IconComponent> = {
@@ -43,8 +46,13 @@ function ManagedPresetRow(props: { id: string; name: string }): JSX.Element {
   const expanded = useApp(
     (s) => s.structure.expanded[presetItemId(id)] === true,
   );
-  const { toggleManagedPreset, duplicatePreset, requestPresetDelete } =
-    useAppActions();
+  const {
+    toggleManagedPreset,
+    duplicatePreset,
+    requestPresetDelete,
+    editPresetCopy,
+  } = useAppActions();
+  const builtIn = isBuiltInPresetId(id);
   const rowProps = useTreeRowProps({
     expanded,
     toggle: (open) => {
@@ -75,18 +83,29 @@ function ManagedPresetRow(props: { id: string; name: string }): JSX.Element {
               />
             )}
           >
-            <MenuItem
-              icon={Icons.Duplicate}
-              label="Duplicate"
-              onClick={() => duplicatePreset(id)}
-            />
-            <MenuSeparator />
-            <MenuItem
-              icon={Icons.Delete}
-              label="Delete"
-              danger
-              onClick={() => requestPresetDelete(id)}
-            />
+            {builtIn ? (
+              // Read-only: a copy is how it becomes the user's.
+              <MenuItem
+                icon={Icons.Edit}
+                label="Edit a copy"
+                onClick={() => editPresetCopy(id)}
+              />
+            ) : (
+              <>
+                <MenuItem
+                  icon={Icons.Duplicate}
+                  label="Duplicate"
+                  onClick={() => duplicatePreset(id)}
+                />
+                <MenuSeparator />
+                <MenuItem
+                  icon={Icons.Delete}
+                  label="Delete"
+                  danger
+                  onClick={() => requestPresetDelete(id)}
+                />
+              </>
+            )}
           </Menu>
         }
       />

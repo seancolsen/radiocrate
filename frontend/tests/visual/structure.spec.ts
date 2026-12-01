@@ -207,13 +207,14 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // Two tables' presets by section, the album's empty sections ("None")
-  // included, with the Default badges.
+  // Two tables' presets by section, the app's built-ins first, with the
+  // Default badges: the user's three, and the app's album display and track
+  // sort, where the user's have none.
   test(`data-structure/presets - ${colorScheme}`, async ({ page }) => {
     const stage = await openStory(page, "data-structure/presets", colorScheme);
     await scrollToTop(row(stage, /^track \d/));
     await expect(stage.getByRole("button", { name: /^vetted/ })).toBeVisible();
-    await expect(stage.getByText("Default")).toHaveCount(3);
+    await expect(stage.getByText("Default")).toHaveCount(5);
     await expect(stage).toHaveScreenshot(
       snapshot("data-structure/presets", colorScheme),
     );
@@ -643,12 +644,14 @@ test("a preset is a row of the tree, and Escape leaves an editor for its row", a
   await page.keyboard.press("Escape");
   await expect(featured).toBeFocused();
 
-  // A preset's heading takes the same keys.
+  // A preset's heading takes the same keys: the first, one of the app's own.
   const story = await openStory(page, "data-structure/presets", "light");
   const sorting = row(story, "Sorting presets").first();
   await sorting.focus();
   await page.keyboard.press("ArrowDown");
-  const preset = story.getByRole("button", { name: /^newest first/ });
+  const preset = story.getByRole("button", {
+    name: /^artist, year Built-in/,
+  });
   await expect(preset).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(preset).toHaveAttribute("aria-expanded", "true");

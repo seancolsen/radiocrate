@@ -41,6 +41,7 @@ const WRITE_TOPICS: Record<string, readonly Topic[]> = {
   "preset.add": ["presets"],
   "preset.update": ["presets"],
   "preset.delete": ["presets"],
+  "preset.built_in_default.set": ["presets"],
   "setting.set": ["settings"],
   "setting.delete": ["settings"],
   "keybinding.set": ["keybindings"],

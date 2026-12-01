@@ -93,6 +93,36 @@ fn concert(conn: &mut Connection) {
     .unwrap();
 }
 
+/// The frontend checks its built-in defaults (presets, field and table
+/// settings, contextual queries) against the schema a fresh library has,
+/// which it reads from `frontend/src/query/builtIns/appSchema.json`. Rewrite
+/// that with `UPDATE_APP_SCHEMA=1 cargo test -p backend
+/// the_frontends_app_schema` after a migration changes the schema.
+#[test]
+fn the_frontends_app_schema_is_what_the_migrations_create() {
+    let mut conn = duckdb::Connection::open_in_memory().unwrap();
+    crate::db::migrate_through(&mut conn, u32::MAX);
+    let json: String = conn
+        .query_row(introspection::introspection_sql(), [], |row| row.get(0))
+        .unwrap();
+    let actual: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../frontend/src/query/builtIns/appSchema.json");
+    if std::env::var_os("UPDATE_APP_SCHEMA").is_some() {
+        let text = serde_json::to_string_pretty(&actual).unwrap() + "\n";
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let expected: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(
+        actual == expected,
+        "{} isn't the schema the migrations create. Rewrite it with \
+         `UPDATE_APP_SCHEMA=1 cargo test -p backend the_frontends_app_schema`.",
+        path.display()
+    );
+}
+
 #[test]
 fn the_locked_list_is_what_the_migrations_create() {
     let conn = setup();

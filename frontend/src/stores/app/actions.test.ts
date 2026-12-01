@@ -75,6 +75,8 @@ vi.mock("api-client", async (importOriginal) => {
     presetUpdate: vi.fn(() => Promise.resolve(null)),
     presetDelete: vi.fn(() => Promise.resolve(null)),
     presetList: vi.fn(() => Promise.resolve([])),
+    presetBuiltInDefaultList: vi.fn(() => Promise.resolve([])),
+    presetBuiltInDefaultSet: vi.fn(() => Promise.resolve(null)),
     tableSummarize: vi.fn(() => Promise.resolve([])),
   };
 });
@@ -1513,8 +1515,10 @@ describe("editing a preset", () => {
     bundle.actions.patchPreset("f", { definition: "title:mine" });
     await bundle.actions.loadPresets();
     const s = bundle.store.getState();
-    expect(s.presets[0].definition).toBe("title:mine");
-    expect(s.presets[1].definition).toBe("title:s");
+    const definition = (id: string) =>
+      s.presets.find((p) => p.id === id)?.definition;
+    expect(definition("f")).toBe("title:mine");
+    expect(definition("s")).toBe("title:s");
   });
 
   describe("in a query", () => {
@@ -2831,7 +2835,8 @@ describe("a new query opened before the presets load", () => {
     expect(selectQueryTab(bundle.store.getState(), other)?.live).toEqual({
       base: "album",
       filter: { custom: "", presets: [] },
-      sort: { custom: "" },
+      // The app's own default, where the user has none.
+      sort: { preset: "builtin:album/sort/artist-year" },
       display: { preset: "d-album" },
     });
     expect(tab().live).toEqual(DEFAULTS);
@@ -2856,7 +2861,7 @@ describe("a new query opened before the presets load", () => {
     await land();
     expect(
       selectQueryTab(bundle.store.getState(), later)?.live.display,
-    ).toEqual({ custom: "" });
+    ).toEqual({ preset: "builtin:track/display/basic" });
   });
 
   it("is seeded once the list lands after a failed attempt", async () => {
@@ -2989,7 +2994,7 @@ describe("before the presets load", () => {
       expect(tab().live).toEqual({
         base: "album",
         filter: { custom: "", presets: [] },
-        sort: { custom: "" },
+        sort: { preset: "builtin:album/sort/artist-year" },
         display: { preset: "d-album" },
       });
     });
@@ -3009,7 +3014,7 @@ describe("before the presets load", () => {
       expect(selectQueryTab(state(), state().activeTabId!)?.live).toEqual({
         base: "album",
         filter: { custom: "", presets: [] },
-        sort: { custom: "" },
+        sort: { preset: "builtin:album/sort/artist-year" },
         display: { preset: "d-album" },
       });
     });

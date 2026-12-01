@@ -206,6 +206,7 @@ const TABLE_TOPICS: &[(&str, &str, Option<Topic>)] = &[
     ("app", "playlist", Some(Topic::Sources)),
     ("app", "source_folder", Some(Topic::Sources)),
     ("app", "preset", Some(Topic::Presets)),
+    ("app", "built_in_preset_default", Some(Topic::Presets)),
     ("app", "playlist_track", None),
     // Attachments are data, not setup: an upload announces nothing either.
     ("app", "attachment", None),

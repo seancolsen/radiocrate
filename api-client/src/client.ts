@@ -2,7 +2,7 @@
 // Source of truth: the `api-schema` Rust crate. Re-run the command after
 // changing it, and commit the result.
 
-import type { AppVersion, CollectionLeftoverFoldersParams, ComputedColumnRow, CustomComparisonRow, DdlParams, DmlRequest, DmlResult, FieldMetadataRow, FolderDeleteParams, FolderRenameParams, Keybinding, KeybindingDeleteParams, LeftoverFolder, MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams, MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams, MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams, MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams, MetadataTableSetVisibleParams, Preset, PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams, Source, SourceArrangeParams, SourceFolder, SourceRecordPlayParams, SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableSummary } from "./types";
+import type { AppVersion, BuiltInPresetDefault, CollectionLeftoverFoldersParams, ComputedColumnRow, CustomComparisonRow, DdlParams, DmlRequest, DmlResult, FieldMetadataRow, FolderDeleteParams, FolderRenameParams, Keybinding, KeybindingDeleteParams, LeftoverFolder, MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams, MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams, MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams, MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams, MetadataTableSetVisibleParams, Preset, PresetBuiltInDefaultSetParams, PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams, Source, SourceArrangeParams, SourceFolder, SourceRecordPlayParams, SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableSummary } from "./types";
 import { handleAuthRedirect, httpError, rpcCall, trackRequest } from "./rpc";
 
 export async function sourceList(): Promise<Source[]> {
@@ -63,6 +63,14 @@ export async function presetUpdate(params: PresetUpdateParams): Promise<null> {
 
 export async function presetDelete(params: PresetDeleteParams): Promise<null> {
   return (await rpcCall("preset.delete", params)) as null;
+}
+
+export async function presetBuiltInDefaultList(): Promise<BuiltInPresetDefault[]> {
+  return (await rpcCall("preset.built_in_default.list", null)) as BuiltInPresetDefault[];
+}
+
+export async function presetBuiltInDefaultSet(params: PresetBuiltInDefaultSetParams): Promise<null> {
+  return (await rpcCall("preset.built_in_default.set", params)) as null;
 }
 
 export async function keybindingList(): Promise<Keybinding[]> {

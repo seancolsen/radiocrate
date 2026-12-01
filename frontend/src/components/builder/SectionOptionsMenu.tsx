@@ -7,6 +7,7 @@ import {
   type Section,
 } from "../../query/definition";
 import {
+  selectBuiltInPresetsFor,
   selectPageBase,
   selectPageSections,
   selectPresetsFor,
@@ -27,8 +28,9 @@ import {
  *
  * Layout: on a playlist's sort only, "Playlist order" (no sorting conditions,
  * the default) first; then the always-present "Custom …" entry, then
- * (sort-of-track only) the built-in Shuffle preset under a BUILT-IN heading,
- * then the user presets, with "Add new" (a preset in force in the section,
+ * the built-in presets under a BUILT-IN heading (Shuffle first, on a track
+ * sort, then the app's presets for the table and section), then the user
+ * presets, with "Add new" (a preset in force in the section,
  * before it's ever saved) and "Manage presets" (the Data structure page,
  * opened at this table's presets for the section) at their end. */
 export default function SectionOptionsMenu(props: {
@@ -42,6 +44,9 @@ export default function SectionOptionsMenu(props: {
   );
   const presets = useApp(
     useShallow((s) => selectPresetsFor(s, props.tabId, props.section)),
+  );
+  const builtIns = useApp(
+    useShallow((s) => selectBuiltInPresetsFor(s, props.tabId, props.section)),
   );
   const {
     setSectionContent,
@@ -113,21 +118,32 @@ export default function SectionOptionsMenu(props: {
         disabled={props.section === "filter"}
         onClick={chooseCustom}
       />
-      {showShuffle && (
+      {(showShuffle || builtIns.length > 0) && (
         <>
           <MenuSeparator />
           <MenuHeading text="BUILT IN PRESETS" />
-          <MenuToggleItem
-            kind="radio"
-            icon={Icons.Shuffle}
-            label="Shuffle"
-            checked={shuffleChecked}
-            onClick={() => {
-              if (!shuffleChecked) reshuffle(props.tabId, "sort");
-            }}
-          />
         </>
       )}
+      {showShuffle && (
+        <MenuToggleItem
+          kind="radio"
+          icon={Icons.Shuffle}
+          label="Shuffle"
+          checked={shuffleChecked}
+          onClick={() => {
+            if (!shuffleChecked) reshuffle(props.tabId, "sort");
+          }}
+        />
+      )}
+      {builtIns.map((preset) => (
+        <MenuToggleItem
+          key={preset.id}
+          kind={kind}
+          label={preset.name}
+          checked={presetChecked(preset.id)}
+          onClick={() => choosePreset(preset.id)}
+        />
+      ))}
       <MenuSeparator />
       <MenuHeading text="USER DEFINED PRESETS" />
       {presets.map((preset) => (

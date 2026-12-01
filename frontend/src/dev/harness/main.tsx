@@ -2,6 +2,7 @@ import { StrictMode, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { installMockApi, stubUploadAttachment } from "./mockApi";
 import { createStores } from "../../stores/createStores";
+import { withBuiltInPresets } from "../../query/builtIns/presets";
 import { browserEnv } from "../../stores/env";
 import { StoresProvider, useApp, useStores } from "../../stores/react";
 import { STORIES } from "./stories";
@@ -62,6 +63,11 @@ function Harness() {
     if (!dataReady || setupRan.current) return;
     setupRan.current = true;
     story?.setup?.(stores);
+    // A story seeds presets of the user's straight into the list: the
+    // built-ins' defaults give way to theirs, as a load would have it.
+    stores.app.store.setState((s) => {
+      s.presets = withBuiltInPresets(s.presets, s.builtInPresetDefaults);
+    });
   }, [dataReady, stores]);
 
   // A stage with no declared width fills the viewport in both directions —

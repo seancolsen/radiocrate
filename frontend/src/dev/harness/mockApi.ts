@@ -80,6 +80,7 @@ function rpcResult(method: string, params: unknown): unknown {
     case "metadata.table.list":
     case "metadata.computed_column.list":
     case "metadata.custom_comparison.list":
+    case "preset.built_in_default.list":
       return [];
     case "table.summarize":
       return TABLE_SUMMARIES_FIXTURE;

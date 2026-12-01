@@ -1,6 +1,14 @@
-import { useEffect, useMemo, type JSX, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type JSX,
+  type ReactNode,
+} from "react";
 import { Icons } from "../../icons";
 import { checkFragment } from "../../query/compile";
+import { isBuiltInPresetId } from "../../query/builtIns/presets";
 import { asSection, presetQuerydown } from "../../query/definition";
 import { filterPlaceholder } from "../../query/filterStrategy";
 import { sectionGrammar } from "../../editor/querydownEditor";
@@ -36,7 +44,10 @@ import { useCheckContext, useSettledDiagnostic } from "./useDiagnostics";
  * definition may be basic text, which is checked as the Querydown it stands
  * for; `strategyToggle` (a query's builder, not the Data structure page) puts
  * the switch between the two beside it. A new preset focuses its name on
- * mount. */
+ * mount, or its definition when it's a copy just made of a built-in.
+ *
+ * A built-in preset can't be edited: its editor has no name to change and
+ * shows its definition read-only, and only "Apply by default" is the user's. */
 export default function PresetEditor(props: {
   presetId: string;
   actions?: ReactNode;
@@ -46,15 +57,25 @@ export default function PresetEditor(props: {
   const preset = useApp((s) => selectPreset(s, presetId));
   const isNew = useApp((s) => selectPresetIsNew(s, presetId));
   const unsaved = useApp((s) => selectPresetUnsaved(s, presetId));
+  const builtIn = isBuiltInPresetId(presetId);
+  const focusDefinition = useApp((s) => s.presetDefinitionFocus === presetId);
   const {
     patchPreset,
     setPresetFilterStrategy,
     savePreset,
     revertPreset,
     flushPresetSave,
+    clearPresetDefinitionFocus,
   } = useAppActions();
 
   useEffect(() => () => flushPresetSave(presetId), [presetId, flushPresetSave]);
+
+  const definitionRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!focusDefinition) return;
+    definitionRef.current?.focus();
+    clearPresetDefinitionFocus();
+  }, [focusDefinition, clearPresetDefinitionFocus]);
 
   const baseTable = preset?.baseTable ?? "";
   const section = asSection(preset?.section ?? "filter");
@@ -93,41 +114,43 @@ export default function PresetEditor(props: {
   return (
     <div className="flex flex-col gap-1.5 px-1.5 pt-0.5 pb-1.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            autoFocus={isNew}
-            aria-label="Preset name"
-            placeholder="Preset name"
-            className="control bg-panel border-edge text-ink placeholder:text-ink-weak focus:border-accent w-[180px] rounded-md outline-none"
-            value={name}
-            onChange={(e) =>
-              patchPreset(presetId, { name: e.currentTarget.value })
-            }
-          />
-          {unsaved && (
-            <>
-              <IconButton
-                icon={Icons.Revert}
-                label={isNew ? "Discard new preset" : "Revert preset changes"}
-                onClick={() => revertPreset(presetId)}
-              />
-              <IconButton
-                icon={Icons.Save}
-                label={isNew ? "Create preset" : "Save preset"}
-                disabled={name.trim() === ""}
-                onClick={() => savePreset(presetId)}
-              />
-            </>
-          )}
-        </div>
+        {!builtIn && (
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              autoFocus={isNew && !focusDefinition}
+              aria-label="Preset name"
+              placeholder="Preset name"
+              className="control bg-panel border-edge text-ink placeholder:text-ink-weak focus:border-accent w-[180px] rounded-md outline-none"
+              value={name}
+              onChange={(e) =>
+                patchPreset(presetId, { name: e.currentTarget.value })
+              }
+            />
+            {unsaved && (
+              <>
+                <IconButton
+                  icon={Icons.Revert}
+                  label={isNew ? "Discard new preset" : "Revert preset changes"}
+                  onClick={() => revertPreset(presetId)}
+                />
+                <IconButton
+                  icon={Icons.Save}
+                  label={isNew ? "Create preset" : "Save preset"}
+                  disabled={name.trim() === ""}
+                  onClick={() => savePreset(presetId)}
+                />
+              </>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           {applyByDefault}
           {props.actions}
         </div>
       </div>
       <div className="flex items-start gap-1">
-        {props.strategyToggle && strategy !== null && (
+        {props.strategyToggle && strategy !== null && !builtIn && (
           <FilterStrategyToggle
             nested
             strategy={strategy}
@@ -135,6 +158,8 @@ export default function PresetEditor(props: {
           />
         )}
         <QuerydownEditor
+          ref={definitionRef}
+          readOnly={builtIn}
           label="Preset definition"
           placeholder={
             props.strategyToggle && strategy !== null

@@ -1,3 +1,4 @@
+import { isBuiltInPresetId } from "../../query/builtIns/presets";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dml,
@@ -30,6 +31,8 @@ vi.mock("api-client", async (importOriginal) => {
     sourceList: vi.fn(() => Promise.resolve([])),
     folderList: vi.fn(() => Promise.resolve([])),
     presetList: vi.fn(() => Promise.resolve([])),
+    presetBuiltInDefaultList: vi.fn(() => Promise.resolve([])),
+    presetBuiltInDefaultSet: vi.fn(() => Promise.resolve(null)),
     presetUpdate: vi.fn(() => Promise.resolve(null)),
     settingList: vi.fn(() => Promise.resolve([])),
     settingSet: vi.fn(() => Promise.resolve(null)),
@@ -248,7 +251,11 @@ describe("another device's changes", () => {
       preset("q", "theirs"),
     ]);
     await bundle.actions.refreshLive("presets", never);
-    expect(get().presets.map((p) => p.definition)).toEqual(["mine", "theirs"]);
+    expect(
+      get()
+        .presets.filter((p) => !isBuiltInPresetId(p.id))
+        .map((p) => p.definition),
+    ).toEqual(["mine", "theirs"]);
     // What a revert goes back to is the backend's copy.
     expect(get().presetSaves.p?.saved.definition).toBe("theirs");
   });

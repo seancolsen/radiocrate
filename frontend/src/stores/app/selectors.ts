@@ -37,6 +37,10 @@ import {
   type QuerydownSetting,
   type TableSettings,
 } from "../../query/tableSettings";
+import {
+  isBuiltInPresetId,
+  isListedPreset,
+} from "../../query/builtIns/presets";
 import { byName } from "../../query/presetGroups";
 import { findComputedRow } from "../../query/computedColumns";
 import { findComparisonRow } from "../../query/customComparisons";
@@ -599,8 +603,8 @@ export const selectPresetName = (s: AppState, id: string): string =>
 export const selectAnyFolderExpanded = (s: AppState): boolean =>
   s.folders.data.some((f) => s.expandedFolders.has(f.id));
 
-/** The presets page `tabId` can pick for `section`: the saved ones for its
- * table, in name order, and after them any unsaved one it uses, which is its
+/** The user's presets page `tabId` can pick for `section`: the saved ones for
+ * its table, in name order, and after them any unsaved one it uses, which is its
  * own to uncheck. Builds a fresh array on every call. */
 export const selectPresetsFor = (
   s: AppState,
@@ -611,12 +615,35 @@ export const selectPresetsFor = (
   const live = selectPageTab(s, tabId)?.live;
   return [
     ...s.presets
-      .filter((p) => p.section === section && p.baseTable === baseTable)
+      .filter(
+        (p) =>
+          p.section === section &&
+          p.baseTable === baseTable &&
+          !isBuiltInPresetId(p.id),
+      )
       .sort((a, b) => byName(a.name, b.name)),
     ...s.unsavedPresets.filter(
       (p) => p.section === section && live && usesPreset(live, p.id),
     ),
   ];
+};
+
+/** The app's built-in presets page `tabId` can pick for `section`, in the
+ * order the code lists them: every one for its table but those retired. Builds
+ * a fresh array on every call. */
+export const selectBuiltInPresetsFor = (
+  s: AppState,
+  tabId: string,
+  section: Section,
+): Preset[] => {
+  const baseTable = selectPageBase(s, tabId);
+  return s.presets.filter(
+    (p) =>
+      p.section === section &&
+      p.baseTable === baseTable &&
+      isBuiltInPresetId(p.id) &&
+      isListedPreset(p.id),
+  );
 };
 
 /** Whether preset `id` is one the backend has never heard of. */

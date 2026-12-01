@@ -22,6 +22,8 @@ vi.mock("api-client", async (importOriginal) => {
     ...actual,
     ddl: vi.fn(() => Promise.resolve(null)),
     presetList: vi.fn(() => Promise.resolve([])),
+    presetBuiltInDefaultList: vi.fn(() => Promise.resolve([])),
+    presetBuiltInDefaultSet: vi.fn(() => Promise.resolve(null)),
     metadataFieldList: vi.fn(() => Promise.resolve([])),
     metadataTableList: vi.fn(() => Promise.resolve([])),
     metadataComputedColumnList: vi.fn(() => Promise.resolve([])),

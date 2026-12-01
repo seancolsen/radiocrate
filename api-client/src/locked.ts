@@ -30,6 +30,7 @@ export const LOCKED_TABLES: readonly LockedTable[] = [
   { schema: "main", table: "track", columns: ["id", "file", "start_position", "end_position", "title", "album", "disc_number", "track_number", "rating"] },
   { schema: "main", table: "track_tag", columns: ["track", "tag"] },
   { schema: "app", table: "attachment", columns: ["id", "mime", "size", "width", "height", "added"] },
+  { schema: "app", table: "built_in_preset_default", columns: ["id", "is_default"] },
   { schema: "app", table: "playlist", columns: ["id", "definition"] },
   { schema: "app", table: "playlist_track", columns: ["id", "playlist", "track", "position"] },
   { schema: "app", table: "preset", columns: ["id", "name", "base_table", "section", "definition", "is_default", "created_at", "modified_at", "filter_strategy"] },

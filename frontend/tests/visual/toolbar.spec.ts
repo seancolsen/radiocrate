@@ -82,12 +82,12 @@ test("switching the base keeps the filter and reseeds the rest from the new tabl
 
   // The filter the user typed survives verbatim; the "vetted" preset (scoped to
   // `track`) does not, and sorting comes back as `album`'s apply-by-default
-  // preset.
+  // preset, the user's over the app's. The display is the app's own default.
   expect(await liveDefinition(page)).toEqual({
     base: "album",
     filter: { custom: "jazz play_count:<100", presets: [] },
     sort: { preset: ALBUM_SORT_PRESET_ID },
-    display: { custom: "" },
+    display: { preset: "builtin:album/display/basic" },
   });
   // Choosing a base dismisses the whole menu stack.
   await expect(page.getByRole("menu")).toHaveCount(0);
@@ -125,11 +125,12 @@ test("Full Querydown flattens the query into one editable field", async ({
   await page.getByRole("button", { name: "Query actions" }).click();
   await page.getByRole("menuitem", { name: "Base" }).click();
   await page.getByRole("menuitemradio", { name: "track", exact: true }).click();
+  // With the table's defaults, which are the app's own.
   expect(await liveDefinition(page)).toEqual({
     base: "track",
     filter: { custom: "jazz play_count:<100", presets: [] },
-    sort: { custom: "" },
-    display: { custom: "" },
+    sort: { preset: "builtin:track/sort/artist-album-year" },
+    display: { preset: "builtin:track/display/basic" },
   });
   await expect(
     page.getByRole("button", { name: "Filter", exact: true }),

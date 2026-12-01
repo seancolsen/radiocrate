@@ -2,6 +2,7 @@
 // plain immutable data, and the dependents read from it, each knowing how to
 // write a rewrite or a remedy back into a new world.
 
+import { isBuiltInPresetId } from "../builtIns/presets";
 import type { FieldRef, Preset } from "api-client";
 import type { QuerydownCode } from "querydown-js";
 import {
@@ -689,6 +690,9 @@ export function dependentsOf(world: WorldState): Dependent[] {
   }
 
   for (const preset of world.presets) {
+    // A built-in names only what no structure change can touch (§2.5 of
+    // specs/2026-12-built-in-defaults), and it isn't the user's to rewrite.
+    if (isBuiltInPresetId(preset.id)) continue;
     const sectionName = asSection(preset.section);
     const kind =
       sectionName === "filter"

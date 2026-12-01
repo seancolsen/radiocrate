@@ -273,6 +273,26 @@ pub struct PresetUpdateParams {
     pub modified_at: i64,
 }
 
+/// The user's choice about whether one of the app's built-in presets is applied
+/// by default, which the preset itself can't hold: it lives in the frontend's
+/// code (`query/builtIns/presets.ts`), and its id (`builtin:<table>/<section>/
+/// <slug>`) names no row. A built-in with no such row is a default when its
+/// code says so. See `app.built_in_preset_default` (migration 0026).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BuiltInPresetDefault {
+    pub id: String,
+    pub is_default: bool,
+}
+
+/// Params for `preset.built_in_default.set`: each built-in's choice, written
+/// over whatever was there, all in one transaction.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetBuiltInDefaultSetParams {
+    pub defaults: Vec<BuiltInPresetDefault>,
+}
+
 /// Params for `preset.delete`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1067,6 +1087,18 @@ pub const METHODS: &[Method] = &[
         result: "null",
     },
     Method {
+        wire: "preset.built_in_default.list",
+        func: "presetBuiltInDefaultList",
+        params: None,
+        result: "BuiltInPresetDefault[]",
+    },
+    Method {
+        wire: "preset.built_in_default.set",
+        func: "presetBuiltInDefaultSet",
+        params: Some("PresetBuiltInDefaultSetParams"),
+        result: "null",
+    },
+    Method {
         wire: "keybinding.list",
         func: "keybindingList",
         params: None,
@@ -1273,6 +1305,8 @@ pub fn type_decls() -> Vec<String> {
         format!("export {}", FolderDeleteParams::decl(&cfg)),
         format!("export {}", PresetUpdateParams::decl(&cfg)),
         format!("export {}", PresetDeleteParams::decl(&cfg)),
+        format!("export {}", BuiltInPresetDefault::decl(&cfg)),
+        format!("export {}", PresetBuiltInDefaultSetParams::decl(&cfg)),
         format!("export {}", KeybindingDeleteParams::decl(&cfg)),
         format!("export {}", SettingDeleteParams::decl(&cfg)),
         format!("export {}", FieldRef::decl(&cfg)),
