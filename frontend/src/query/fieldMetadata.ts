@@ -2,20 +2,25 @@
 // `metadata.field` in the database — and the arithmetic behind it. Pure, like the
 // rest of `query/`: the app store holds this, and the form renders through it.
 //
-// A field with no row behaves as it does in a database that has never been
-// customized: visible, in its default place, with its embedded records as the form
-// generates them. A row can also name a field that no longer exists, which nothing
-// here ever asks about.
+// The app has its own defaults for its tables' fields (`builtIns/fields.ts`):
+// which are hidden, their order, and what their embedded records show. A row of
+// the user's overrides them a column at a time, a null column meaning "the
+// app's" (`FieldOverride`). The two merge into the effective metadata
+// (`FieldMetadata`) that the forms read. A field with neither behaves as it does
+// in a database that has never been customized: visible, in its default place,
+// with its embedded records as the form generates them. A row can also name a
+// field that no longer exists, which nothing here ever asks about.
 
 import type { FieldMetadataRow, FieldOrder, FieldRef } from "api-client";
 import { fieldRef, type FormField } from "./recordForm";
 import { qualifiedTableName } from "./schema";
-import { byOrder, moveOrders } from "./sortKeys";
+import { byOrder, materializeOrders, moveOrders } from "./sortKeys";
 
-/** What's customized about one field. */
+/** What's in force for one field: the user's override over the app's built-in
+ * over the form's own default. */
 export interface FieldMetadata {
   visible: boolean;
-  /** The field's sort key, or null until its table's fields are rearranged. */
+  /** The field's sort key, or null where nothing places it. */
   order: number | null;
   /** Querydown for the display section of the query behind the field's embedded
    * records, or null to go by what the form generates. */
@@ -27,16 +32,57 @@ export interface FieldMetadata {
 /** The two parts of a field's embedded records the user can write Querydown for. */
 export type EmbedSection = "display" | "sorting";
 
-/** A field nothing has been customized about yet. */
+/** A field nothing has been customized about, by the app or the user. */
 export function defaultFieldMetadata(): FieldMetadata {
   return { visible: true, order: null, display: null, sorting: null };
 }
 
-/** A table's customized fields, by {@link fieldRefKey}. */
+/** A table's fields, as in force, by {@link fieldRefKey}. */
 export type TableMetadata = Readonly<Record<string, FieldMetadata>>;
 
-/** Every table's customized fields, by table name. */
+/** Every table's fields, as in force, by table name. */
 export type MetadataByTable = Readonly<Record<string, TableMetadata>>;
+
+/** What the user has set about one field: its row of `metadata.field`. A null
+ * column is "the app's": the built-in's value where there is one
+ * (`builtIns/fields.ts`), else the form's default. A row with nothing left to
+ * override is deleted. */
+export interface FieldOverride {
+  visible: boolean | null;
+  /** The field's sort key. The user's keys are the table's order only when one
+   * of them is set (see {@link isArranged}). */
+  order: number | null;
+  display: string | null;
+  sorting: string | null;
+}
+
+/** A row that overrides nothing yet. */
+export function emptyFieldOverride(): FieldOverride {
+  return { visible: null, order: null, display: null, sorting: null };
+}
+
+/** Whether `row` overrides nothing, so it's deleted. */
+export const overridesNothing = (row: FieldOverride): boolean =>
+  row.visible === null &&
+  row.order === null &&
+  row.display === null &&
+  row.sorting === null;
+
+/** A table's rows of the user's, by {@link fieldRefKey}. */
+export type TableOverrides = Readonly<Record<string, FieldOverride>>;
+
+/** Every table's rows of the user's, by table name. */
+export type OverridesByTable = Readonly<Record<string, TableOverrides>>;
+
+/** Whether the user has arranged a table's fields: once any of their rows
+ * holds a sort key, their keys are the order, and the app's are set aside. The
+ * order is all or nothing, so a later release can't reshuffle fields the user
+ * placed. */
+export function isArranged(rows: TableOverrides | undefined): boolean {
+  return (
+    rows !== undefined && Object.values(rows).some((r) => r.order !== null)
+  );
+}
 
 /** The metadata of a table with none — one shared object, so a selector falling
  * back to it returns the same reference every time. */
@@ -64,8 +110,8 @@ export function fieldRefKey(field: FieldRef): string {
 /** The rows `metadata.field.list` returns, keyed for lookup. */
 export function groupFieldMetadata(
   rows: readonly FieldMetadataRow[],
-): MetadataByTable {
-  const tables: Record<string, Record<string, FieldMetadata>> = {};
+): OverridesByTable {
+  const tables: Record<string, Record<string, FieldOverride>> = {};
   for (const { schemaName, tableName, field, ...metadata } of rows) {
     const table = qualifiedTableName(schemaName, tableName);
     (tables[table] ??= {})[fieldRefKey(field)] = metadata;
@@ -80,12 +126,15 @@ export interface EmbedChange {
   fieldKey: string;
 }
 
+/** What {@link embedChanges} compares of a field. */
+type EmbedParts = Pick<FieldMetadata, "display" | "sorting">;
+
 /** The fields whose display or sorting differs between `previous` and `next`. A
  * table holding the same reference is passed over, which is nearly all of them,
  * since a write replaces only its own path. */
 export function embedChanges(
-  previous: MetadataByTable,
-  next: MetadataByTable,
+  previous: Readonly<Record<string, Readonly<Record<string, EmbedParts>>>>,
+  next: Readonly<Record<string, Readonly<Record<string, EmbedParts>>>>,
 ): EmbedChange[] {
   const changes: EmbedChange[] = [];
   for (const table of new Set([
@@ -220,15 +269,33 @@ export function fieldMoveOrders(
   ).map(({ item, order }) => ({ field: item, order }));
 }
 
+/** `orders`, the sort keys a move or an addition writes on a table the user
+ * hasn't arranged yet, with every other field's key as it's in force — the
+ * app's — so that the write arranges the table as it's shown, and only the
+ * field moved or added changes its place. `metadata` is the table's fields in
+ * force. On an arranged table, or with nothing to write, `orders` itself. */
+export function materializeFieldOrders(
+  refs: readonly FieldRef[],
+  metadata: TableMetadata,
+  orders: readonly FieldOrder[],
+): FieldOrder[] {
+  return materializeOrders(
+    refs,
+    fieldRefKey,
+    (ref) => metadata[fieldRefKey(ref)]?.order,
+    orders.map(({ field, order }) => ({ item: field, order })),
+  ).map(({ item, order }) => ({ field: item, order }));
+}
+
 /** `metadata` after its table's computed column `from` is renamed `to`: what's
  * customized about the column's field goes on under the new name, as the
  * database's row does (`metadata.computed_column.rename`). `metadata` itself,
  * when nothing is customized about it. */
-export function renameComputedField(
-  metadata: TableMetadata,
+export function renameComputedField<M>(
+  metadata: Readonly<Record<string, M>>,
   from: string,
   to: string,
-): TableMetadata {
+): Readonly<Record<string, M>> {
   const before = fieldRefKey({ computedColumn: from });
   if (!Object.hasOwn(metadata, before)) return metadata;
   const { [before]: moved, ...rest } = metadata;
@@ -236,10 +303,10 @@ export function renameComputedField(
 }
 
 /** `metadata` without what's customized about `field`, which is gone. */
-export function withoutField(
-  metadata: TableMetadata,
+export function withoutField<M>(
+  metadata: Readonly<Record<string, M>>,
   field: FieldRef,
-): TableMetadata {
+): Readonly<Record<string, M>> {
   const key = fieldRefKey(field);
   if (!Object.hasOwn(metadata, key)) return metadata;
   const rest = { ...metadata };

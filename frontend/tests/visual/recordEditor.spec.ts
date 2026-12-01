@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import type { FieldMetadataRow } from "api-client";
 import { SOURCES_FIXTURE } from "../../src/dev/fixtures";
 import type { lemonadeGridResult } from "../../src/dev/gridFixture";
 import type { AppStoreFacade } from "../../src/dev/seed";
@@ -19,6 +20,30 @@ interface AppWindow {
   __appStore: AppStoreFacade;
 }
 
+/** The user's own arrangement of the app's tables' fields, which the record
+ * editor's mechanics are tested against here: each table's `id` shown, and
+ * first, and the rest after it in the form's own order. The app's arrangement
+ * (`builtIns/fields.ts`, which hides `id` and orders the rest) is set aside,
+ * since the user has arranged the tables; what their embedded records show is
+ * still the app's. */
+const FIELD_ROWS: FieldMetadataRow[] = [
+  "album",
+  "artist",
+  "file",
+  "rating",
+  "role",
+  "tag",
+  "track",
+].map((tableName) => ({
+  schemaName: "main",
+  tableName,
+  field: { columnName: "id" },
+  visible: true,
+  order: 0,
+  display: null,
+  sorting: null,
+}));
+
 async function mockRpc(page: Page) {
   // No change stream: the app goes on without live updates at once.
   await page.route("**/api/events", (route) => route.abort());
@@ -32,7 +57,9 @@ async function mockRpc(page: Page) {
         ? SOURCES_FIXTURE
         : body.method === "preset.list"
           ? []
-          : null;
+          : body.method === "metadata.field.list"
+            ? FIELD_ROWS
+            : null;
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({ jsonrpc: "2.0", result, id: body.id }),
@@ -1551,12 +1578,12 @@ test("a multi-record field opens its records in a new query tab beside this one"
   );
   expect(opened.tab?.persisted).toBe(false);
   // The credits the field lists, filtered and ordered as it lists them, shown
-  // by what their embedded records show (there are no presets to prefer).
+  // by the table's default display: the app's built-in preset.
   expect(opened.tab?.live).toEqual({
     base: "credit",
     filter: { custom: `track.id:="track-3"`, presets: [] },
     sort: { custom: expect.stringMatching(/^\\\\order /) },
-    display: { custom: expect.stringContaining("$artist.name") },
+    display: { preset: "builtin:credit/display/basic" },
   });
   // The new tab is the one showing, so the editor's page is not.
   await expect(editor).toBeHidden();
@@ -1867,7 +1894,7 @@ test("the picker's sorting and display are the table's, for the next picker on i
   await formItem(editor, "r:album").dblclick();
   await picker(page).getByRole("button", { name: "Display" }).click();
   const display = picker(page).getByPlaceholder("Display", { exact: true });
-  await display.fill("$title");
+  await display.fill("$title $year");
   // Written as the picker goes, without waiting for the app to go quiet.
   await picker(page)
     .getByRole("button", { name: "Close record picker" })
@@ -1880,14 +1907,14 @@ test("the picker's sorting and display are the table's, for the next picker on i
         schemaName: "main",
         tableName: "album",
         setting: "recordPickerDisplay",
-        text: "$title",
+        text: "$title $year",
       },
     ]);
 
   // The next picker on albums opens with it.
   await formItem(editor, "r:album").dblclick();
   await picker(page).getByRole("button", { name: "Display" }).click();
-  await expect(display).toHaveText("$title");
+  await expect(display).toHaveText("$title $year");
 });
 
 test("double-clicking a linked field's label opens the picker, filled or not", async ({
@@ -1988,10 +2015,11 @@ test("the picker's sort and display builders re-run the query", async ({
   const editor = editorPanel(page);
   await editor.getByRole("button", { name: "Edit album" }).click();
 
-  // Both builders open pre-filled with what the generator chose for `album`.
+  // Both builders open pre-filled with what the field shows: the app's
+  // display for a track's album, and the sort the generator chose for it.
   await picker(page).getByRole("button", { name: "Display" }).click();
   const display = picker(page).getByPlaceholder("Display");
-  await expect(display).toHaveText("$id $title");
+  await expect(display).toHaveText("$title");
   await picker(page).getByRole("button", { name: "Sort" }).click();
   await expect(picker(page).getByPlaceholder("Sort")).toHaveText(
     "\\\\id \\\\title",
@@ -2324,7 +2352,8 @@ test("an embedded record's menu goes on from it, as a result row's does", async 
   // The album a track points at offers the album's: its own actions first,
   // then what the field offers.
   await embeddedRecords(editor)
-    .filter({ hasText: "album-1" })
+    // Shown as the app shows a track's album: by its title.
+    .filter({ hasText: /^Lemonade$/ })
     .click({ button: "right" });
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
     "Show tracks",
@@ -2342,7 +2371,8 @@ test("Edit on an embedded record puts it on top, with the way back", async ({
   await expect(editor.getByRole("button", { name: "Go back" })).toBeHidden();
 
   await embeddedRecords(editor)
-    .filter({ hasText: "album-1" })
+    // Shown as the app shows a track's album: by its title.
+    .filter({ hasText: /^Lemonade$/ })
     .click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(editor.getByRole("heading")).toHaveText("Edit album");

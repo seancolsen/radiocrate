@@ -32,7 +32,7 @@ import {
   usesPreset,
   withoutPresets,
 } from "../definition";
-import type { MetadataByTable } from "../fieldMetadata";
+import type { OverridesByTable } from "../fieldMetadata";
 import {
   PLAYLIST_BASE,
   playlistDefinitionFromStored,
@@ -88,7 +88,10 @@ export interface WorldState {
   presets: readonly Preset[];
   sources: readonly SourceRecord[];
   pages: readonly PlanPage[];
-  fieldMetadata: MetadataByTable;
+  /** The user's rows alone. The app's built-in fields name only what it
+   * locks, so no change can break one, and none is a dependent (spec
+   * 2026-12-built-in-defaults §7). */
+  fieldMetadata: OverridesByTable;
   contextualQueries: readonly ContextualQuery[];
 }
 

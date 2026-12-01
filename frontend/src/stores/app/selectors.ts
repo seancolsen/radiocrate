@@ -23,11 +23,16 @@ import {
 import { resultToCsv } from "../../query/exportCsv";
 import { identifyingColumns } from "../../query/schema";
 import {
-  NO_TABLE_METADATA,
   fieldRefKey,
+  isArranged,
   type EmbedSection,
+  type MetadataByTable,
   type TableMetadata,
 } from "../../query/fieldMetadata";
+import {
+  effectiveFieldMetadata,
+  effectiveTableMetadata,
+} from "../../query/builtIns/fields";
 import type { ContextualQuery } from "../../query/contextualQuery";
 import type { Mapped } from "../../query/sourceMap";
 import {
@@ -491,8 +496,9 @@ export function deletableGroup(
 }
 
 /** The Querydown the user has written for a part of a field's embedded records,
- * or null when it goes by what the form generates. */
-export const selectFieldQuerydown = (
+ * or null when it goes by the app's (`builtInFieldQuerydown`), or failing
+ * that, by what the form generates. */
+export const selectFieldQuerydownOverride = (
   s: AppState,
   table: string,
   field: FieldRef,
@@ -500,12 +506,23 @@ export const selectFieldQuerydown = (
 ): string | null =>
   s.fieldMetadata.data[table]?.[fieldRefKey(field)]?.[section] ?? null;
 
-/** The customized fields of `table`, or a shared empty object for a table with
- * none. */
+/** Every table's fields as they're in force: the user's rows over the app's
+ * built-ins. The same object until the user's rows change. */
+export const selectEffectiveFieldMetadata = (s: AppState): MetadataByTable =>
+  effectiveFieldMetadata(s.fieldMetadata.data);
+
+/** The fields of `table` as they're in force — the same object until the
+ * user's rows for it change, and a shared empty object for a table with
+ * nothing customized by the app or the user. */
 export const selectTableMetadata = (
   s: AppState,
   table: string,
-): TableMetadata => s.fieldMetadata.data[table] ?? NO_TABLE_METADATA;
+): TableMetadata => effectiveTableMetadata(table, s.fieldMetadata.data[table]);
+
+/** Whether the user has arranged `table`'s fields, so the app's order is set
+ * aside (and "Reset arrangement" has something to do). */
+export const selectFieldsArranged = (s: AppState, table: string): boolean =>
+  isArranged(s.fieldMetadata.data[table]);
 
 /** What's customized about `table` as a whole, or a shared default object for
  * a table with nothing customized. */

@@ -44,6 +44,21 @@ const fieldLabelOf = (stage: Locator, name: string) =>
     .filter({ has: stage.page().getByText(name, { exact: true }) })
     .first();
 
+/** The embedded record a top-level linked-record field shows, by the field's
+ * name: the fields' order is the app's, not the form's default, so the first
+ * embedded record in the form is no one field's in particular. */
+const embedOf = (stage: Locator, name: string) =>
+  stage
+    .locator("[data-field-row]")
+    .filter({
+      has: stage
+        .page()
+        .locator("[data-form-item]")
+        .filter({ has: stage.page().getByText(name, { exact: true }) }),
+    })
+    .locator(".rc-embedded")
+    .first();
+
 /** The editable part of a field's Querydown editor, by its accessible name. */
 const embedEditor = (stage: Locator, name: string) =>
   stage.getByRole("textbox", { name, exact: true });
@@ -69,7 +84,7 @@ for (const colorScheme of SCHEMES) {
     ).toBeVisible();
     // The `file` link's embedded record is a second request; wait for it, so
     // the widget is filled rather than caught empty.
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     await expect(stage).toHaveScreenshot(
       snapshot("record-editor/items-collapsed", colorScheme),
     );
@@ -465,7 +480,7 @@ for (const colorScheme of SCHEMES) {
     await expect(
       stage.getByText("Pray You Catch Me", { exact: true }),
     ).toBeVisible();
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     await expect(stage).toHaveScreenshot(
       snapshot("record-editor/fields-customized", colorScheme),
     );
@@ -479,7 +494,7 @@ for (const colorScheme of SCHEMES) {
       "record-editor/embed-display",
       colorScheme,
     );
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     await openQueryEditor(page, stage, "file");
     await expect(
       embedEditor(stage, "Display of file").locator(".cm-line"),
@@ -495,7 +510,7 @@ for (const colorScheme of SCHEMES) {
       "record-editor/embed-sorting",
       colorScheme,
     );
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     // A related-records field's: sorting and display, open on sorting.
     await openQueryEditor(page, stage, "track tags");
     await expect(
@@ -513,7 +528,7 @@ for (const colorScheme of SCHEMES) {
       "record-editor/embed-problem",
       colorScheme,
     );
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     await openQueryEditor(page, stage, "file");
     await rewrite(page, "$nope");
     await expect(stage.getByRole("alert")).toBeVisible();
@@ -533,7 +548,7 @@ for (const colorScheme of SCHEMES) {
     await expect(
       stage.getByText("Pray You Catch Me", { exact: true }),
     ).toBeVisible();
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     await dragLabel(page, stage, "title", "disc_number", 0.1);
     await expect(stage.locator("[data-field-row].opacity-50")).toHaveCount(1);
     await expect(stage).toHaveScreenshot(
@@ -604,7 +619,7 @@ test.describe("customizing embedded records", () => {
 
   async function opened(page: Page, story = "record-editor/embed-display") {
     const stage = await openStory(page, story, "light");
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     return stage;
   }
 
@@ -642,14 +657,15 @@ test.describe("customizing embedded records", () => {
     ).toHaveCount(0);
   });
 
-  test("the editor opens on the generated Querydown, with the caret in it", async ({
+  test("the editor opens on the app's Querydown, with the caret in it", async ({
     page,
   }) => {
     const stage = await opened(page);
     await openQueryEditor(page, stage, "file");
     const editor = embedEditor(stage, "Display of file");
     await expect(editor).toBeFocused();
-    await expect(editor).toHaveText("$path");
+    // The app's own for a track's file (`builtIns/fields.ts`).
+    await expect(editor).toHaveText("$path @{truncate:start}");
     expect(await calls(page, "metadata.field.set_display")).toEqual([]);
   });
 
@@ -657,7 +673,7 @@ test.describe("customizing embedded records", () => {
     page,
   }) => {
     const stage = await opened(page);
-    const widget = stage.locator(".rc-embedded").first();
+    const widget = embedOf(stage, "file");
     await openQueryEditor(page, stage, "file");
     await rewrite(page, '$id @{hide:"yes"} $path @{prefix:"at "}');
     await expect(widget).toHaveText(/^at .*\.flac$/);
@@ -668,7 +684,7 @@ test.describe("customizing embedded records", () => {
     page,
   }) => {
     const stage = await opened(page);
-    const widget = stage.locator(".rc-embedded").first();
+    const widget = embedOf(stage, "file");
     await openQueryEditor(page, stage, "file");
     await rewrite(page, "$id");
     await expect(widget).toHaveText("file-1");
@@ -710,11 +726,11 @@ test.describe("customizing embedded records", () => {
     await expect(embedEditor(stage, "Display of file")).toBeVisible();
   });
 
-  test("Restore default goes back to what's generated, from the editor's ⋮", async ({
+  test("Restore default goes back to the app's, from the editor's ⋮", async ({
     page,
   }) => {
     const stage = await opened(page);
-    const widget = stage.locator(".rc-embedded").first();
+    const widget = embedOf(stage, "file");
     const generated = await widget.innerText();
     await openQueryEditor(page, stage, "file");
     await rewrite(page, "$id");
@@ -722,7 +738,7 @@ test.describe("customizing embedded records", () => {
 
     await restoreDefault(page, stage);
     const editor = embedEditor(stage, "Display of file");
-    await expect(editor).toHaveText("$path");
+    await expect(editor).toHaveText("$path @{truncate:start}");
     await expect(widget).toHaveText(generated);
     // Nothing more to restore.
     await queryEditorOf(stage)
@@ -800,7 +816,7 @@ test.describe("customizing embedded records", () => {
     page,
   }) => {
     const stage = await opened(page);
-    const widget = stage.locator(".rc-embedded").first();
+    const widget = embedOf(stage, "file");
     const before = await widget.innerText();
     await openQueryEditor(page, stage, "file");
     await rewrite(page, "$nope");
@@ -1010,11 +1026,8 @@ test.describe("hiding fields", () => {
     page,
   }) => {
     const stage = await loaded(page);
-
-    // Nothing hidden: the menu doesn't mention it.
-    await openActions(page);
-    await expect(page.getByRole("menuitem", { name: /hidden/ })).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    // The app hides some of a track's fields already, `id` among them.
+    expect(await fieldNames(stage)).not.toContain("id");
 
     await fieldLabel(stage, "title").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Hide field" }).click();
@@ -1040,7 +1053,7 @@ test.describe("hiding fields", () => {
     expect(await fieldNames(stage)).not.toContain("title");
   });
 
-  test("a hidden field can be un-hidden, which ends showing hidden fields", async ({
+  test("a hidden field can be un-hidden, which gives it back to the app", async ({
     page,
   }) => {
     const stage = await loaded(page);
@@ -1061,22 +1074,27 @@ test.describe("hiding fields", () => {
           field: { columnName: "title" },
           visible: false,
         },
+        // Shown is what the app has it: the user's say goes.
         {
           schemaName: "main",
           tableName: "track",
           field: { columnName: "title" },
-          visible: true,
+          visible: null,
         },
       ]);
 
-    await openActions(page);
-    await expect(page.getByRole("menuitem", { name: /hidden/ })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-
-    // So the next field hidden goes away, rather than staying up dimmed.
-    await fieldLabel(stage, "title").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Hide field" }).click();
-    expect(await fieldNames(stage)).not.toContain("title");
+    // A field the app hides is un-hidden by the user's say.
+    await fieldLabel(stage, "id").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Un-hide field" }).click();
+    await expect(fieldLabel(stage, "id")).toHaveCSS("opacity", "1");
+    await expect
+      .poll(async () => (await rpcCalls(page, "metadata.field.set_visible"))[2])
+      .toEqual({
+        schemaName: "main",
+        tableName: "track",
+        field: { columnName: "id" },
+        visible: true,
+      });
   });
 
   test("a hidden field on show can be edited and rearranged", async ({
@@ -1106,64 +1124,84 @@ test.describe("rearranging fields", () => {
   }) => {
     const stage = await loaded(page);
     const before = await fieldNames(stage);
-    // `title` comes after `file`, with the track's two positions in between.
-    expect(before.slice(0, 2)).toEqual(["id", "file"]);
-    expect(before.indexOf("title")).toBeGreaterThan(1);
+    // In the app's order: `title` first, `file` near the end.
+    expect(before.slice(0, 2)).toEqual(["title", "main_artists"]);
+    expect(before.indexOf("file")).toBeGreaterThan(1);
 
-    await dragLabel(page, stage, "title", "file", 0.1);
+    await dragLabel(page, stage, "file", "main_artists", 0.1);
     expect(await fieldNames(stage)).toEqual(before);
     await page.mouse.up();
 
     expect((await fieldNames(stage)).slice(0, 3)).toEqual([
-      "id",
       "title",
       "file",
+      "main_artists",
     ]);
   });
 
-  test("the first move resequences the table, and the next only moves one", async ({
+  test("the first move writes the app's order, the next only moves one, and a reset gives it back", async ({
     page,
   }) => {
     const stage = await loaded(page);
     const names = await fieldNames(stage);
     const writes = () => rpcCalls(page, "metadata.field.set_order");
-
-    await dragLabel(page, stage, "title", "id", 0.1);
-    await page.mouse.up();
-    expect((await fieldNames(stage)).slice(0, 2)).toEqual(["title", "id"]);
-    await expect.poll(async () => (await writes()).length).toBe(1);
-    const [sent] = (await writes()) as {
+    type Sent = {
       tableName: string;
       orders: { field: unknown; order: number }[];
-    }[];
-    expect(sent.tableName).toBe("track");
-    // Every field gets a place, the ones listing related records and the
-    // computed columns included.
-    expect(sent.orders.map((entry) => entry.order)).toEqual(
-      names.map((_, i) => i + 1),
-    );
-    expect(sent.orders.slice(0, 2).map((entry) => entry.field)).toEqual([
-      { columnName: "title" },
-      { columnName: "id" },
-    ]);
-    expect(
-      sent.orders.some(
-        (entry) =>
-          (entry.field as { multiLink?: { fkColumnName: string } }).multiLink
-            ?.fkColumnName === "track",
-      ),
-    ).toBe(true);
-    expect(sent.orders.at(-1)?.field).toEqual({ computedColumn: "tags" });
+    };
 
-    await dragLabel(page, stage, "id", "title", 0.1);
+    // Nothing arranged yet: nothing to reset.
+    await openActions(page);
+    await expect(
+      page.getByRole("menuitem", { name: "Reset arrangement" }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await dragLabel(page, stage, "main_artists", "title", 0.1);
     await page.mouse.up();
-    expect((await fieldNames(stage)).slice(0, 2)).toEqual(["id", "title"]);
-    await expect.poll(async () => (await writes()).length).toBe(2);
-    expect((await writes())[1]).toEqual({
-      schemaName: "main",
-      tableName: "track",
-      orders: [{ field: { columnName: "id" }, order: 0 }],
+    const moved = ["main_artists", "title", ...names.slice(2)];
+    expect(await fieldNames(stage)).toEqual(moved);
+    await expect.poll(async () => (await writes()).length).toBe(1);
+    const [sent] = (await writes()) as Sent[];
+    expect(sent.tableName).toBe("track");
+    // The moved field between the hidden `id` (the app's 1) and `title` (2),
+    // and every field the app places, hidden ones included, at its place.
+    expect(sent.orders[0]).toEqual({
+      field: { computedColumn: "main_artists" },
+      order: 1.5,
     });
+    expect(sent.orders).toContainEqual({
+      field: { columnName: "id" },
+      order: 1,
+    });
+    expect(sent.orders).toContainEqual({
+      field: { columnName: "title" },
+      order: 2,
+    });
+    expect(sent.orders).toContainEqual({
+      field: {
+        multiLink: { relatedTableName: "credit", fkColumnName: "track" },
+      },
+      order: 4,
+    });
+
+    await dragLabel(page, stage, "title", "main_artists", 0.1);
+    await page.mouse.up();
+    expect(await fieldNames(stage)).toEqual(names);
+    await expect.poll(async () => (await writes()).length).toBe(2);
+    const second = (await writes())[1] as Sent;
+    expect(second.orders).toHaveLength(1);
+    expect(second.orders[0].field).toEqual({ columnName: "title" });
+
+    await dragLabel(page, stage, "file", "title", 0.1);
+    await page.mouse.up();
+    expect(await fieldNames(stage)).not.toEqual(names);
+    await openActions(page);
+    await page.getByRole("menuitem", { name: "Reset arrangement" }).click();
+    expect(await fieldNames(stage)).toEqual(names);
+    await expect
+      .poll(() => rpcCalls(page, "metadata.field.reset_order"))
+      .toEqual([{ schemaName: "main", tableName: "track" }]);
   });
 
   test("the order follows the record editor onto other records", async ({
@@ -1171,9 +1209,9 @@ test.describe("rearranging fields", () => {
   }) => {
     const stage = await openStory(page, "record-editor/bulk", "light");
     await expect(fieldLabel(stage, "title")).toBeVisible();
-    await dragLabel(page, stage, "title", "id", 0.1);
+    await dragLabel(page, stage, "file", "title", 0.1);
     await page.mouse.up();
-    expect((await fieldNames(stage))[0]).toBe("title");
+    expect((await fieldNames(stage))[0]).toBe("file");
   });
 
   test("Escape cancels a drag", async ({ page }) => {
@@ -1218,8 +1256,9 @@ test.describe("rearranging fields", () => {
       type: "touchEnd",
       touchPoints: [],
     });
+    // Just above `file`, where it was let go.
     const moved = names.filter((name) => name !== "title");
-    moved.splice(1, 0, "title");
+    moved.splice(moved.indexOf("file"), 0, "title");
     await expect.poll(() => fieldNames(stage)).toEqual(moved);
     await expect(page.getByRole("menuitem")).toHaveCount(0);
   });
@@ -1375,7 +1414,7 @@ for (const colorScheme of SCHEMES) {
       "record-editor/provisional-query",
       colorScheme,
     );
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     await stage.getByRole("button", { name: "Record actions" }).click();
     await page.getByRole("menuitem", { name: "Add contextual query" }).click();
     await expect(
@@ -1444,7 +1483,7 @@ for (const colorScheme of SCHEMES) {
       "record-editor/provisional-computed",
       colorScheme,
     );
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     await stage.getByRole("button", { name: "Record actions" }).click();
     await page.getByRole("menuitem", { name: "Add computed column" }).click();
     await expect(
@@ -1469,7 +1508,7 @@ test.describe("computed columns", () => {
 
   async function opened(page: Page, story: string) {
     const stage = await openStory(page, story, "light");
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     return stage;
   }
 
@@ -1483,6 +1522,9 @@ test.describe("computed columns", () => {
     page,
   }) => {
     const stage = await opened(page, "record-editor/items-collapsed");
+    // The app hides some of them (`first_play`, `artists`, `play_count`).
+    await page.getByRole("button", { name: "Record actions" }).click();
+    await page.getByRole("menuitem", { name: "Show hidden fields" }).click();
     const shown = async (name: string) =>
       (await computedRow(stage, name).innerText()).replace(/\s+/g, " ").trim();
     expect(await shown("first_play")).toBe("first_play 2016-04-24 08:12:00");
@@ -1615,7 +1657,7 @@ test.describe("computed columns", () => {
       "Column yeer not found",
     );
     // The other columns go on showing what they did.
-    await expect(computedRow(stage, "play_count")).toContainText("2");
+    await expect(computedRow(stage, "last_play")).toContainText("2016-05-02");
   });
 
   test("one being added takes a name, then its expression", async ({
@@ -1738,7 +1780,7 @@ test.describe("computed columns", () => {
 
   test("a long value, open, shows whole below its label", async ({ page }) => {
     const stage = await opened(page, "record-editor/computed-expression");
-    await fieldLabelOf(stage, "artists").dblclick();
+    await fieldLabelOf(stage, "main_artists").dblclick();
     await rewrite(page, "file.path");
     // Open, the field gives the value the width it needs, over the editor,
     // where it wraps rather than being cut off beside the label.
@@ -1747,9 +1789,9 @@ test.describe("computed columns", () => {
     });
     await expect(whole).toBeVisible();
     // Closed, it's cut off beside the label.
-    await stage.getByRole("button", { name: "Collapse artists" }).click();
+    await stage.getByRole("button", { name: "Collapse main_artists" }).click();
     await expect(whole).toHaveCount(0);
-    await expect(computedRow(stage, "artists").first()).toContainText(
+    await expect(computedRow(stage, "main_artists").first()).toContainText(
       "./Beyoncé/Lemonade",
     );
   });
@@ -1766,7 +1808,7 @@ test.describe("contextual queries", () => {
 
   async function opened(page: Page, story: string) {
     const stage = await openStory(page, story, "light");
-    await expect(stage.locator(".rc-embedded").first()).toContainText(".flac");
+    await expect(embedOf(stage, "file")).toContainText(".flac");
     return stage;
   }
 

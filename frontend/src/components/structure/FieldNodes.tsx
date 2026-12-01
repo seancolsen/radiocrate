@@ -8,7 +8,8 @@ import {
   DEFAULT_CONTEXTUAL_QUERY_NAME,
 } from "../../query/contextualQuery";
 import type { Section } from "../../query/definition";
-import { isFieldHidden } from "../../query/fieldMetadata";
+import { embedOrigin } from "../../query/builtIns/fields";
+import { fieldRefKey, isFieldHidden } from "../../query/fieldMetadata";
 import {
   hasQueryEditor,
   queryEditorSections,
@@ -33,7 +34,7 @@ import {
   structureFields,
   tableSummary,
 } from "../../query/structure";
-import { selectTableMetadata } from "../../stores/app";
+import { selectFieldsArranged, selectTableMetadata } from "../../stores/app";
 import { useApp, useAppActions } from "../../stores/react";
 import ComputedColumnEditor from "../record/ComputedColumnEditor";
 import FieldQueryEditor from "../record/FieldQueryEditor";
@@ -142,6 +143,27 @@ function ComputedNote(props: { table: string; name: string }): JSX.Element {
   return <TreeNote>{customized ? "Customized" : "Built-in"}</TreeNote>;
 }
 
+/** What's said beside a field whose embedded records the app has Querydown
+ * for (`builtIns/fields.ts`): whether what they show is the user's or the
+ * app's. A field the app has none for says nothing. */
+function EmbedNote(props: {
+  table: string;
+  field: FieldRef;
+}): JSX.Element | null {
+  const { table, field } = props;
+  const origin = useApp((s) =>
+    embedOrigin(
+      table,
+      field,
+      s.fieldMetadata.data[table]?.[fieldRefKey(field)],
+    ),
+  );
+  if (origin === null) return null;
+  return (
+    <TreeNote>{origin === "customized" ? "Customized" : "Built-in"}</TreeNote>
+  );
+}
+
 /** One field: its label as the record editor draws it, what kind of field it
  * is, and for a column its type (a long one compacted, whole in its tooltip;
  * an attachment field's is Attachment, with its paperclip) and what
@@ -207,6 +229,9 @@ function FieldNode(props: {
           {field.kind === "computed" && field.builtIn && (
             <ComputedNote table={table} name={field.name} />
           )}
+          {(field.kind === "multiRecord" || field.kind === "scalarLink") && (
+            <EmbedNote table={table} field={fieldRef(field)} />
+          )}
         </>
       }
     >
@@ -224,7 +249,8 @@ function FieldNode(props: {
 
 /** A table's "Fields": how many are listed, the "+" that adds one — a column, a
  * computed column or a contextual query — the toggle that lists the hidden ones
- * too (while the table has any, and the list is open), and the fields. A
+ * too (while the table has any, and the list is open), "Reset arrangement"
+ * (while the user has arranged them, and the list is open), and the fields. A
  * field's context menu hides it from the record editor, or brings it back; a
  * contextual query's renames and removes it too, and so does that of a computed
  * column of the user's own; a column's edits and deletes it, unless the app
@@ -240,7 +266,8 @@ export function FieldsNode(props: { table: string }): JSX.Element {
   const metadata = useApp((s) => selectTableMetadata(s, table));
   const summary = useApp((s) => tableSummary(s.tableSummaries.data, table));
   const showHidden = useApp((s) => s.showHiddenFields);
-  // The toggle is about what's listed under the row: shown only while it is.
+  const arranged = useApp((s) => selectFieldsArranged(s, table));
+  // The toggles are about what's listed under the row: shown only while it is.
   const open = useApp(
     (s) => s.structure.expanded[fieldsItemId(table)] === true,
   );
@@ -250,6 +277,7 @@ export function FieldsNode(props: { table: string }): JSX.Element {
     openSchemaDialog,
     renameContextualQuery,
     requestStructureChange,
+    resetFieldArrangement,
     revealStructureItem,
     setStructureExpanded,
     setFieldHidden,
@@ -421,6 +449,14 @@ export function FieldsNode(props: { table: string }): JSX.Element {
                 label="Show hidden fields"
                 pressed={showHidden}
                 onClick={() => setShowHiddenFields(!showHidden)}
+              />
+            )}
+            {open && arranged && (
+              <IconButton
+                icon={Icons.Revert}
+                size="sm"
+                label="Reset arrangement"
+                onClick={() => resetFieldArrangement(table)}
               />
             )}
           </>

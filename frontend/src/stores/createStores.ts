@@ -3,6 +3,7 @@ import { shallow } from "zustand/vanilla/shallow";
 import { browserEnv, type AppEnv } from "./env";
 import {
   createAppStore,
+  selectEffectiveFieldMetadata,
   type AppState,
   type AppStoreBundle,
   type RecordRef,
@@ -159,7 +160,7 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
   // what's in them (the records, the rows) for the user to refresh: each form
   // only marks what it would have re-read (`isApplyingRemote`).
   const unsubscribeEmbeds = app.store.subscribe(
-    (s) => s.fieldMetadata.data,
+    selectEffectiveFieldMetadata,
     (next, previous) => {
       const changes = embedChanges(previous, next);
       if (changes.length === 0) return;

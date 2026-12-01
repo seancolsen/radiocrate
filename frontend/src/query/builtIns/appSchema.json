@@ -977,9 +977,9 @@
           "type": "UNION(column_name VARCHAR, multi_link STRUCT(related_table_name VARCHAR, fk_column_name VARCHAR), contextual_query UUID, computed_column VARCHAR)"
         },
         {
-          "default": "true",
+          "default": null,
           "name": "visible",
-          "nullable": false,
+          "nullable": true,
           "type": "BOOLEAN"
         },
         {

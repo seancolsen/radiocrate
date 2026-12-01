@@ -345,8 +345,11 @@ pub struct MultiLink {
 }
 
 /// One row of `metadata.field`: what the user has customized about one field of a
-/// table's record editor form. A field with no row is simply visible, in its
-/// default place, with its embedded records as the form generates them.
+/// table's record editor form. Each null column is "the app's": what the
+/// frontend's built-ins set for the field (`frontend/src/query/builtIns/fields.ts`),
+/// or failing that, the form's default (visible, in its default place, embedded
+/// records as the form generates them). A row with nothing left to override is
+/// deleted.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldMetadataRow {
@@ -354,16 +357,19 @@ pub struct FieldMetadataRow {
     pub schema_name: String,
     pub table_name: String,
     pub field: FieldRef,
-    pub visible: bool,
+    /// `None` is the app's: visible, unless a built-in hides the field.
+    pub visible: Option<bool>,
+    /// A sort key. The user's keys are the table's order once any is set, and
+    /// the app's are set aside.
     pub order: Option<f64>,
     /// Querydown for the display section of the query behind the field's embedded
-    /// records. `None` goes by what the form generates.
+    /// records. `None` goes by the app's, or by what the form generates.
     pub display: Option<String>,
     /// Querydown for the sorting section of that query, likewise.
     pub sorting: Option<String>,
 }
 
-/// Params for `metadata.field.set_visible`.
+/// Params for `metadata.field.set_visible`. `None` goes back to the app's.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataFieldSetVisibleParams {
@@ -371,7 +377,7 @@ pub struct MetadataFieldSetVisibleParams {
     pub schema_name: String,
     pub table_name: String,
     pub field: FieldRef,
-    pub visible: bool,
+    pub visible: Option<bool>,
 }
 
 /// A field's new sort key, within one `metadata.field.set_order` call.
@@ -393,8 +399,18 @@ pub struct MetadataFieldSetOrderParams {
     pub orders: Vec<FieldOrder>,
 }
 
-/// Params for `metadata.field.set_display`. `None` goes back to what the form
-/// generates.
+/// Params for `metadata.field.reset_order`: the table whose fields go back to
+/// the app's order, every sort key of the user's on it set aside.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MetadataFieldResetOrderParams {
+    /// The schema of the table, by name: `main` for the app's own tables.
+    pub schema_name: String,
+    pub table_name: String,
+}
+
+/// Params for `metadata.field.set_display`. `None` goes back to the app's, or
+/// to what the form generates.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataFieldSetDisplayParams {
@@ -405,8 +421,8 @@ pub struct MetadataFieldSetDisplayParams {
     pub display: Option<String>,
 }
 
-/// Params for `metadata.field.set_sorting`. `None` goes back to what the form
-/// generates.
+/// Params for `metadata.field.set_sorting`. `None` goes back to the app's, or
+/// to what the form generates.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataFieldSetSortingParams {
@@ -1153,6 +1169,12 @@ pub const METHODS: &[Method] = &[
         result: "null",
     },
     Method {
+        wire: "metadata.field.reset_order",
+        func: "metadataFieldResetOrder",
+        params: Some("MetadataFieldResetOrderParams"),
+        result: "null",
+    },
+    Method {
         wire: "metadata.field.set_display",
         func: "metadataFieldSetDisplay",
         params: Some("MetadataFieldSetDisplayParams"),
@@ -1315,6 +1337,7 @@ pub fn type_decls() -> Vec<String> {
         format!("export {}", MetadataFieldSetVisibleParams::decl(&cfg)),
         format!("export {}", FieldOrder::decl(&cfg)),
         format!("export {}", MetadataFieldSetOrderParams::decl(&cfg)),
+        format!("export {}", MetadataFieldResetOrderParams::decl(&cfg)),
         format!("export {}", MetadataFieldSetDisplayParams::decl(&cfg)),
         format!("export {}", MetadataFieldSetSortingParams::decl(&cfg)),
         format!("export {}", TableMetadataRow::decl(&cfg)),

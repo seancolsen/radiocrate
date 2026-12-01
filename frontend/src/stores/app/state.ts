@@ -22,7 +22,7 @@ import type { PageDefinition, PlaylistDefinition } from "../../query/playlist";
 import type { Rating } from "../../query/ratings";
 import type { QueryResult } from "../../query/result";
 import type { ContextualQuery } from "../../query/contextualQuery";
-import type { MetadataByTable } from "../../query/fieldMetadata";
+import type { OverridesByTable } from "../../query/fieldMetadata";
 import type { TableSettingsByTable } from "../../query/tableSettings";
 import type { SchemaTable } from "../../query/schema";
 import type { TableConstraint } from "../../query/ddl";
@@ -855,9 +855,11 @@ export interface AppState {
    * key reads as that setting's default (see `state/settings.ts`). */
   settingOverrides: SettingOverrides;
   /** What the user has customized about each table's record editor fields
-   * (loads via `metadata.field.list`; see `query/fieldMetadata.ts`). Applied as
-   * the form renders, so one change reaches every open form on that table. */
-  fieldMetadata: ResourceState<MetadataByTable>;
+   * (loads via `metadata.field.list`; see `query/fieldMetadata.ts`): their
+   * rows alone, each overriding the app's built-ins a column at a time. Read
+   * merged with those (`selectEffectiveFieldMetadata`, `selectTableMetadata`),
+   * as the form renders, so one change reaches every open form on that table. */
+  fieldMetadata: ResourceState<OverridesByTable>;
   /** What the user has customized about each table as a whole — whether it's
    * listed, where, and its Querydown settings (loads via `metadata.table.list`;
    * see `query/tableSettings.ts`). The live versions: an edit shows here at

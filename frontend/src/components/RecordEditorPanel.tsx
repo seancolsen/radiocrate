@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
 import {
   isNewRecord,
+  selectEffectiveFieldMetadata,
   selectEffectivePresets,
+  selectFieldsArranged,
   selectPreludeText,
   selectRecordEditor,
   type RecordEditorTarget,
@@ -127,14 +129,16 @@ function FormActionsMenu(props: {
   const modified = useFormState(model, selectFormModified);
   const saving = useFormState(model, (s) => s.saving);
   const changedElsewhere = useFormState(model, (s) => s.changedElsewhere);
-  const metadata = useApp((s) => s.fieldMetadata.data);
+  const metadata = useApp(selectEffectiveFieldMetadata);
+  const arranged = useApp((s) => selectFieldsArranged(s, table));
   const showHidden = useApp((s) => s.showHiddenFields);
-  const { setShowHiddenFields, openSchemaDialog } = useAppActions();
+  const { setShowHiddenFields, openSchemaDialog, resetFieldArrangement } =
+    useAppActions();
   const rootIds = useFormState(model, selectRootIds);
   const anyHidden = useFormState(model, (s) =>
     selectHasHiddenFields(s, metadata),
   );
-  if (creating && !anyExpanded && !anyHidden) return null;
+  if (creating && !anyExpanded && !anyHidden && !arranged) return null;
   return (
     <Menu
       align="end"
@@ -171,6 +175,13 @@ function FormActionsMenu(props: {
             onClick={() => setShowHiddenFields(true)}
           />
         ))}
+      {arranged && (
+        <MenuItem
+          icon={Icons.Revert}
+          label="Reset arrangement"
+          onClick={() => resetFieldArrangement(table)}
+        />
+      )}
       {!creating && (
         <MenuItem
           icon={Icons.Column}
@@ -433,7 +444,8 @@ function PanelForm(props: {
         // afresh: as the database holds it, in a form of its own.
         onCreated: (key) => stores.app.actions.recordCreated(tabId, table, key),
         schemaJson,
-        fieldMetadata: () => stores.app.store.getState().fieldMetadata.data,
+        fieldMetadata: () =>
+          selectEffectiveFieldMetadata(stores.app.store.getState()),
         prelude: () => selectPreludeText(stores.app.store.getState()),
         expansion: stores.recordExpansion,
         contextualQueries: {

@@ -159,7 +159,7 @@ for (const colorScheme of SCHEMES) {
       "data-structure/computed-columns",
       colorScheme,
     );
-    await scrollToTop(row(stage, "first_play Computed"));
+    await scrollToTop(row(stage, "main_artists Computed"));
     await expect(row(stage, "last_play Computed")).toContainText("Built-in");
     await expect(row(stage, "year Computed")).toContainText("Customized");
     await expect(stage.getByLabel("Expression of last_play")).toHaveText(
@@ -601,11 +601,14 @@ test("the arrow keys move between rows, and open and close them", async ({
   await expect(row(stage, "Fields")).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
+  // The first field in the app's order (`id` is hidden), then the next.
+  await expect(row(stage, "main_artists Computed")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   // A column has nothing to open, so Right leaves it where it is.
-  const id = row(stage, "id Column UUID");
-  await expect(id).toBeFocused();
+  const title = row(stage, "title Column VARCHAR");
+  await expect(title).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(id).toBeFocused();
+  await expect(title).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(row(stage, "Fields")).toBeFocused();
   await page.keyboard.press("ArrowLeft");
@@ -747,15 +750,46 @@ async function calls(page: Page, method: string) {
   );
 }
 
+test("Reset arrangement puts a table's fields back in the app's order", async ({
+  page,
+}) => {
+  const stage = await openStory(
+    page,
+    "data-structure/fields-arranged",
+    "light",
+  );
+  const reset = row(stage, "Fields").getByRole("button", {
+    name: "Reset arrangement",
+  });
+  // The first of the fields listed under "Fields".
+  const first = stage
+    .locator('[data-item-id*="/fields/"] [data-tree-item]')
+    .first();
+  await expect(first).toContainText("file");
+
+  await reset.click();
+  await expect
+    .poll(() => calls(page, "metadata.field.reset_order"))
+    .toEqual([
+      {
+        method: "metadata.field.reset_order",
+        params: { schemaName: "main", tableName: "track" },
+      },
+    ]);
+  // The app's order, `title` first, and nothing arranged left to reset.
+  await expect(first).toContainText("title");
+  await expect(reset).toHaveCount(0);
+});
+
 test("a field's context menu hides it, and brings it back", async ({
   page,
 }) => {
   const stage = await openStory(page, "data-structure/add-field", "light");
   const fields = row(stage, "Fields");
   const showHidden = fields.getByRole("button", { name: "Show hidden fields" });
-  // Nothing hidden, nothing to show.
-  await expect(row(stage, "Fields 21 fields")).toBeVisible();
-  await expect(showHidden).toHaveCount(0);
+  // The app hides six of a track's 21 fields (`id`, …).
+  await expect(row(stage, "Fields 15 fields")).toBeVisible();
+  await expect(showHidden).toHaveAttribute("aria-pressed", "false");
 
   const title = row(stage, "title Column");
   await title.click({ button: "right" });
@@ -782,10 +816,9 @@ test("a field's context menu hides it, and brings it back", async ({
         },
       },
     ]);
-  // It's gone from the list, and the toggle that shows it is there.
+  // It's gone from the list.
   await expect(title).toHaveCount(0);
-  await expect(row(stage, "Fields 20 fields")).toBeVisible();
-  await expect(showHidden).toHaveAttribute("aria-pressed", "false");
+  await expect(row(stage, "Fields 14 fields")).toBeVisible();
 
   // Shown, it's listed faded.
   await showHidden.click();
@@ -796,11 +829,18 @@ test("a field's context menu hides it, and brings it back", async ({
   await title.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Un-hide field" }).click();
   await expect(title.locator(".opacity-60")).toHaveCount(0);
+  // Shown is what the app has it, so the user's say goes back to the app.
   await expect
-    .poll(async () => (await calls(page, "metadata.field.set_visible")).length)
-    .toBe(2);
-  // With nothing hidden, there's nothing for the toggle to show.
-  await expect(showHidden).toHaveCount(0);
+    .poll(async () => (await calls(page, "metadata.field.set_visible"))[1])
+    .toEqual({
+      method: "metadata.field.set_visible",
+      params: {
+        schemaName: "main",
+        tableName: "track",
+        field: { columnName: "title" },
+        visible: null,
+      },
+    });
 });
 
 test("a contextual query's context menu renames it, and removes it", async ({
@@ -855,7 +895,7 @@ test("Add field adds a contextual query, and opens it on its filter", async ({
 }) => {
   const stage = await openStory(page, "data-structure/add-field", "light");
   // From a closed "Fields": adding opens it, since that's where the query goes.
-  const fields = row(stage, "Fields 21 fields");
+  const fields = row(stage, "Fields 15 fields");
   await fields.click();
   await expect(fields).toHaveAttribute("aria-expanded", "false");
   await row(stage, "Fields").getByRole("button", { name: "Add field" }).click();
@@ -874,7 +914,7 @@ test("Add field adds a contextual query, and opens it on its filter", async ({
 
   const added = row(stage, "credits by role Query");
   await expect(added).toHaveAttribute("aria-expanded", "true");
-  await expect(row(stage, "Fields 22 fields")).toBeVisible();
+  await expect(row(stage, "Fields 16 fields")).toBeVisible();
   // The filter is guessed from the schema's links, and has the caret.
   const filter = stage.getByLabel("Filter of credits by role");
   await expect(filter).toContainText("track.id:@id");
@@ -890,7 +930,7 @@ test("Add field adds a computed column, and opens it on its expression", async (
   const stage = await openStory(page, "data-structure/add-field", "light");
   // From a closed "Fields": adding opens it, since that's where the column
   // goes.
-  const fields = row(stage, "Fields 21 fields");
+  const fields = row(stage, "Fields 15 fields");
   await fields.click();
   await expect(fields).toHaveAttribute("aria-expanded", "false");
   await row(stage, "Fields").getByRole("button", { name: "Add field" }).click();
@@ -905,7 +945,7 @@ test("Add field adds a computed column, and opens it on its expression", async (
 
   const added = row(stage, "release_decade Computed");
   await expect(added).toHaveAttribute("aria-expanded", "true");
-  await expect(row(stage, "Fields 22 fields")).toBeVisible();
+  await expect(row(stage, "Fields 16 fields")).toBeVisible();
   expect(await calls(page, "metadata.computed_column.set")).toEqual([
     {
       method: "metadata.computed_column.set",

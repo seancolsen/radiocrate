@@ -112,10 +112,19 @@ export type FieldMetadataRow = {
 /**
  * The schema of the table, by name: `main` for the app's own tables.
  */
-schemaName: string, tableName: string, field: FieldRef, visible: boolean, order: number | null, 
+schemaName: string, tableName: string, field: FieldRef, 
+/**
+ * `None` is the app's: visible, unless a built-in hides the field.
+ */
+visible: boolean | null, 
+/**
+ * A sort key. The user's keys are the table's order once any is set, and
+ * the app's are set aside.
+ */
+order: number | null, 
 /**
  * Querydown for the display section of the query behind the field's embedded
- * records. `None` goes by what the form generates.
+ * records. `None` goes by the app's, or by what the form generates.
  */
 display: string | null, 
 /**
@@ -127,7 +136,7 @@ export type MetadataFieldSetVisibleParams = {
 /**
  * The schema of the table, by name: `main` for the app's own tables.
  */
-schemaName: string, tableName: string, field: FieldRef, visible: boolean, };
+schemaName: string, tableName: string, field: FieldRef, visible: boolean | null, };
 
 export type FieldOrder = { field: FieldRef, order: number, };
 
@@ -136,6 +145,12 @@ export type MetadataFieldSetOrderParams = {
  * The schema of the table, by name: `main` for the app's own tables.
  */
 schemaName: string, tableName: string, orders: Array<FieldOrder>, };
+
+export type MetadataFieldResetOrderParams = { 
+/**
+ * The schema of the table, by name: `main` for the app's own tables.
+ */
+schemaName: string, tableName: string, };
 
 export type MetadataFieldSetDisplayParams = { 
 /**

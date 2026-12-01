@@ -29,6 +29,7 @@ import {
 } from "../../query/structure";
 import {
   FIXTURE_ATTACHMENT_SCHEMA_JSON,
+  FIXTURE_OWN_SCHEMA_JSON,
   FIXTURE_SCHEMA_JSON,
 } from "../../dev/recordFixture";
 import { PLAYLIST_SOURCE } from "../../dev/fixtures";
@@ -46,6 +47,7 @@ vi.mock("api-client", async (importOriginal) => {
     metadataFieldList: vi.fn(() => Promise.resolve([])),
     metadataFieldSetVisible: vi.fn(() => Promise.resolve(null)),
     metadataFieldSetOrder: vi.fn(() => Promise.resolve(null)),
+    metadataFieldResetOrder: vi.fn(() => Promise.resolve(null)),
     metadataFieldSetDisplay: vi.fn(() => Promise.resolve(null)),
     metadataFieldSetSorting: vi.fn(() => Promise.resolve(null)),
     metadataTableList: vi.fn(() => Promise.resolve([])),
@@ -155,6 +157,7 @@ import {
   metadataCustomComparisonSet,
   metadataFieldList,
   metadataFieldSetOrder,
+  metadataFieldResetOrder,
   metadataFieldSetDisplay,
   metadataFieldSetSorting,
   metadataFieldSetVisible,
@@ -199,7 +202,11 @@ import {
 import { buildResultFromArrow } from "../../query/result";
 import { rowEntry, type EntryWrites } from "../../query/playlistEntries";
 import { SETTINGS } from "../../state/settings";
-import { defaultFieldMetadata, fieldRefKey } from "../../query/fieldMetadata";
+import {
+  defaultFieldMetadata,
+  fieldRefKey,
+  orderFields,
+} from "../../query/fieldMetadata";
 import { fieldRef } from "../../query/recordForm";
 import {
   selectCanConvertToPlaylist,
@@ -218,7 +225,8 @@ import {
   selectSortApplied,
   selectComparisonExpression,
   selectComputedExpression,
-  selectFieldQuerydown,
+  selectFieldQuerydownOverride,
+  selectFieldsArranged,
   selectPrelude,
   selectTableMetadata,
   selectTableQuerydown,
@@ -5658,8 +5666,11 @@ describe("field metadata", () => {
     vi.mocked(metadataFieldSetOrder).mockClear();
     vi.mocked(metadataFieldSetDisplay).mockClear();
     vi.mocked(metadataFieldSetSorting).mockClear();
+    vi.mocked(metadataFieldResetOrder).mockClear();
     bundle = createAppStore(fakeEnv());
-    bundle.actions.setSchemaJson(FIXTURE_SCHEMA_JSON);
+    // With a table of the user's, `concert`, which the app has no built-ins
+    // for, beside the app's own, which it has.
+    bundle.actions.setSchemaJson(FIXTURE_OWN_SCHEMA_JSON);
   });
   afterEach(() => bundle.dispose());
   const state = () => bundle.store.getState();
@@ -5672,8 +5683,20 @@ describe("field metadata", () => {
   const TITLE: FieldRef = { columnName: "title" };
   const entry = (table: string, field: FieldRef) =>
     metadata(table)[fieldRefKey(field)];
-  const albumFields = () =>
-    defaultFields(state().schema.tables, "album", [], []).map(fieldRef);
+  /** The user's own row for `field`: what overrides the app's. */
+  const row = (table: string, field: FieldRef) =>
+    state().fieldMetadata.data[table]?.[fieldRefKey(field)];
+  const fieldsOf = (table: string) =>
+    defaultFields(
+      state().schema.tables,
+      table,
+      state().computedColumns.data,
+      [],
+    );
+  /** `table`'s fields, as the form lists them. */
+  const shown = (table: string) =>
+    orderFields(fieldsOf(table), metadata(table)).map(fieldRef);
+  const concertFields = () => fieldsOf("concert").map(fieldRef);
   /** Lets the queued writes reach the mocks. */
   const settle = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -5691,8 +5714,19 @@ describe("field metadata", () => {
     ]);
     await bundle.actions.loadFieldMetadata();
     expect(state().fieldMetadata.status).toBe("ready");
-    expect(metadata("track")).toEqual({
-      [fieldRefKey(TITLE)]: { ...fieldMeta(false, 2), display: "$a" },
+    expect(state().fieldMetadata.data).toEqual({
+      track: {
+        [fieldRefKey(TITLE)]: {
+          visible: false,
+          order: 2,
+          display: "$a",
+          sorting: null,
+        },
+      },
+    });
+    expect(entry("track", TITLE)).toEqual({
+      ...fieldMeta(false, 2),
+      display: "$a",
     });
   });
 
@@ -5705,9 +5739,9 @@ describe("field metadata", () => {
       const { setFieldQuerydown } = bundle.actions;
       setFieldQuerydown("track", TITLE, "display", "$a");
       setFieldQuerydown("track", TITLE, "display", "$a $b");
-      expect(selectFieldQuerydown(state(), "track", TITLE, "display")).toBe(
-        "$a $b",
-      );
+      expect(
+        selectFieldQuerydownOverride(state(), "track", TITLE, "display"),
+      ).toBe("$a $b");
       await vi.advanceTimersByTimeAsync(IDLE - 1);
       expect(metadataFieldSetDisplay).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
@@ -5724,8 +5758,9 @@ describe("field metadata", () => {
       bundle.actions.setFieldHidden("track", TITLE, true);
       bundle.actions.setFieldQuerydown("track", TITLE, "display", "$a");
       bundle.actions.setFieldQuerydown("track", TITLE, "sorting", "\\\\a");
-      expect(entry("track", TITLE)).toEqual({
-        ...fieldMeta(false, null),
+      expect(row("track", TITLE)).toEqual({
+        visible: false,
+        order: null,
         display: "$a",
         sorting: "\\\\a",
       });
@@ -5750,7 +5785,7 @@ describe("field metadata", () => {
       bundle.actions.setFieldQuerydown("track", TITLE, "display", "$a");
       bundle.actions.setFieldQuerydown("track", TITLE, "display", null);
       expect(
-        selectFieldQuerydown(state(), "track", TITLE, "display"),
+        selectFieldQuerydownOverride(state(), "track", TITLE, "display"),
       ).toBeNull();
       await vi.advanceTimersByTimeAsync(0);
       expect(metadataFieldSetDisplay).toHaveBeenCalledTimes(1);
@@ -5770,7 +5805,7 @@ describe("field metadata", () => {
       bundle.actions.flushFieldQuerydown("track", TITLE, "display");
       await vi.advanceTimersByTimeAsync(0);
       expect(
-        selectFieldQuerydown(state(), "track", TITLE, "display"),
+        selectFieldQuerydownOverride(state(), "track", TITLE, "display"),
       ).toBeNull();
       error.mockRestore();
     });
@@ -5781,13 +5816,21 @@ describe("field metadata", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await bundle.actions.loadFieldMetadata();
     expect(state().fieldMetadata.status).toBe("error");
-    expect(metadata("track")).toEqual({});
+    expect(state().fieldMetadata.data).toEqual({});
+    // The app's own are still in force.
+    expect(entry("track", { columnName: "id" })?.visible).toBe(false);
     error.mockRestore();
   });
 
   it("hides and un-hides a field at once, then writes it", async () => {
     bundle.actions.setFieldHidden("track", TITLE, true);
-    expect(entry("track", TITLE)).toEqual(fieldMeta(false, null));
+    expect(entry("track", TITLE)?.visible).toBe(false);
+    expect(row("track", TITLE)).toEqual({
+      visible: false,
+      order: null,
+      display: null,
+      sorting: null,
+    });
     await settle();
     expect(metadataFieldSetVisible).toHaveBeenLastCalledWith({
       schemaName: "main",
@@ -5796,19 +5839,49 @@ describe("field metadata", () => {
       visible: false,
     });
 
+    // Shown is what the app has it, so the row says nothing, and goes.
     bundle.actions.setFieldHidden("track", TITLE, false);
-    expect(entry("track", TITLE)).toEqual(fieldMeta(true, null));
+    expect(entry("track", TITLE)?.visible).toBe(true);
+    expect(row("track", TITLE)).toBeUndefined();
     await settle();
     expect(metadataFieldSetVisible).toHaveBeenLastCalledWith({
       schemaName: "main",
       tableName: "track",
       field: TITLE,
+      visible: null,
+    });
+  });
+
+  it("un-hides a field the app hides, and gives it back to the app", async () => {
+    const ID: FieldRef = { columnName: "id" };
+    expect(entry("track", ID)?.visible).toBe(false);
+    bundle.actions.setFieldHidden("track", ID, false);
+    expect(entry("track", ID)?.visible).toBe(true);
+    expect(row("track", ID)?.visible).toBe(true);
+    await settle();
+    expect(metadataFieldSetVisible).toHaveBeenLastCalledWith({
+      schemaName: "main",
+      tableName: "track",
+      field: ID,
       visible: true,
+    });
+
+    bundle.actions.setFieldHidden("track", ID, true);
+    expect(entry("track", ID)?.visible).toBe(false);
+    expect(row("track", ID)).toBeUndefined();
+    await settle();
+    expect(metadataFieldSetVisible).toHaveBeenLastCalledWith({
+      schemaName: "main",
+      tableName: "track",
+      field: ID,
+      visible: null,
     });
   });
 
   it("writes a multi-record field as the link it stands for", async () => {
-    const link = albumFields().find((field) => "multiLink" in field);
+    const link = fieldsOf("album")
+      .map(fieldRef)
+      .find((field) => "multiLink" in field);
     expect(link).toEqual({
       multiLink: { relatedTableName: "track", fkColumnName: "album" },
     });
@@ -5823,66 +5896,113 @@ describe("field metadata", () => {
     });
   });
 
-  it("stops showing hidden fields once none are left", () => {
-    bundle.actions.setFieldHidden("track", TITLE, true);
-    bundle.actions.setFieldHidden("album", TITLE, true);
+  it("keeps showing hidden fields while any is hidden, the app's included", () => {
+    bundle.actions.setFieldHidden("concert", { columnName: "venue" }, true);
     bundle.actions.setShowHiddenFields(true);
-
-    bundle.actions.setFieldHidden("track", TITLE, false);
+    bundle.actions.setFieldHidden("concert", { columnName: "venue" }, false);
+    // `track.id`, for one, is still hidden: the app hides it.
     expect(state().showHiddenFields).toBe(true);
-    bundle.actions.setFieldHidden("album", TITLE, false);
-    expect(state().showHiddenFields).toBe(false);
   });
 
   it("resequences the whole table on its first move", async () => {
-    const refs = albumFields();
+    const refs = concertFields();
     expect(refs.length).toBeGreaterThan(2);
     const [first, second] = refs;
 
-    expect(bundle.actions.moveField("album", second, undefined, first)).toBe(
+    expect(bundle.actions.moveField("concert", second, undefined, first)).toBe(
       true,
     );
     const expected = [second, first, ...refs.slice(2)];
     expected.forEach((field, i) =>
-      expect(entry("album", field)).toEqual(fieldMeta(true, i + 1)),
+      expect(entry("concert", field)).toEqual(fieldMeta(true, i + 1)),
     );
     await settle();
     expect(metadataFieldSetOrder).toHaveBeenLastCalledWith({
       schemaName: "main",
-      tableName: "album",
+      tableName: "concert",
       orders: expected.map((field, i) => ({ field, order: i + 1 })),
     });
   });
 
-  it("writes only the moved field once the table is sequenced", async () => {
-    const refs = albumFields();
-    const [first, second] = refs;
+  it("writes the app's order with the first move on one of its tables", async () => {
+    const before = shown("album");
+    expect(selectFieldsArranged(state(), "album")).toBe(false);
+    const [first, second] = before;
+    expect(bundle.actions.moveField("album", second, undefined, first)).toBe(
+      true,
+    );
+    // Only the field moved has moved.
+    expect(shown("album")).toEqual([second, first, ...before.slice(2)]);
+    expect(selectFieldsArranged(state(), "album")).toBe(true);
+    // Every field the app places has a key of the user's now, so a release
+    // that changes the app's can't reshuffle them.
+    const keyed = before.filter((f) => row("album", f)?.order != null);
+    expect(keyed).toEqual(before);
+    await settle();
+    expect(metadataFieldSetOrder).toHaveBeenCalledTimes(1);
+    const { orders } = vi.mocked(metadataFieldSetOrder).mock.calls[0][0];
+    expect(orders).toHaveLength(before.length);
+    // What's hidden stays the app's to say.
+    expect(row("album", { columnName: "id" })?.visible).toBeNull();
+    expect(entry("album", { columnName: "id" })?.visible).toBe(false);
+  });
+
+  it("puts the app's order back when the arrangement is reset", async () => {
+    const before = shown("album");
+    const [first, second] = before;
+    bundle.actions.setFieldHidden("album", second, true);
+    bundle.actions.setFieldQuerydown("album", first, "display", "$x");
     bundle.actions.moveField("album", second, undefined, first);
+    expect(shown("album")).not.toEqual(before);
+
+    bundle.actions.resetFieldArrangement("album");
+    expect(shown("album")).toEqual(before);
+    expect(selectFieldsArranged(state(), "album")).toBe(false);
+    // Only the rows with something else to say are left, and they still say it.
+    expect(Object.keys(state().fieldMetadata.data.album ?? {})).toHaveLength(2);
+    expect(entry("album", second)?.visible).toBe(false);
+    expect(entry("album", first)?.display).toBe("$x");
+    await settle();
+    expect(metadataFieldResetOrder).toHaveBeenCalledWith({
+      schemaName: "main",
+      tableName: "album",
+    });
+
+    // Nothing arranged, nothing to reset.
+    bundle.actions.resetFieldArrangement("album");
+    await settle();
+    expect(metadataFieldResetOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes only the moved field once the table is sequenced", async () => {
+    const refs = concertFields();
+    const [first, second] = refs;
+    bundle.actions.moveField("concert", second, undefined, first);
     await settle();
 
     // Back where it was: after `first`, which now holds 2, and before the third
     // field, which holds 3.
-    expect(bundle.actions.moveField("album", second, first, refs[2])).toBe(
+    expect(bundle.actions.moveField("concert", second, first, refs[2])).toBe(
       true,
     );
-    expect(entry("album", second).order).toBe(2.5);
+    expect(entry("concert", second).order).toBe(2.5);
     await settle();
     expect(metadataFieldSetOrder).toHaveBeenLastCalledWith({
       schemaName: "main",
-      tableName: "album",
+      tableName: "concert",
       orders: [{ field: second, order: 2.5 }],
     });
   });
 
   it("leaves a field's visibility alone when moving it", () => {
-    const [first, second] = albumFields();
-    bundle.actions.setFieldHidden("album", second, true);
-    bundle.actions.moveField("album", second, undefined, first);
-    expect(entry("album", second)).toEqual(fieldMeta(false, 1));
+    const [first, second] = concertFields();
+    bundle.actions.setFieldHidden("concert", second, true);
+    bundle.actions.moveField("concert", second, undefined, first);
+    expect(entry("concert", second)).toEqual(fieldMeta(false, 1));
   });
 
   it("writes nothing for a move that goes nowhere", async () => {
-    const [first, second, third] = albumFields();
+    const [first, second, third] = shown("album");
     expect(bundle.actions.moveField("album", second, first, third)).toBe(false);
     await settle();
     expect(metadataFieldSetOrder).not.toHaveBeenCalled();
@@ -5912,7 +6032,8 @@ describe("field metadata", () => {
     bundle.actions.setFieldHidden("track", TITLE, true);
     expect(entry("track", TITLE)?.visible).toBe(false);
     await settle();
-    expect(entry("track", TITLE)).toBeUndefined();
+    expect(row("track", TITLE)).toBeUndefined();
+    expect(entry("track", TITLE)?.visible).toBe(true);
     error.mockRestore();
   });
 });
@@ -5951,15 +6072,16 @@ describe("contextual queries", () => {
       },
     ]);
     const field: FieldRef = { contextualQuery: id };
-    const order = selectTableMetadata(state(), "artist")[fieldRefKey(field)]
-      ?.order;
-    const others = defaultFields(
-      state().schema.tables,
-      "artist",
-      [],
-      [],
-    ).length;
-    expect(order).toBe(others + 1);
+    const placed = orderFields(
+      defaultFields(
+        state().schema.tables,
+        "artist",
+        state().computedColumns.data,
+        queries(),
+      ),
+      selectTableMetadata(state(), "artist"),
+    ).map(fieldRef);
+    expect(placed.at(-1)).toEqual(field);
 
     await settle();
     expect(operations(0)).toEqual([
@@ -6495,8 +6617,6 @@ describe("computed columns", () => {
   /** Lets the queued writes reach the mocks. */
   const settle = () => new Promise((resolve) => setTimeout(resolve));
   const field = (name: string): FieldRef => ({ computedColumn: name });
-  const metadataOf = (table: string, name: string) =>
-    selectTableMetadata(state(), table)[fieldRefKey(field(name))];
 
   it("loads the user's rows", async () => {
     vi.mocked(metadataComputedColumnList).mockResolvedValueOnce([
@@ -6535,8 +6655,16 @@ describe("computed columns", () => {
         expression: "",
       },
     ]);
-    const others = defaultFields(state().schema.tables, "album", [], []).length;
-    expect(metadataOf("album", name)?.order).toBe(others + 1);
+    const placed = orderFields(
+      defaultFields(
+        state().schema.tables,
+        "album",
+        state().computedColumns.data,
+        [],
+      ),
+      selectTableMetadata(state(), "album"),
+    ).map(fieldRef);
+    expect(placed.at(-1)).toEqual({ computedColumn: name });
     // A second of the same name, and one named as a column is, are numbered.
     expect(bundle.actions.addComputedColumn("album", "release decade")).toBe(
       "release_decade_2",

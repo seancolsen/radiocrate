@@ -22,7 +22,7 @@ import type {
 } from "querydown-js";
 import type { ContextualQuery } from "../contextualQuery";
 import type { QueryDefinition, Section } from "../definition";
-import type { MetadataByTable } from "../fieldMetadata";
+import type { OverridesByTable } from "../fieldMetadata";
 import type { PageDefinition, PlaylistDefinition } from "../playlist";
 import type { SchemaTable } from "../schema";
 import type { TableSettingsByTable } from "../tableSettings";
@@ -69,7 +69,7 @@ export interface StructureWorld {
   presets: readonly Preset[];
   sources: readonly Pick<Source, "id" | "kind" | "name" | "definition">[];
   pages: readonly PlanPage[];
-  fieldMetadata: MetadataByTable;
+  fieldMetadata: OverridesByTable;
   contextualQueries: readonly ContextualQuery[];
 }
 

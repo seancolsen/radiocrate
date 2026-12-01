@@ -9,6 +9,8 @@ import {
   fieldMoveOrders,
   fieldRefKey,
   groupFieldMetadata,
+  isArranged,
+  materializeFieldOrders,
   orderFields,
   renameComputedField,
   withoutField,
@@ -428,5 +430,49 @@ describe("fieldMoveOrders", () => {
       { field: refs[0], order: 2 },
       { field: refs[1], order: 3 },
     ]);
+  });
+});
+
+describe("materializeFieldOrders", () => {
+  const refs = ["a", "b", "c", "d"].map(column);
+
+  it("writes every other field's key in force beside a move's", () => {
+    // The app places a, b and c; d has no place of its own.
+    const app = metadataOf({
+      a: fieldMeta(true, 1),
+      b: fieldMeta(false, 2),
+      c: fieldMeta(true, 3),
+    });
+    expect(materializeFieldOrders(refs, app, [placed("c", 1.5)])).toEqual([
+      placed("c", 1.5),
+      placed("a", 1),
+      placed("b", 2),
+    ]);
+  });
+
+  it("adds what a resequence left out, holding its key already", () => {
+    const app = metadataOf({ a: fieldMeta(true, 1), b: fieldMeta(true, 3) });
+    expect(
+      materializeFieldOrders(refs, app, [placed("b", 2), placed("c", 3)]),
+    ).toEqual([placed("b", 2), placed("c", 3), placed("a", 1)]);
+  });
+
+  it("writes nothing for nothing to write", () => {
+    expect(materializeFieldOrders(refs, ordered("a", "b"), [])).toEqual([]);
+  });
+});
+
+describe("isArranged", () => {
+  const row = (order: number | null) => ({
+    visible: false,
+    order,
+    display: null,
+    sorting: null,
+  });
+
+  it("is whether any of the user's rows holds a sort key", () => {
+    expect(isArranged(undefined)).toBe(false);
+    expect(isArranged({ a: row(null) })).toBe(false);
+    expect(isArranged({ a: row(null), b: row(0) })).toBe(true);
   });
 });

@@ -76,3 +76,29 @@ export function moveOrders<T>(
     orderOf(item) === i + 1 ? [] : [{ item, order: i + 1 }],
   );
 }
+
+/** `changes`, the sort keys a move writes on a list the user hasn't arranged
+ * yet, made whole: every other item that has a sort key in force (the app's)
+ * gets it written too, so the list is arranged from then on exactly as it was
+ * shown, with only the moved item in a new place. An arranged list's keys are
+ * all the user's, and a list's order is all or nothing: the user's keys, or
+ * the app's (see `fieldMetadata.ts`).
+ *
+ * Nothing to write stays nothing. Items with no key in force are left out:
+ * whatever `changes` didn't place lands after the rest, as it did. */
+export function materializeOrders<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  orderOf: (item: T) => number | null | undefined,
+  changes: readonly SortKeyChange<T>[],
+): SortKeyChange<T>[] {
+  if (changes.length === 0) return [];
+  const changed = new Set(changes.map(({ item }) => keyOf(item)));
+  const kept = items.flatMap((item) => {
+    const order = orderOf(item);
+    return changed.has(keyOf(item)) || order === null || order === undefined
+      ? []
+      : [{ item, order }];
+  });
+  return [...changes, ...kept];
+}

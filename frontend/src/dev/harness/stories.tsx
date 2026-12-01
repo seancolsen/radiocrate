@@ -997,7 +997,9 @@ const albumRecord = (n: number): RecordRef => ({
 
 /** An attachment-field story: the record editor on the albums `ns` names, in
  * the fixture where `album` has an attachment field, `cover`, holding each of
- * its states (`FIXTURE_ATTACHMENT_SCHEMA_JSON`). `before` sets up the stub
+ * its states (`FIXTURE_ATTACHMENT_SCHEMA_JSON`). The user has put `cover`
+ * first, where the stage shows it: a column of the user's own has no place in
+ * the app's order, which would leave it last. `before` sets up the stub
  * backend's answer to an upload, for the stories the test uploads in. */
 function attachmentEditor(ns: readonly number[], before?: () => void): Story {
   return {
@@ -1006,6 +1008,18 @@ function attachmentEditor(ns: readonly number[], before?: () => void): Story {
     frame: "flex",
     setup: (stores) => {
       before?.();
+      stores.app.store.setState((s) => {
+        s.fieldMetadata.data = {
+          album: {
+            [fieldRefKey({ columnName: "cover" })]: {
+              visible: null,
+              order: 0,
+              display: null,
+              sorting: null,
+            },
+          },
+        };
+      });
       stores.app.actions.setSchemaJson(FIXTURE_ATTACHMENT_SCHEMA_JSON);
       installRecordFixture(0);
       const id = openLemonade(stores);
@@ -2440,6 +2454,25 @@ export const STORIES: Record<string, Story> = {
   // "Add field" menu (which it opens, and shoots), a contextual query being
   // added, a field's context menu hiding it.
   "data-structure/add-field": dataStructure({ height: 420 }, TRACK_FIELDS),
+  // `track`'s fields as the user has arranged them: `file` first, and the rest
+  // after it in the form's own order, the app's order set aside.
+  "data-structure/fields-arranged": dataStructure(
+    { height: 420 },
+    TRACK_FIELDS,
+    (stores) =>
+      stores.app.store.setState((s) => {
+        s.fieldMetadata.data = {
+          track: {
+            [fieldRefKey({ columnName: "file" })]: {
+              visible: null,
+              order: 0,
+              display: null,
+              sorting: null,
+            },
+          },
+        };
+      }),
+  ),
   // A long way down a table's fields: the rows of everything they're within
   // stuck to the top of the page. (The scrolling is the test's.)
   "data-structure/sticky": dataStructure(

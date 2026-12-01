@@ -14,13 +14,13 @@ use api_schema::{
     FilterStrategy, FolderDeleteParams, FolderRenameParams, Keybinding, KeybindingDeleteParams,
     MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams,
     MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams,
-    MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams,
-    MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams,
-    MetadataTableSetVisibleParams, MultiLink, Placement, Preset, PresetBuiltInDefaultSetParams,
-    PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams,
-    Source, SourceArrangeParams, SourceFolder, SourceKind, SourceRecordPlayParams,
-    SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableOrder,
-    TableQuerydownSetting, TableSummary, Topic, TreeItemKind,
+    MetadataFieldResetOrderParams, MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams,
+    MetadataFieldSetSortingParams, MetadataFieldSetVisibleParams, MetadataTableSetOrderParams,
+    MetadataTableSetQuerydownParams, MetadataTableSetVisibleParams, MultiLink, Placement, Preset,
+    PresetBuiltInDefaultSetParams, PresetDeleteParams, PresetUpdateParams, QueryDeleteParams,
+    Setting, SettingDeleteParams, Source, SourceArrangeParams, SourceFolder, SourceKind,
+    SourceRecordPlayParams, SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow,
+    TableOrder, TableQuerydownSetting, TableSummary, Topic, TreeItemKind,
 };
 use axum::Json;
 use axum::extract::State;
@@ -313,6 +313,12 @@ fn dispatch_legacy(
             state.write_mut(origin, &[Topic::FieldMetadata], |conn| {
                 set_field_order(conn, &p.schema_name, &p.table_name, &p.orders)
                     .map(|()| Value::Null)
+            })
+        }
+        "metadata.field.reset_order" => {
+            let p: MetadataFieldResetOrderParams = from_params(params)?;
+            state.write_mut(origin, &[Topic::FieldMetadata], |conn| {
+                reset_field_order(conn, &p.schema_name, &p.table_name).map(|()| Value::Null)
             })
         }
         "metadata.field.set_display" => {
@@ -997,7 +1003,8 @@ pub(crate) fn field_ref_condition(field: &FieldRef) -> (&'static str, Vec<&str>)
 
 /// Creates the row of one field if it has none, or sets `column` on the one it has,
 /// leaving the rest of that row as it is. See migration 0010 on why the conflict has
-/// no target.
+/// no target. A row left overriding nothing, every column null, is deleted: a null
+/// column is "the app's" (migration 0027).
 fn upsert_field_metadata(
     conn: &Connection,
     schema_name: &str,
@@ -1017,17 +1024,33 @@ fn upsert_field_metadata(
     params.push(value);
     conn.execute(&sql, duckdb::params_from_iter(params))
         .map_err(|e| e.to_string())?;
+    let (condition, field_params) = field_ref_condition(field);
+    let mut params: Vec<&dyn duckdb::ToSql> = vec![&schema_name, &table_name];
+    params.extend(field_params.iter().map(|p| p as &dyn duckdb::ToSql));
+    conn.execute(
+        &format!(
+            "DELETE FROM metadata.field \
+             WHERE schema_name = ? AND table_name = ? AND {condition} AND {OVERRIDES_NOTHING}"
+        ),
+        duckdb::params_from_iter(params),
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
+/// The condition true of a row of `metadata.field` with nothing left to override.
+const OVERRIDES_NOTHING: &str =
+    "visible IS NULL AND \"order\" IS NULL AND display IS NULL AND sorting IS NULL";
+
 /// Sets one field's visibility, creating its row if this is the first thing
-/// customized about it. Leaves its `order` as it is.
+/// customized about it, or with `None`, gives it back to the app. Leaves its
+/// `order` as it is.
 fn set_field_visible(
     conn: &Connection,
     schema_name: &str,
     table_name: &str,
     field: &FieldRef,
-    visible: bool,
+    visible: Option<bool>,
 ) -> Result<(), String> {
     upsert_field_metadata(conn, schema_name, table_name, field, "visible", &visible)
 }
@@ -1051,6 +1074,32 @@ fn set_field_order(
             &entry.order,
         )?;
     }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Sets aside the user's arrangement of a table's fields: every sort key on it
+/// goes, so the app's order is in force again, and a row left overriding
+/// nothing goes with it. Leaves what's hidden and the embedded records' Querydown
+/// as they are.
+fn reset_field_order(
+    conn: &mut Connection,
+    schema_name: &str,
+    table_name: &str,
+) -> Result<(), String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "UPDATE metadata.field SET \"order\" = NULL WHERE schema_name = ? AND table_name = ?",
+        duckdb::params![schema_name, table_name],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        &format!(
+            "DELETE FROM metadata.field \
+             WHERE schema_name = ? AND table_name = ? AND {OVERRIDES_NOTHING}"
+        ),
+        duckdb::params![schema_name, table_name],
+    )
+    .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())
 }
 
@@ -1465,7 +1514,6 @@ mod tests {
         crate::db::migrate_through(&mut conn, u32::MAX);
         conn.execute_batch(
             "DELETE FROM metadata.\"table\";
-             DELETE FROM metadata.field;
              DELETE FROM metadata.contextual_query;
              DELETE FROM app.preset;
              DELETE FROM app.source;
@@ -1984,7 +2032,7 @@ mod tests {
     fn field_row(
         table_name: &str,
         field: FieldRef,
-        visible: bool,
+        visible: Option<bool>,
         order: Option<f64>,
     ) -> FieldMetadataRow {
         FieldMetadataRow {
@@ -2011,10 +2059,10 @@ mod tests {
     #[test]
     fn hiding_a_field_leaves_its_order_and_ordering_leaves_its_visibility() {
         let mut conn = setup();
-        set_field_visible(&conn, "main", "track", &column("genre"), false).unwrap();
+        set_field_visible(&conn, "main", "track", &column("genre"), Some(false)).unwrap();
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
-            vec![field_row("track", column("genre"), false, None)],
+            vec![field_row("track", column("genre"), Some(false), None)],
         );
 
         set_field_order(
@@ -2030,12 +2078,12 @@ mod tests {
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
             vec![
-                field_row("track", column("genre"), false, Some(1.0)),
-                field_row("track", column("title"), true, Some(2.0)),
+                field_row("track", column("genre"), Some(false), Some(1.0)),
+                field_row("track", column("title"), None, Some(2.0)),
             ],
         );
 
-        set_field_visible(&conn, "main", "track", &column("genre"), true).unwrap();
+        set_field_visible(&conn, "main", "track", &column("genre"), Some(true)).unwrap();
         set_field_order(
             &mut conn,
             "main",
@@ -2046,8 +2094,93 @@ mod tests {
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
             vec![
-                field_row("track", column("genre"), true, Some(1.0)),
-                field_row("track", column("title"), true, Some(0.5)),
+                field_row("track", column("genre"), Some(true), Some(1.0)),
+                field_row("track", column("title"), None, Some(0.5)),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_field_row_overriding_nothing_goes() {
+        let mut conn = setup();
+        let genre = column("genre");
+        // A row made only to move a field says nothing about whether it shows:
+        // that's the app's (migration 0027).
+        set_field_order(&mut conn, "main", "track", &[order_of(genre.clone(), 1.0)]).unwrap();
+        assert_eq!(
+            list_field_metadata(&conn).unwrap(),
+            vec![field_row("track", genre.clone(), None, Some(1.0))],
+        );
+
+        // Giving every column back to the app deletes the row.
+        set_field_visible(&conn, "main", "track", &genre, Some(true)).unwrap();
+        set_field_visible(&conn, "main", "track", &genre, None).unwrap();
+        upsert_field_metadata(&conn, "main", "track", &genre, "display", &Some("$x")).unwrap();
+        upsert_field_metadata(&conn, "main", "track", &genre, "display", &None::<String>).unwrap();
+        assert_eq!(
+            list_field_metadata(&conn).unwrap(),
+            vec![field_row("track", genre.clone(), None, Some(1.0))],
+        );
+        reset_field_order(&mut conn, "main", "track").unwrap();
+        assert_eq!(list_field_metadata(&conn).unwrap(), vec![]);
+
+        // A visibility of null alone makes no row at all.
+        set_field_visible(&conn, "main", "track", &genre, None).unwrap();
+        assert_eq!(list_field_metadata(&conn).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn resetting_a_tables_field_order_leaves_the_rest_alone() {
+        let mut conn = setup();
+        set_field_order(
+            &mut conn,
+            "main",
+            "track",
+            &[
+                order_of(column("genre"), 1.0),
+                order_of(column("title"), 2.0),
+            ],
+        )
+        .unwrap();
+        set_field_visible(&conn, "main", "track", &column("genre"), Some(false)).unwrap();
+        upsert_field_metadata(
+            &conn,
+            "main",
+            "track",
+            &column("title"),
+            "sorting",
+            &Some("\\\\x"),
+        )
+        .unwrap();
+        set_field_order(
+            &mut conn,
+            "main",
+            "album",
+            &[order_of(column("title"), 1.0)],
+        )
+        .unwrap();
+        set_field_order(
+            &mut conn,
+            "lastfm",
+            "track",
+            &[order_of(column("title"), 1.0)],
+        )
+        .unwrap();
+
+        reset_field_order(&mut conn, "main", "track").unwrap();
+        assert_eq!(
+            list_field_metadata(&conn).unwrap(),
+            vec![
+                FieldMetadataRow {
+                    schema_name: "lastfm".to_string(),
+                    ..field_row("track", column("title"), None, Some(1.0))
+                },
+                field_row("album", column("title"), None, Some(1.0)),
+                field_row("track", column("genre"), Some(false), None),
+                FieldMetadataRow {
+                    sorting: Some("\\\\x".to_string()),
+                    ..field_row("track", column("title"), None, None)
+                },
             ],
         );
     }
@@ -2059,7 +2192,7 @@ mod tests {
         let set = |column, value: Option<&str>| {
             upsert_field_metadata(&conn, "main", "track", &credits, column, &value).unwrap();
         };
-        set_field_visible(&conn, "main", "track", &credits, false).unwrap();
+        set_field_visible(&conn, "main", "track", &credits, Some(false)).unwrap();
 
         set("display", Some("$artist.name $role"));
         set("sorting", Some("\\\\role"));
@@ -2068,7 +2201,7 @@ mod tests {
             vec![FieldMetadataRow {
                 display: Some("$artist.name $role".to_string()),
                 sorting: Some("\\\\role".to_string()),
-                ..field_row("track", credits.clone(), false, None)
+                ..field_row("track", credits.clone(), Some(false), None)
             }],
         );
 
@@ -2078,7 +2211,7 @@ mod tests {
             list_field_metadata(&conn).unwrap(),
             vec![FieldMetadataRow {
                 sorting: Some("\\\\role".to_string()),
-                ..field_row("track", credits.clone(), false, None)
+                ..field_row("track", credits.clone(), Some(false), None)
             }],
         );
     }
@@ -2087,7 +2220,7 @@ mod tests {
     fn a_multi_link_field_round_trips_and_updates_in_place() {
         let mut conn = setup();
         let credits = multi_link("credit", "track");
-        set_field_visible(&conn, "main", "track", &credits, false).unwrap();
+        set_field_visible(&conn, "main", "track", &credits, Some(false)).unwrap();
         set_field_order(
             &mut conn,
             "main",
@@ -2095,10 +2228,10 @@ mod tests {
             &[order_of(credits.clone(), 3.0)],
         )
         .unwrap();
-        set_field_visible(&conn, "main", "track", &credits, true).unwrap();
+        set_field_visible(&conn, "main", "track", &credits, Some(true)).unwrap();
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
-            vec![field_row("track", credits, true, Some(3.0))],
+            vec![field_row("track", credits, Some(true), Some(3.0))],
         );
     }
 
@@ -2113,12 +2246,12 @@ mod tests {
             &[order_of(column("title"), 1.0), order_of(query.clone(), 2.0)],
         )
         .unwrap();
-        set_field_visible(&conn, "main", "track", &query, false).unwrap();
+        set_field_visible(&conn, "main", "track", &query, Some(false)).unwrap();
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
             vec![
-                field_row("track", column("title"), true, Some(1.0)),
-                field_row("track", query, false, Some(2.0)),
+                field_row("track", column("title"), None, Some(1.0)),
+                field_row("track", query, Some(false), Some(2.0)),
             ],
         );
     }
@@ -2139,8 +2272,8 @@ mod tests {
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
             vec![
-                field_row("track", column("title"), true, Some(4.0)),
-                field_row("track", multi_link("credit", "track"), true, Some(3.0)),
+                field_row("track", column("title"), None, Some(4.0)),
+                field_row("track", multi_link("credit", "track"), None, Some(3.0)),
             ],
         );
     }
@@ -2167,7 +2300,7 @@ mod tests {
                 column("{'related_table_name': credit, 'fk_column_name': track}"),
             ),
         ] {
-            set_field_visible(&conn, "main", table_name, &field, false).unwrap();
+            set_field_visible(&conn, "main", table_name, &field, Some(false)).unwrap();
         }
         assert_eq!(list_field_metadata(&conn).unwrap().len(), 11);
     }
@@ -2196,7 +2329,7 @@ mod tests {
         assert_eq!(params.orders[3].field, computed_column("last_play"));
 
         assert_eq!(
-            serde_json::to_value(field_row("a", multi_link("b", "c"), true, None)).unwrap(),
+            serde_json::to_value(field_row("a", multi_link("b", "c"), Some(true), None)).unwrap(),
             serde_json::json!({
                 "schemaName": "main",
                 "tableName": "a",
@@ -2394,7 +2527,14 @@ mod tests {
         let mut conn = setup();
         set_computed_column(&conn, &computed_row("track", "decade", Some("year / 10"))).unwrap();
         set_computed_column(&conn, &computed_row("album", "decade", Some("year / 10"))).unwrap();
-        set_field_visible(&conn, "main", "track", &computed_column("decade"), false).unwrap();
+        set_field_visible(
+            &conn,
+            "main",
+            "track",
+            &computed_column("decade"),
+            Some(false),
+        )
+        .unwrap();
         set_field_order(
             &mut conn,
             "main",
@@ -2404,8 +2544,15 @@ mod tests {
         .unwrap();
         // Neither another table's column of the name, nor a real column of it,
         // is the one renamed.
-        set_field_visible(&conn, "main", "album", &computed_column("decade"), false).unwrap();
-        set_field_visible(&conn, "main", "track", &column("decade"), false).unwrap();
+        set_field_visible(
+            &conn,
+            "main",
+            "album",
+            &computed_column("decade"),
+            Some(false),
+        )
+        .unwrap();
+        set_field_visible(&conn, "main", "track", &column("decade"), Some(false)).unwrap();
 
         in_transaction(&mut conn, |tx| {
             rename_computed_column(tx, "main", "track", "decade", "era")
@@ -2422,13 +2569,13 @@ mod tests {
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
             vec![
-                field_row("album", computed_column("decade"), false, None),
-                field_row("track", column("decade"), false, None),
-                field_row("track", computed_column("era"), false, Some(3.0)),
+                field_row("album", computed_column("decade"), Some(false), None),
+                field_row("track", column("decade"), Some(false), None),
+                field_row("track", computed_column("era"), Some(false), Some(3.0)),
             ],
         );
         // The renamed field still has the one row.
-        set_field_visible(&conn, "main", "track", &computed_column("era"), true).unwrap();
+        set_field_visible(&conn, "main", "track", &computed_column("era"), Some(true)).unwrap();
         assert_eq!(list_field_metadata(&conn).unwrap().len(), 3);
     }
 
@@ -2480,7 +2627,14 @@ mod tests {
         let mut conn = setup();
         set_computed_column(&conn, &computed_row("track", "decade", Some("a"))).unwrap();
         set_computed_column(&conn, &computed_row("track", "era", Some("b"))).unwrap();
-        set_field_visible(&conn, "main", "track", &computed_column("decade"), false).unwrap();
+        set_field_visible(
+            &conn,
+            "main",
+            "track",
+            &computed_column("decade"),
+            Some(false),
+        )
+        .unwrap();
 
         assert!(
             in_transaction(&mut conn, |tx| rename_computed_column(
@@ -2498,7 +2652,12 @@ mod tests {
         );
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
-            vec![field_row("track", computed_column("decade"), false, None)],
+            vec![field_row(
+                "track",
+                computed_column("decade"),
+                Some(false),
+                None
+            )],
         );
     }
 
@@ -2507,9 +2666,16 @@ mod tests {
         let mut conn = setup();
         set_computed_column(&conn, &computed_row("track", "decade", Some("a"))).unwrap();
         set_computed_column(&conn, &computed_row("track", "era", Some("b"))).unwrap();
-        set_field_visible(&conn, "main", "track", &computed_column("decade"), false).unwrap();
-        set_field_visible(&conn, "main", "track", &computed_column("era"), false).unwrap();
-        set_field_visible(&conn, "main", "track", &column("decade"), false).unwrap();
+        set_field_visible(
+            &conn,
+            "main",
+            "track",
+            &computed_column("decade"),
+            Some(false),
+        )
+        .unwrap();
+        set_field_visible(&conn, "main", "track", &computed_column("era"), Some(false)).unwrap();
+        set_field_visible(&conn, "main", "track", &column("decade"), Some(false)).unwrap();
 
         in_transaction(&mut conn, |tx| {
             delete_computed_column(tx, "main", "track", "decade")
@@ -2523,8 +2689,8 @@ mod tests {
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
             vec![
-                field_row("track", column("decade"), false, None),
-                field_row("track", computed_column("era"), false, None),
+                field_row("track", column("decade"), Some(false), None),
+                field_row("track", computed_column("era"), Some(false), None),
             ],
         );
     }
@@ -2689,10 +2855,10 @@ mod tests {
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
             vec![
-                field_row("album", computed_column("lastplay"), false, None),
-                field_row("track", column("lastplay"), false, None),
-                field_row("track", computed_column("firstplay"), false, None),
-                field_row("track", computed_column("last_play"), false, None),
+                field_row("album", computed_column("lastplay"), Some(false), None),
+                field_row("track", column("lastplay"), Some(false), None),
+                field_row("track", computed_column("firstplay"), Some(false), None),
+                field_row("track", computed_column("last_play"), Some(false), None),
             ],
         );
     }
@@ -2724,10 +2890,10 @@ mod tests {
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
             vec![
-                field_row("track", column("title"), false, None),
+                field_row("track", column("title"), Some(false), None),
                 FieldMetadataRow {
                     display: Some("$role".to_string()),
-                    ..field_row("track", multi_link("credit", "track"), true, None)
+                    ..field_row("track", multi_link("credit", "track"), Some(true), None)
                 },
             ],
         );
@@ -2750,7 +2916,7 @@ mod tests {
             vec![comparison_row("track", "tag", Some("#tag{name:@x}"))],
         );
         // The rebuilt tables still keep one row per field and per table.
-        set_field_visible(&conn, "main", "track", &column("title"), true).unwrap();
+        set_field_visible(&conn, "main", "track", &column("title"), Some(true)).unwrap();
         upsert_table_metadata(&conn, "main", "role", "visible", &true).unwrap();
         assert_eq!(list_field_metadata(&conn).unwrap().len(), 2);
         assert_eq!(list_table_metadata(&conn).unwrap().len(), 2);
@@ -2759,8 +2925,8 @@ mod tests {
     #[test]
     fn tables_of_one_name_in_two_schemas_are_customized_apart() {
         let mut conn = setup();
-        set_field_visible(&conn, "main", "artist", &column("name"), false).unwrap();
-        set_field_visible(&conn, "lastfm", "artist", &column("name"), true).unwrap();
+        set_field_visible(&conn, "main", "artist", &column("name"), Some(false)).unwrap();
+        set_field_visible(&conn, "lastfm", "artist", &column("name"), Some(true)).unwrap();
         upsert_table_metadata(&conn, "lastfm", "artist", "visible", &false).unwrap();
         set_table_order(
             &mut conn,
@@ -2777,7 +2943,14 @@ mod tests {
         };
         set_computed_column(&conn, &computed_row("artist", "tracks", Some("#track"))).unwrap();
         set_computed_column(&conn, &lastfm(computed_row("artist", "tracks", Some("0")))).unwrap();
-        set_field_visible(&conn, "lastfm", "artist", &computed_column("tracks"), false).unwrap();
+        set_field_visible(
+            &conn,
+            "lastfm",
+            "artist",
+            &computed_column("tracks"),
+            Some(false),
+        )
+        .unwrap();
         set_custom_comparison(
             &conn,
             &CustomComparisonRow {
@@ -2799,13 +2972,13 @@ mod tests {
             vec![
                 FieldMetadataRow {
                     schema_name: "lastfm".to_string(),
-                    ..field_row("artist", column("name"), true, None)
+                    ..field_row("artist", column("name"), Some(true), None)
                 },
                 FieldMetadataRow {
                     schema_name: "lastfm".to_string(),
-                    ..field_row("artist", computed_column("plays"), false, None)
+                    ..field_row("artist", computed_column("plays"), Some(false), None)
                 },
-                field_row("artist", column("name"), false, None),
+                field_row("artist", column("name"), Some(false), None),
             ],
         );
         assert_eq!(
@@ -2952,7 +3125,7 @@ mod tests {
         );
         assert_eq!(
             list_field_metadata(&conn).unwrap(),
-            vec![field_row("track", contextual_query(Q1), false, None)],
+            vec![field_row("track", contextual_query(Q1), Some(false), None)],
         );
         assert_eq!(
             list_table_metadata(&conn).unwrap(),
@@ -2964,7 +3137,9 @@ mod tests {
         );
         assert_eq!(list_custom_comparisons(&conn).unwrap().len(), 1);
         // The index, made anew around the renamed column, still keeps one row per field.
-        assert!(set_field_visible(&conn, "main", "track", &contextual_query(Q1), true).is_ok());
+        assert!(
+            set_field_visible(&conn, "main", "track", &contextual_query(Q1), Some(true)).is_ok()
+        );
         assert_eq!(count(&conn, "SELECT count(*) FROM metadata.field"), 1);
         assert_eq!(
             count(&conn, "SELECT count(*) FROM metadata.relationship"),
@@ -3006,8 +3181,8 @@ mod tests {
         // Migration 0020's customizations, and 0023's for the ignored albums,
         // every row of which the RPCs read back.
         assert_eq!(list_table_metadata(&conn).unwrap().len(), 12);
-        assert_eq!(list_field_metadata(&conn).unwrap().len(), 60);
-        // Presets are the frontend's built-ins now: none is seeded.
+        // Fields and presets are the frontend's built-ins now: none is seeded.
+        assert!(list_field_metadata(&conn).unwrap().is_empty());
         assert!(list_presets(&conn).unwrap().is_empty());
         assert_eq!(
             count(&conn, "SELECT count(*) FROM metadata.contextual_query"),
@@ -3313,6 +3488,11 @@ mod tests {
             (
                 "metadata.field.set_order",
                 json!({ "schemaName": "main", "tableName": "track", "orders": [{ "field": field, "order": 1.0 }] }),
+                vec![FieldMetadata],
+            ),
+            (
+                "metadata.field.reset_order",
+                json!({ "schemaName": "main", "tableName": "track" }),
                 vec![FieldMetadata],
             ),
             (

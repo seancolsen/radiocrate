@@ -48,6 +48,7 @@ const WRITE_TOPICS: Record<string, readonly Topic[]> = {
   "keybinding.delete": ["keybindings"],
   "metadata.field.set_visible": ["field-metadata"],
   "metadata.field.set_order": ["field-metadata"],
+  "metadata.field.reset_order": ["field-metadata"],
   "metadata.field.set_display": ["field-metadata"],
   "metadata.field.set_sorting": ["field-metadata"],
   "metadata.table.set_visible": ["table-settings"],

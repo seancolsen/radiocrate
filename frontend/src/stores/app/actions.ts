@@ -31,6 +31,7 @@ import {
   metadataCustomComparisonList,
   metadataCustomComparisonSet,
   metadataFieldList,
+  metadataFieldResetOrder,
   metadataFieldSetDisplay,
   metadataFieldSetOrder,
   metadataFieldSetSorting,
@@ -46,6 +47,7 @@ import {
   type DdlOperation,
   type DdlRewrite,
   type FieldMetadataRow,
+  type FieldOrder,
   type FieldRef,
   type LeftoverFolder,
   type DmlOperation,
@@ -311,16 +313,21 @@ import {
 import {
   anyFieldHidden,
   appendFieldOrders,
+  emptyFieldOverride,
   fieldMoveOrders,
   fieldRefKey,
-  defaultFieldMetadata,
   groupFieldMetadata,
+  isArranged,
+  isFieldHidden,
+  materializeFieldOrders,
+  overridesNothing,
   renameComputedField,
   withoutField,
   type EmbedSection,
-  type FieldMetadata,
-  type MetadataByTable,
+  type FieldOverride,
+  type OverridesByTable,
 } from "../../query/fieldMetadata";
+import { builtInField } from "../../query/builtIns/fields";
 import {
   anyTableHidden,
   defaultTableSettings,
@@ -413,6 +420,7 @@ import {
   selectTab,
   selectResultBase,
   selectTableMetadata,
+  selectEffectiveFieldMetadata,
   selectContextualQuery,
   selectTrackIdAt,
   selectGlobalSearchHits,
@@ -580,8 +588,14 @@ export interface AppActions extends TimelineActions {
     above: FieldRef | undefined,
     below: FieldRef | undefined,
   ) => boolean;
+  /** Puts a table's fields back in the app's order (or the form's default,
+   * for those the app doesn't place), setting aside the user's: every field's
+   * sort key goes. What's hidden stays hidden. Shows at once; the write
+   * follows. */
+  resetFieldArrangement: (table: string) => void;
   /** Sets the Querydown behind a part of a field's embedded records, for every
-   * record editor; null goes back to what the form generates. Shows at once. The
+   * record editor; null goes back to the app's (`builtIns/fields.ts`), or where
+   * it has none, to what the form generates. Shows at once. The
    * write waits for the app to go quiet, as a query's does — except null, which is
    * the user finishing, not a keystroke, and goes straight out. */
   setFieldQuerydown: (
@@ -4262,6 +4276,28 @@ export function createAppActions(
     });
     return fieldMetadataWrites;
   };
+  /** Sets columns of the user's row for `field` of `table`, in `s`: making the
+   * row if it has none, and deleting it once it overrides nothing, as the
+   * server does. */
+  const overrideField = (
+    s: Draft<AppState>,
+    table: string,
+    field: FieldRef,
+    patch: Partial<FieldOverride>,
+  ) => {
+    const fields = (s.fieldMetadata.data[table] ??= {});
+    const key = fieldRefKey(field);
+    const row = Object.assign(fields[key] ?? emptyFieldOverride(), patch);
+    if (overridesNothing(row)) delete fields[key];
+    else fields[key] = row;
+  };
+  /** Gives `orders`' fields of `table` their sort keys, in state. */
+  const placeFields = (table: string, orders: readonly FieldOrder[]) =>
+    set((s) => {
+      for (const { field, order } of orders) {
+        overrideField(s, table, field, { order });
+      }
+    });
   /** Every field of `table`'s form, by what metadata keys it on, in their
    * default order (`defaultFields`). */
   const tableFieldRefs = (s: AppState, table: string): FieldRef[] =>
@@ -4280,18 +4316,15 @@ export function createAppActions(
     field: FieldRef,
     after: Promise<unknown>,
   ) => {
-    const orders = appendFieldOrders(
-      tableFieldRefs(get(), table),
-      selectTableMetadata(get(), table),
-      field,
-    );
+    const s0 = get();
+    const refs = tableFieldRefs(s0, table);
+    const metadata = selectTableMetadata(s0, table);
+    let orders = appendFieldOrders(refs, metadata, field);
+    if (!isArranged(s0.fieldMetadata.data[table])) {
+      orders = materializeFieldOrders(refs, metadata, orders);
+    }
     if (orders.length === 0) return;
-    set((s) => {
-      const fields = (s.fieldMetadata.data[table] ??= {});
-      for (const { field: placed, order } of orders) {
-        (fields[fieldRefKey(placed)] ??= defaultFieldMetadata()).order = order;
-      }
-    });
+    placeFields(table, orders);
     void after.then(() =>
       writeFieldMetadata(() =>
         metadataFieldSetOrder({ ...tableRef(table), orders }),
@@ -4451,9 +4484,9 @@ export function createAppActions(
    * written kept as it's on screen. */
   const mergedFieldMetadata = (
     rows: readonly FieldMetadataRow[],
-  ): MetadataByTable => {
+  ): OverridesByTable => {
     const local = get().fieldMetadata.data;
-    const data: Record<string, Record<string, FieldMetadata>> = {
+    const data: Record<string, Record<string, FieldOverride>> = {
       ...groupFieldMetadata(rows),
     };
     for (const [table, fields] of Object.entries(local)) {
@@ -4462,7 +4495,7 @@ export function createAppActions(
           if (!saves.has(fieldQuerydownKey(table, key, section))) continue;
           const tableFields = (data[table] = { ...data[table] });
           tableFields[key] = {
-            ...(tableFields[key] ?? defaultFieldMetadata()),
+            ...(tableFields[key] ?? emptyFieldOverride()),
             [section]: entry[section],
           };
         }
@@ -5227,47 +5260,58 @@ export function createAppActions(
       }
     },
     setFieldHidden: (table, field, hidden) => {
+      // Where that's what the app has anyway, the user's row says nothing:
+      // a later release that changes the app's is then theirs too.
+      const appHides = builtInField(table, field)?.visible === false;
+      const visible = hidden === appHides ? null : !hidden;
       set((s) => {
-        const fields = (s.fieldMetadata.data[table] ??= {});
-        const entry = (fields[fieldRefKey(field)] ??= defaultFieldMetadata());
-        entry.visible = !hidden;
-        // With nothing left to show, the next field hidden should go away rather
-        // than stay up, dimmed, under a toggle the user has no reason to recall.
-        if (!anyFieldHidden(s.fieldMetadata.data)) s.showHiddenFields = false;
+        overrideField(s, table, field, { visible });
       });
+      // With nothing left to show, the next field hidden should go away rather
+      // than stay up, dimmed, under a toggle the user has no reason to recall.
+      if (
+        get().showHiddenFields &&
+        !anyFieldHidden(selectEffectiveFieldMetadata(get()))
+      ) {
+        set((s) => {
+          s.showHiddenFields = false;
+        });
+      }
       writeFieldMetadata(() =>
-        metadataFieldSetVisible({
-          ...tableRef(table),
-          field,
-          visible: !hidden,
-        }),
+        metadataFieldSetVisible({ ...tableRef(table), field, visible }),
       );
     },
     moveField: (table, field, above, below) => {
       const s0 = get();
-      const orders = fieldMoveOrders(
-        tableFieldRefs(s0, table),
-        selectTableMetadata(s0, table),
-        field,
-        above,
-        below,
-      );
+      const refs = tableFieldRefs(s0, table);
+      const metadata = selectTableMetadata(s0, table);
+      let orders = fieldMoveOrders(refs, metadata, field, above, below);
+      // The first move on a table the user hasn't arranged writes the app's
+      // order as well, which is theirs from then on.
+      if (!isArranged(s0.fieldMetadata.data[table])) {
+        orders = materializeFieldOrders(refs, metadata, orders);
+      }
       if (orders.length === 0) return false;
-      set((s) => {
-        const fields = (s.fieldMetadata.data[table] ??= {});
-        for (const { field: moved, order } of orders) {
-          (fields[fieldRefKey(moved)] ??= defaultFieldMetadata()).order = order;
-        }
-      });
+      placeFields(table, orders);
       writeFieldMetadata(() =>
         metadataFieldSetOrder({ ...tableRef(table), orders }),
       );
       return true;
     },
+    resetFieldArrangement: (table) => {
+      if (!isArranged(get().fieldMetadata.data[table])) return;
+      set((s) => {
+        const fields = s.fieldMetadata.data[table] ?? {};
+        for (const [key, row] of Object.entries(fields)) {
+          row.order = null;
+          if (overridesNothing(row)) delete fields[key];
+        }
+      });
+      writeFieldMetadata(() => metadataFieldResetOrder(tableRef(table)));
+    },
     setFieldQuerydown: (table, field, section, text) => {
       set((s) => {
-        const fields = (s.fieldMetadata.data[table] ??= {});
-        (fields[fieldRefKey(field)] ??= defaultFieldMetadata())[section] = text;
+        overrideField(s, table, field, { [section]: text });
       });
       const key = fieldQuerydownSaveKey(table, field, section);
       saves.defer(key, () =>
@@ -7389,10 +7433,10 @@ export function createAppActions(
         } else if ("computedColumn" in reveal) {
           path = computedColumnPath(reveal.table, reveal.computedColumn);
           // Hidden, its row wouldn't be there to open.
-          const hidden =
-            s.fieldMetadata.data[reveal.table]?.[
-              fieldRefKey({ computedColumn: reveal.computedColumn })
-            ]?.visible === false;
+          const hidden = isFieldHidden(
+            selectTableMetadata(get(), reveal.table),
+            { computedColumn: reveal.computedColumn },
+          );
           if (hidden) s.showHiddenFields = true;
         } else if ("comparison" in reveal) {
           path = comparisonPath(reveal.table, reveal.comparison);

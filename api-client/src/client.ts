@@ -2,7 +2,7 @@
 // Source of truth: the `api-schema` Rust crate. Re-run the command after
 // changing it, and commit the result.
 
-import type { AppVersion, BuiltInPresetDefault, CollectionLeftoverFoldersParams, ComputedColumnRow, CustomComparisonRow, DdlParams, DmlRequest, DmlResult, FieldMetadataRow, FolderDeleteParams, FolderRenameParams, Keybinding, KeybindingDeleteParams, LeftoverFolder, MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams, MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams, MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams, MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams, MetadataTableSetVisibleParams, Preset, PresetBuiltInDefaultSetParams, PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams, Source, SourceArrangeParams, SourceFolder, SourceRecordPlayParams, SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableSummary } from "./types";
+import type { AppVersion, BuiltInPresetDefault, CollectionLeftoverFoldersParams, ComputedColumnRow, CustomComparisonRow, DdlParams, DmlRequest, DmlResult, FieldMetadataRow, FolderDeleteParams, FolderRenameParams, Keybinding, KeybindingDeleteParams, LeftoverFolder, MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams, MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams, MetadataFieldResetOrderParams, MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams, MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams, MetadataTableSetVisibleParams, Preset, PresetBuiltInDefaultSetParams, PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams, Source, SourceArrangeParams, SourceFolder, SourceRecordPlayParams, SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableSummary } from "./types";
 import { handleAuthRedirect, httpError, rpcCall, trackRequest } from "./rpc";
 
 export async function sourceList(): Promise<Source[]> {
@@ -107,6 +107,10 @@ export async function metadataFieldSetVisible(params: MetadataFieldSetVisiblePar
 
 export async function metadataFieldSetOrder(params: MetadataFieldSetOrderParams): Promise<null> {
   return (await rpcCall("metadata.field.set_order", params)) as null;
+}
+
+export async function metadataFieldResetOrder(params: MetadataFieldResetOrderParams): Promise<null> {
+  return (await rpcCall("metadata.field.reset_order", params)) as null;
 }
 
 export async function metadataFieldSetDisplay(params: MetadataFieldSetDisplayParams): Promise<null> {

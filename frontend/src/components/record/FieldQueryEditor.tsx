@@ -23,6 +23,7 @@ import {
   sectionNoun,
   type Section,
 } from "../../query/definition";
+import { builtInFieldQuerydown } from "../../query/builtIns/fields";
 import { defaultEmbedSections, embedSpec } from "../../query/embeddedRecord";
 import {
   EMBED_PARTS,
@@ -39,7 +40,7 @@ import { sectionGrammar } from "../../editor/querydownEditor";
 import { listedTables } from "../../query/tableSettings";
 import {
   selectContextualQuery,
-  selectFieldQuerydown,
+  selectFieldQuerydownOverride,
   selectPreludeText,
 } from "../../stores/app";
 import { useApp, useAppActions } from "../../stores/react";
@@ -183,7 +184,9 @@ const ContextQuerySource = forwardRef<
 });
 
 /** A related-records or linked-record field's sections: the Querydown behind
- * its embedded records, from the field's metadata or generated. */
+ * its embedded records, the user's from the field's metadata, else the app's
+ * (`builtIns/fields.ts`), else generated. "Restore default" sets the user's
+ * aside. */
 const EmbedQuerySource = forwardRef<
   HTMLElement,
   SourceProps<MultiRecordField | ScalarLinkField>
@@ -196,7 +199,11 @@ const EmbedQuerySource = forwardRef<
     : sections[0];
   const part = EMBED_PARTS[section === "sort" ? "sort" : "display"];
   const ref = useMemo(() => fieldRef(field), [field]);
-  const stored = useApp((s) => selectFieldQuerydown(s, table, ref, part));
+  // The user's own, which sets the app's aside, if they've written any.
+  const stored = useApp((s) =>
+    selectFieldQuerydownOverride(s, table, ref, part),
+  );
+  const builtIn = builtInFieldQuerydown(table, ref, part);
   // A field's records can be in any schema (a track's playlist tracks).
   const tables = useApp((s) => s.schema.allTables);
   const generated = useMemo(() => {
@@ -226,7 +233,7 @@ const EmbedQuerySource = forwardRef<
       section={section}
       base={field.table}
       definitions={prelude}
-      text={stored ?? generated[part]}
+      text={stored ?? builtIn ?? generated[part]}
       onChange={(text) => setFieldQuerydown(table, ref, part, text)}
       inputActions={
         <MenuItem
