@@ -76,7 +76,10 @@ function compileSections(
   sections: { filter: Mapped; sort: Mapped; display: Mapped },
 ): CompileResult {
   const definitions = preludeMapped(prelude);
+  // `compile_sections` never names the "prelude" section (only the analyzer
+  // does), but our definitions section is the prelude, so it maps there too.
   const texts: Record<QuerydownSection, Mapped> = {
+    prelude: definitions,
     definitions,
     conditions: sections.filter,
     sorting: sections.sort,
