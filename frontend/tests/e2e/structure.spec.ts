@@ -35,7 +35,7 @@ const FIELD = "track_number";
 /** Opens the record editor on the track titled `title`, from its row menu. */
 async function editTrack(app: App, page: Page, title: string): Promise<void> {
   await (await app.grid.row(title)).openMenu();
-  await page.getByRole("menuitem", { name: "Edit track" }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const editor = editorPanel(page);
   await expect(editor.getByRole("heading")).toHaveText("Edit track");
   await expect(editor.getByText(title, { exact: true })).toBeVisible();

@@ -29,6 +29,7 @@ import AboutModal from "./components/AboutModal";
 import SchemaDialogs from "./components/SchemaDialogs";
 import StructureChangeModal from "./components/StructureChangeModal";
 import AddToPlaylistModal from "./components/AddToPlaylistModal";
+import RateModal from "./components/RateModal";
 import DeleteConfirmModal from "./components/DeleteConfirmModal";
 import RecordDeleteModal from "./components/RecordDeleteModal";
 import ExportDataModal from "./components/ExportDataModal";
@@ -279,9 +280,12 @@ export default function App(): JSX.Element {
       {/* Raised from a query page's actions menu or from the explorer, whose
           query need not be open. */}
       <DeleteConfirmModal />
-      {/* Raised from a result row's menu, on any page of tracks. */}
+      {/* Raised by a track's actions (`record/actions.ts`), wherever they're
+          offered. */}
       <AddToPlaylistModal />
-      {/* Raised from a result row's menu, on the records its rows identify. */}
+      <RateModal />
+      {/* Raised by the "Delete" action, on a result row's records or the
+          record editor's. */}
       <RecordDeleteModal />
       <ExportDataModal />
       {/* Raised from the now-playing bar's menu, in whose place it stands. */}

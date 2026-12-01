@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useState, type JSX } from "react";
 import { Icons } from "../icons";
-import { ratingLabel } from "../query/ratings";
-import { deleteTitle } from "../record/deleteText";
 import {
   fetchCreditedArtists,
   fetchTrackAlbumIds,
   type CreditedArtist,
 } from "../query/relatedRecords";
+import { listActions, recordIds, type ActionGroup } from "../record/actions";
 import {
   deletableGroup,
-  selectRatings,
   selectResultBase,
-  selectRatingsLoading,
-  trackIdsOfRows,
   type RecordGroup,
   type RecordRef,
 } from "../stores/app";
-import { useApp, useAppActions } from "../stores/react";
-import RecordNavigationItems from "./RecordNavigationItems";
+import { useApp } from "../stores/react";
+import RecordActionItems from "./RecordActionItems";
 import {
   MenuItem,
   MenuLoader,
@@ -29,18 +25,14 @@ import {
 /** A result row's context-menu body, over the records its rows identify (one
  * group per table — a track row joined to its album offers both):
  *
- * - what can be done *to* those records ({@link RecordActions}): one "Edit
- *   {table}" entry per table, then "Show album tracks" for albums, "Show
- *   artist tracks" and "Show artist albums" for artists, and "Rate track" for
- *   tracks;
- * - the queue's entries when the rows are tracks ({@link QueueActions}),
- *   "Add to playlist…" too, and "Remove from playlist" on a playlist's page;
- * - one "Delete {table}…" entry per table ({@link DeleteActions}), which
- *   raises the dialog that says what deleting those records takes;
+ * - the actions offered on those records (`record/actions.ts`): the custom
+ *   ones ("Play", "Queue", "Rate…" and "Add to playlist…" for tracks, "Show
+ *   tracks" for albums, …), then the common ones ("Edit", "Delete…") — each
+ *   naming its table when the rows carry more than one;
+ * - "Remove from playlist", on a playlist's page;
  * - the records they lead to ({@link RecordNavigation}): the artists credited
  *   on tracks or albums, and a track's album — each a submenu offering the
- *   same entries for *its* records, so the user can walk from record to
- *   record;
+ *   actions for *its* records, so the user can walk from record to record;
  * - the "Select multiple" entry that turns multi-select mode on.
  *
  * The same body backs the multi-select toolbar's actions menu, which acts on
@@ -52,52 +44,61 @@ export default function RowActionsMenu(props: {
   tabId: string;
   /** The rows' records, by table (see `recordGroupsForRows`). */
   groups: readonly RecordGroup[];
-  /** The rows themselves, when they're tracks: what the queue's entries act
-   * on. Omitted otherwise, which hides those entries. */
+  /** The rows themselves, when they're tracks: what the tracks' actions play,
+   * queue and add to a playlist from, so playback can carry on along them.
+   * Omitted otherwise, when those act on the tracks by id. */
   trackRows?: Iterable<number>;
-  /** Opens the "Add to playlist…" dialog for the rows' tracks. Omitted when
-   * the rows aren't tracks (no `trackIdColumn`), which hides the entry. */
-  onAddToPlaylist?: () => void;
   /** Removes the rows' entries from the playlist whose page they're on.
    * Omitted anywhere else, which hides the entry. */
   onRemoveFromPlaylist?: () => void;
   /** Omitted when multi-select mode is already on, which hides the entry. */
   onSelectMultiple?: () => void;
 }): JSX.Element {
-  const navigation = navigationFor(props.groups);
+  const { tabId, groups, trackRows } = props;
+  const base = useApp((s) => selectResultBase(s, tabId));
+  const rows = useMemo(
+    () => (trackRows ? [...trackRows].sort((a, b) => a - b) : undefined),
+    [trackRows],
+  );
+  const listing = useMemo(() => {
+    // The selection's commands act on these records: the one deleting
+    // records, on one table's of them.
+    const lead = deletableGroup(groups, base);
+    return listActions({
+      tabId,
+      place: "results",
+      groups: groups.map((group): ActionGroup => ({
+        ...group,
+        rows: group.table === "track" ? rows : undefined,
+        selection: group === lead ? "lead" : "member",
+      })),
+    });
+  }, [tabId, groups, base, rows]);
+  const navigation = navigationFor(groups);
+  const anyActions = listing.custom.length + listing.common.length > 0;
   return (
     <>
-      <RecordActions tabId={props.tabId} groups={props.groups} />
-      {props.trackRows && (
-        <QueueActions tabId={props.tabId} rows={props.trackRows} />
-      )}
-      {props.onAddToPlaylist && (
-        <MenuItem
-          icon={Icons.Playlist}
-          label="Add to playlist…"
-          onClick={props.onAddToPlaylist}
-        />
-      )}
+      <RecordActionItems listing={listing} />
       {props.onRemoveFromPlaylist && (
-        <MenuItem
-          icon={Icons.Delete}
-          label="Remove from playlist"
-          command="playlist.remove_selected_tracks"
-          onClick={props.onRemoveFromPlaylist}
-        />
+        <>
+          {anyActions && <MenuSeparator />}
+          <MenuItem
+            icon={Icons.Delete}
+            label="Remove from playlist"
+            command="playlist.remove_selected_tracks"
+            onClick={props.onRemoveFromPlaylist}
+          />
+        </>
       )}
-      <DeleteActions tabId={props.tabId} groups={props.groups} />
       {navigation.length > 0 && (
         <>
           <MenuSeparator />
-          <RecordNavigation tabId={props.tabId} navigation={navigation} />
+          <RecordNavigation tabId={tabId} navigation={navigation} />
         </>
       )}
       {props.onSelectMultiple && (
         <>
-          {(props.groups.length > 0 ||
-            props.onAddToPlaylist ||
-            props.onRemoveFromPlaylist) && <MenuSeparator />}
+          {(anyActions || props.onRemoveFromPlaylist) && <MenuSeparator />}
           <MenuItem
             icon={Icons.SelectMultiple}
             label="Select multiple"
@@ -109,178 +110,30 @@ export default function RowActionsMenu(props: {
   );
 }
 
-/** Everything {@link RowActionsMenu} offers for `groups` other than what's
- * tied to the rows themselves — the body of a submenu leading to records the
- * rows don't carry (an artist credited on a track, the track's album). */
+/** What {@link RowActionsMenu} offers for records the rows lead to rather
+ * than carry (an artist credited on a track, the track's album) — the body of
+ * the submenu leading to them: their actions, then the records *they* lead
+ * to. */
 function RecordMenu(props: {
   tabId: string;
   groups: readonly RecordGroup[];
 }): JSX.Element {
-  const navigation = navigationFor(props.groups);
+  const { tabId, groups } = props;
+  const listing = useMemo(
+    () => listActions({ tabId, place: "related", groups }),
+    [tabId, groups],
+  );
+  const navigation = navigationFor(groups);
   return (
     <>
-      <RecordActions tabId={props.tabId} groups={props.groups} />
+      <RecordActionItems listing={listing} />
       {navigation.length > 0 && (
         <>
           <MenuSeparator />
-          <RecordNavigation tabId={props.tabId} navigation={navigation} />
+          <RecordNavigation tabId={tabId} navigation={navigation} />
         </>
       )}
     </>
-  );
-}
-
-/** The entries acting on `groups`' records: editing them, opening related
- * records in a new tab, and rating tracks. */
-function RecordActions(props: {
-  tabId: string;
-  groups: readonly RecordGroup[];
-}): JSX.Element {
-  const { rateTracks, openRecordEditor } = useAppActions();
-  const { tabId, groups } = props;
-  const tracks = groups.find((group) => group.table === "track")?.records;
-  return (
-    <>
-      {groups.map((group) => (
-        <MenuItem
-          key={group.table}
-          icon={Icons.Edit}
-          label={`Edit ${group.table}`}
-          onClick={() => openRecordEditor(tabId, group.table, group.records)}
-        />
-      ))}
-      <RecordNavigationItems tabId={tabId} groups={groups} />
-      {tracks && <RateSubmenu onRate={(id) => rateTracks(tabId, tracks, id)} />}
-    </>
-  );
-}
-
-/** The entries deleting `groups`' records, one per table: "Delete track…" on
- * one record, "Delete 3 tracks…" on several. Each raises the "Delete records"
- * dialog, which deletes nothing until it's confirmed. They're the rows' own
- * entries only: the submenus leading to other records (a track's artists)
- * don't offer to delete those. The rows are the selection, so the entry for
- * the table `records.delete_selected` deletes from names that command. */
-function DeleteActions(props: {
-  tabId: string;
-  groups: readonly RecordGroup[];
-}): JSX.Element {
-  const { requestRecordDelete } = useAppActions();
-  const base = useApp((s) => selectResultBase(s, props.tabId));
-  const commanded = deletableGroup(props.groups, base);
-  return (
-    <>
-      {props.groups.map((group) => (
-        <MenuItem
-          key={group.table}
-          icon={Icons.Delete}
-          label={`${deleteTitle(group.table, group.records.length)}…`}
-          command={group === commanded ? "records.delete_selected" : undefined}
-          danger
-          onClick={() =>
-            requestRecordDelete(props.tabId, group.table, group.records)
-          }
-        />
-      ))}
-    </>
-  );
-}
-
-/** "1 track" or "3 tracks". */
-function tracksLabel(n: number): string {
-  return `${n.toLocaleString("en-US")} ${n === 1 ? "track" : "tracks"}`;
-}
-
-/** The queue's entries for the tracks of `rows`. With nothing else queued,
- * "Queue track"; otherwise a choice of "Queue track next", ahead of what's
- * queued, and "Queue after 5 queued tracks", behind it. And "Remove from
- * queue", when any of them is queued. */
-function QueueActions(props: {
-  tabId: string;
-  rows: Iterable<number>;
-}): JSX.Element | null {
-  const { queueRows, unqueueRows } = useAppActions();
-  const { tabId, rows } = props;
-  const result = useApp((s) => s.pages[tabId]?.result);
-  const lineage = useApp((s) => s.pages[tabId]?.lineage);
-  const queue = useApp((s) => s.queuedTracks);
-  const trackIds = useMemo(
-    () => trackIdsOfRows(result, lineage, rows),
-    [result, lineage, rows],
-  );
-  const queued = useMemo(() => {
-    const ids = new Set(queue.map((track) => track.id));
-    return trackIds.filter((id) => ids.has(id)).length;
-  }, [queue, trackIds]);
-  const count = trackIds.length;
-  if (count === 0) return null;
-  // What's queued besides these tracks, which is what they'd go before or
-  // after.
-  const others = queue.length - queued;
-  const tracks = count === 1 ? "track" : tracksLabel(count);
-  return (
-    <>
-      {others === 0 && queued < count && (
-        <MenuItem
-          icon={Icons.QueueLast}
-          label={`Queue ${tracks}`}
-          command="queue.add_selected"
-          onClick={() => queueRows(tabId, rows, "last")}
-        />
-      )}
-      {others > 0 && (
-        <>
-          <MenuItem
-            icon={Icons.QueueNext}
-            label={`Queue ${tracks} next`}
-            command="queue.add_selected_next"
-            onClick={() => queueRows(tabId, rows, "next")}
-          />
-          <MenuItem
-            icon={Icons.QueueLast}
-            label={`Queue ${count === 1 ? "" : `${tracks} `}after ${others} queued ${others === 1 ? "track" : "tracks"}`}
-            command="queue.add_selected"
-            onClick={() => queueRows(tabId, rows, "last")}
-          />
-        </>
-      )}
-      {queued > 0 && (
-        <MenuItem
-          icon={Icons.Unqueue}
-          label={
-            count === 1
-              ? "Remove from queue"
-              : `Remove ${tracksLabel(queued)} from queue`
-          }
-          command="queue.remove_selected"
-          onClick={() => unqueueRows(tabId, rows)}
-        />
-      )}
-    </>
-  );
-}
-
-/** "Rate track": the rating vocabulary, lowest value first — which loads the
- * first time a row menu or the selection's actions menu is raised (see
- * `loadRatings`), so it can still be on its way. */
-function RateSubmenu(props: {
-  onRate: (ratingId: string) => void;
-}): JSX.Element {
-  const ratings = useApp(selectRatings);
-  const loading = useApp(selectRatingsLoading);
-  return (
-    <MenuSubmenu icon={Icons.Rate} label="Rate track">
-      {ratings.map((rating) => (
-        <MenuItem
-          key={rating.id}
-          label={ratingLabel(rating)}
-          onClick={() => props.onRate(rating.id)}
-        />
-      ))}
-      {ratings.length === 0 && (
-        <MenuNote text={loading ? "Loading…" : "No ratings"} />
-      )}
-    </MenuSubmenu>
   );
 }
 
@@ -330,14 +183,6 @@ function RecordNavigation(props: {
 type Loaded<T> =
   { status: "loading" } | { status: "ready"; value: T } | { status: "error" };
 
-/** The `id`s of `records`, as the lookups take them. */
-function idsOf(records: readonly RecordRef[]): string[] {
-  return records.flatMap((record) => {
-    const id = record.key.find((k) => k.column === "id")?.value;
-    return id ? [id] : [];
-  });
-}
-
 /** Runs `load` on `records`' ids as the calling submenu opens (it's mounted
  * then), and again should they change. `load` has to be stable — a
  * module-level function. */
@@ -350,7 +195,7 @@ function useLookup<T>(
   useEffect(() => {
     if (schemaJson === undefined) return;
     let live = true;
-    load(idsOf(records), schemaJson).then(
+    load(recordIds(records), schemaJson).then(
       (value) => {
         if (live) setLoaded({ status: "ready", value });
       },

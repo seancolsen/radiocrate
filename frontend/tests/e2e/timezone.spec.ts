@@ -153,7 +153,7 @@ test.describe("a browser in America/New_York, a server in UTC", () => {
     await filterBy(page, "last_play:<1h");
     await expect.poll(() => titles(app)).toEqual(["Dreams"]);
     await (await app.grid.row("Dreams")).openMenu();
-    await page.getByRole("menuitem", { name: "Edit track" }).click();
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
     const editor = page.getByRole("complementary", { name: /^Edit / });
 
     // 12:00 and 11:30 UTC are 07:00 and 06:30 in New York.

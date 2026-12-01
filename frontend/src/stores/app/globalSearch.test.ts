@@ -207,7 +207,7 @@ describe("the global search", () => {
       s.queuedTracks = [{ id: "q1", sourceTabId: null, rowIndex: null }];
     });
     const track = state().globalSearch!.sections.track.hits[0];
-    bundle.actions.chooseGlobalSearchHit(track);
+    bundle.actions.chooseGlobalSearchHit(track, "track.play");
     expect(state().globalSearch).toBeNull();
     expect(state().currentTrack).toMatchObject({
       id: "track-0",
@@ -223,8 +223,29 @@ describe("the global search", () => {
     await type("air");
     bundle.actions.chooseGlobalSearchHit(
       state().globalSearch!.sections.track.hits[1],
+      "track.play",
     );
     expect(player?.queue).toEqual([]);
+  });
+
+  it("slides a track's actions out, and queues it after what's queued", async () => {
+    await type("air");
+    bundle.store.setState((s) => {
+      s.queuedTracks = [{ id: "q1", sourceTabId: null, rowIndex: null }];
+    });
+    const track = state().globalSearch!.sections.track.hits[0];
+    // A track can be played or queued, so taking it offers both.
+    bundle.actions.chooseGlobalSearchHit(track);
+    expect(state().globalSearch!.revealed).toBe("track-0");
+    expect(state().currentTrack).toBeNull();
+
+    bundle.actions.chooseGlobalSearchHit(track, "track.queue");
+    expect(state().globalSearch).toBeNull();
+    expect(state().currentTrack).toBeNull();
+    expect(state().queuedTracks).toEqual([
+      { id: "q1", sourceTabId: null, rowIndex: null },
+      { id: "track-0", sourceTabId: null, rowIndex: null },
+    ]);
   });
 
   it("opens an album onto its tracks", async () => {
@@ -238,7 +259,7 @@ describe("the global search", () => {
     expect(tab?.live.filter.custom).toContain("album-0");
   });
 
-  it("slides an artist's ways out, and takes one", async () => {
+  it("slides an artist's actions out, and takes one", async () => {
     await type("air");
     const artist = state().globalSearch!.sections.artist.hits[0];
     bundle.actions.chooseGlobalSearchHit(artist);
@@ -250,7 +271,7 @@ describe("the global search", () => {
     bundle.actions.moveGlobalSearchHighlight(1);
     expect(state().globalSearch!.revealed).toBeNull();
 
-    bundle.actions.chooseGlobalSearchHit(artist, "artist_albums");
+    bundle.actions.chooseGlobalSearchHit(artist, "artist.show_albums");
     expect(state().globalSearch).toBeNull();
     const tab = selectQueryTab(state(), state().activeTabId!);
     expect(tab?.live.base).toBe("album");

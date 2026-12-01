@@ -100,7 +100,7 @@ function RowMenuEntries(props: {
   tabId: string;
   rows: readonly number[];
 }): JSX.Element {
-  const { removeRows, requestAddToPlaylist, setMultiSelect } = useAppActions();
+  const { removeRows, setMultiSelect } = useAppActions();
   const { tabId, rows } = props;
   const result = useApp((s) => s.pages[tabId]?.result);
   const lineage = useApp((s) => s.pages[tabId]?.lineage);
@@ -108,7 +108,7 @@ function RowMenuEntries(props: {
     () => recordGroupsForRows(result, lineage, rows),
     [result, lineage, rows],
   );
-  // Rows that are tracks can be added to a playlist.
+  // Rows that are tracks are what their tracks' actions play from.
   const tracks = lineage?.trackIdColumn !== undefined;
   // A playlist's rows can be removed from it.
   const playlist = useApp((s) => selectPageTab(s, tabId)?.kind === "playlist");
@@ -118,9 +118,6 @@ function RowMenuEntries(props: {
       tabId={tabId}
       groups={groups}
       trackRows={tracks ? rows : undefined}
-      onAddToPlaylist={
-        tracks ? () => requestAddToPlaylist(tabId, rows) : undefined
-      }
       onRemoveFromPlaylist={
         playlist ? () => removeRows(tabId, rows) : undefined
       }
@@ -216,7 +213,6 @@ export default function QueryResults(props: { tabId: string }): JSX.Element {
     editSelectedRows,
     endRowDrag,
     hoverRowDrag,
-    loadRatings,
     runQuery,
     setResultsScroll,
     toggleQueuedRow,
@@ -332,13 +328,6 @@ export default function QueryResults(props: { tabId: string }): JSX.Element {
         state.pages[tabId]?.lineage?.trackIdColumn === undefined &&
         selectPageTab(state, tabId)?.kind !== "playlist";
       if (offersNothing && selectMultiSelect(state, tabId)) return;
-      // The rating vocabulary is fetched as the menu is raised, which is here
-      // — an event handler, so no effect has to chase the menu's open state.
-      // Whether the rows are tracks can still be on its way (the lineage
-      // lands after the rows, and the menu takes its entries up as it does),
-      // so it isn't asked first: the vocabulary is loaded once and kept, as
-      // the toolbar's actions menu does.
-      loadRatings();
       setRowMenu({ x, y, rows });
     };
 
@@ -567,7 +556,6 @@ export default function QueryResults(props: { tabId: string }): JSX.Element {
     editSelectedRows,
     endRowDrag,
     hoverRowDrag,
-    loadRatings,
     runQuery,
     setResultsScroll,
     toggleQueuedRow,

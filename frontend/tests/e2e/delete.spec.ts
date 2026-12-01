@@ -7,7 +7,7 @@ import { rpcAnswered, type App } from "./support/app";
 import { COLLECTION_DIR, E2E_NOW } from "./support/paths";
 import { definitionToStored } from "../../src/query/definition";
 
-// Deleting records from the results: a row's "Delete …" entry, the dialog
+// Deleting records from the results: a row's "Delete…" entry, the dialog
 // that says what else the deletion takes, and what's left in the database
 // once it's confirmed. Nothing in the database cascades, so every record that
 // goes was found by the dialog, and every one that stays was left by it.
@@ -39,15 +39,10 @@ async function choose(page: Page, name: string): Promise<void> {
 }
 
 /** Raises the dialog from the menu of the row with a cell reading `cell`,
- * through the entry named `entry`, and waits for its plan. */
-async function openDelete(
-  app: App,
-  page: Page,
-  cell: string,
-  entry: string,
-): Promise<void> {
+ * through its "Delete…" entry, and waits for its plan. */
+async function openDelete(app: App, page: Page, cell: string): Promise<void> {
   await (await app.grid.row(cell)).openMenu();
-  await page.getByRole("menuitem", { name: entry }).click();
+  await page.getByRole("menuitem", { name: "Delete…", exact: true }).click();
   await expect(deleteButton(page)).toBeEnabled();
 }
 
@@ -140,7 +135,7 @@ test("deleting a track takes what can't be kept without it, and remembers what e
   await openRows(app, "Tracks", 63);
 
   await test.step("the dialog lists what's tied to the track", async () => {
-    await openDelete(app, page, "Lovely Rita", "Delete track…");
+    await openDelete(app, page, "Lovely Rita");
     await look(page, "dialog");
     await expect(dialog(page)).toMatchAriaSnapshot({ name: "track.aria.yml" });
     // What must go with it isn't a choice. Its file is, and stays by default.
@@ -166,7 +161,7 @@ test("deleting a track takes what can't be kept without it, and remembers what e
   });
 
   await test.step("a choice is still made after a reload", async () => {
-    await openDelete(app, page, "Getting Better", "Delete track…");
+    await openDelete(app, page, "Getting Better");
     await choose(page, "Delete 1 file record");
     await dialog(page).getByRole("button", { name: "Close" }).click();
     await expect(dialog(page)).toBeHidden();
@@ -174,7 +169,7 @@ test("deleting a track takes what can't be kept without it, and remembers what e
     if ((await app.activeTabName()) !== "Tracks")
       await app.openSource("Tracks");
     await expect.poll(() => app.grid.rowCount()).toBe(62);
-    await openDelete(app, page, "Fixing a Hole", "Delete track…");
+    await openDelete(app, page, "Fixing a Hole");
     await expect(choice(page, "Delete 1 file record")).toBeChecked();
     await dialog(page).getByRole("button", { name: "Close" }).click();
     await expect(dialog(page)).toBeHidden();
@@ -201,7 +196,7 @@ test.describe("with a collection of its own", () => {
     await openRows(app, "Tracks", 63);
 
     await test.step("choosing the file offers its audio, checked", async () => {
-      await openDelete(app, page, "Getting Better", "Delete track…");
+      await openDelete(app, page, "Getting Better");
       await expect(audioChoice(page)).toHaveCount(0);
       await choose(page, "Delete 1 file record");
       await expect(
@@ -225,7 +220,7 @@ test.describe("with a collection of its own", () => {
     });
 
     await test.step("unchecked, the record goes and the audio stays", async () => {
-      await openDelete(app, page, "Fixing a Hole", "Delete track…");
+      await openDelete(app, page, "Fixing a Hole");
       // Both choices come up as they were left.
       await expect(choice(page, "Delete 1 file record")).toBeChecked();
       await dialog(page)
@@ -244,7 +239,7 @@ test.describe("with a collection of its own", () => {
       if ((await app.activeTabName()) !== "Tracks")
         await app.openSource("Tracks");
       await expect.poll(() => app.grid.rowCount()).toBe(61);
-      await openDelete(app, page, "Within You Without You", "Delete track…");
+      await openDelete(app, page, "Within You Without You");
       await expect(
         choice(page, "Delete the audio file from disk"),
       ).not.toBeChecked();
@@ -257,7 +252,7 @@ test.describe("with a collection of its own", () => {
 
     await test.step("audio that's already missing is no failure", async () => {
       fs.rmSync(lovely);
-      await openDelete(app, page, "Lovely Rita", "Delete track…");
+      await openDelete(app, page, "Lovely Rita");
       await expect(
         choice(page, "Delete the audio file from disk"),
       ).toBeChecked();
@@ -284,7 +279,7 @@ test.describe("with a collection of its own", () => {
     await openRows(app, "Albums", 6);
 
     await test.step("the folder is offered once its audio is to go", async () => {
-      await openDelete(app, page, "Rumours", "Delete album…");
+      await openDelete(app, page, "Rumours");
       await expect(choice(page, rest)).toHaveCount(0);
       await choose(page, "Delete 11 tracks");
       await choose(page, "Delete 11 file records");
@@ -361,7 +356,7 @@ test("deleting every track of two albums offers both albums as one choice, and t
   await openRows(app, "Tracks", 63);
 
   await test.step("one of an album's two tracks leaves it no orphan", async () => {
-    await openDelete(app, page, "Lovely Rita", "Delete track…");
+    await openDelete(app, page, "Lovely Rita");
     await expect(choice(page, /album/)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toBeHidden();
@@ -372,7 +367,7 @@ test("deleting every track of two albums offers both albums as one choice, and t
     for (const title of ["Getting Better", "Fixing a Hole"]) {
       await (await app.grid.row(title)).click({ modifiers: ["Control"] });
     }
-    await openDelete(app, page, "Fixing a Hole", "Delete 3 tracks…");
+    await openDelete(app, page, "Fixing a Hole");
     await expect(dialog(page).getByRole("heading")).toHaveText(
       "Delete 3 tracks",
     );
@@ -429,7 +424,7 @@ test("deleting an album keeps its tracks, or deletes them when that's chosen", a
   await openRows(app, "Albums", 6);
 
   await test.step("by default the tracks stay, with no album", async () => {
-    await openDelete(app, page, "Purple Rain", "Delete album…");
+    await openDelete(app, page, "Purple Rain");
     await expect(choice(page, "Delete 9 tracks")).not.toBeChecked();
     await expect(dialog(page)).toContainText(
       "Otherwise they’re kept, with no album.",
@@ -446,7 +441,7 @@ test("deleting an album keeps its tracks, or deletes them when that's chosen", a
   });
 
   await test.step("choosing the tracks brings in what's tied to them", async () => {
-    await openDelete(app, page, "Thriller", "Delete album…");
+    await openDelete(app, page, "Thriller");
     await choose(page, "Delete 9 tracks");
     await expect(choice(page, "Delete 10 credits")).toBeDisabled();
     await look(page, "album-with-tracks");
@@ -480,7 +475,7 @@ test("ignoring an album records it, with its main artists and the reason", async
   await openRows(app, "Albums", 6);
 
   await test.step("checking it asks why, and spares its main artist", async () => {
-    await openDelete(app, page, "Thriller", "Delete album…");
+    await openDelete(app, page, "Thriller");
     await choose(page, "Delete 9 tracks");
     await expect(choice(page, ignore)).not.toBeChecked();
     await expect(dialog(page).getByRole("textbox")).toHaveCount(0);
@@ -535,11 +530,11 @@ test("the record editor's actions menu deletes the record it's on", async ({
 }) => {
   await openRows(app, "Tracks", 63);
   await (await app.grid.row("Lovely Rita")).openMenu();
-  await page.getByRole("menuitem", { name: "Edit track" }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const editor = page.getByRole("complementary", { name: "Edit track" });
   await expect(editor.getByText("Lovely Rita", { exact: true })).toBeVisible();
   await editor.getByRole("button", { name: "Record actions" }).click();
-  await page.getByRole("menuitem", { name: "Delete track…" }).click();
+  await page.getByRole("menuitem", { name: "Delete…", exact: true }).click();
   await expect(deleteButton(page)).toBeEnabled();
   await confirmDelete(app, page);
   await expect(page.getByText("Deleted 1 track")).toBeVisible();
@@ -559,7 +554,7 @@ test("deleting a rating clears it from every track that had it", async ({
   await openRows(app, "Ratings", 4);
 
   await test.step("its tracks are kept, with no rating", async () => {
-    await openDelete(app, page, "Love", "Delete rating…");
+    await openDelete(app, page, "Love");
     await expect(choice(page, "Delete 17 tracks")).not.toBeChecked();
     await expect(dialog(page)).toContainText(
       "In all, 1 record will be deleted and 17 will be modified.",
@@ -574,9 +569,10 @@ test("deleting a rating clears it from every track that had it", async ({
   await test.step("and it's no longer one to rate a track with", async () => {
     await openRows(app, "Tracks", 63);
     await (await app.grid.row("Lovely Rita")).openMenu();
-    await page.getByRole("menuitem", { name: "Rate track" }).click();
-    await expect(page.getByRole("menuitem", { name: /Prefer/ })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: /Love/ })).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "Rate…" }).click();
+    const ratings = page.getByRole("dialog", { name: "Rate" });
+    await expect(ratings.getByRole("button", { name: /Prefer/ })).toBeVisible();
+    await expect(ratings.getByRole("button", { name: /Love/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
   });
 });
@@ -626,7 +622,7 @@ test("tables of the user's own are followed through the relationships they decla
 
   await test.step("a gig can't be kept without its track", async () => {
     await openRows(app, "Tracks", 63);
-    await openDelete(app, page, "Lovely Rita", "Delete track…");
+    await openDelete(app, page, "Lovely Rita");
     await expect(choice(page, "Delete 1 gig")).toBeChecked();
     await expect(choice(page, "Delete 1 gig")).toBeDisabled();
     await expect(dialog(page)).toContainText(
@@ -641,7 +637,7 @@ test("tables of the user's own are followed through the relationships they decla
 
   await test.step("a venue's gig is kept without it, by default", async () => {
     await openRows(app, "Venues", 2);
-    await openDelete(app, page, "The Roxy", "Delete venue…");
+    await openDelete(app, page, "The Roxy");
     await expect(choice(page, "Delete 1 gig")).not.toBeChecked();
     await expect(dialog(page)).toContainText(
       "Otherwise it’s kept, with no venue.",

@@ -705,7 +705,7 @@ export function selectPreset(s: AppState, id: string): Preset | undefined {
 export const selectSchemaReady = (s: AppState): boolean =>
   s.schema.json !== undefined;
 
-/** The rating vocabulary the "Rate track" submenu lists, in `value` order — a
+/** The rating vocabulary the "Rate" dialog lists, in `value` order — a
  * reference already in state, safe to subscribe to directly. Empty until
  * `loadRatings` has landed (and after a load that failed). */
 export const selectRatings = (s: AppState): readonly Rating[] => s.ratings.data;

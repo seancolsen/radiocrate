@@ -183,12 +183,14 @@ test("the toolbar's actions menu acts on the whole selection", async ({
   const menu = page.getByRole("menu");
   // The row menu's entries, minus the "Select multiple" that's already on.
   await expect(menu.getByRole("menuitem")).toHaveText([
+    "Queue track",
+    "Rate track…",
+    "Add track to playlist…",
+    "Show album tracks",
     "Edit track",
     "Edit album",
-    "Show album tracks",
-    "Rate track",
-    "Delete 2 tracks…",
-    "Delete 2 albums…",
+    "Delete track…",
+    "Delete album…",
     "Artists",
   ]);
 

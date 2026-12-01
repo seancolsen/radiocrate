@@ -525,7 +525,7 @@ test.describe("resizing by touch", () => {
     );
     await expect(page.locator("canvas[data-rows]")).toBeVisible();
     await page.mouse.click(120, 100, { button: "right" });
-    await page.getByRole("menuitem", { name: "Edit track" }).click();
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
     const editor = page.getByRole("complementary", { name: "Edit track" });
     await expect(editor).toBeVisible();
 

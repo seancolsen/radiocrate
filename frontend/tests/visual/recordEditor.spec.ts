@@ -112,10 +112,13 @@ test("a row's context menu offers one entry per table it identifies", async ({
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem")).toHaveText([
+    "Play track",
+    "Queue track",
+    "Rate track…",
+    "Add track to playlist…",
+    "Show album tracks",
     "Edit track",
     "Edit album",
-    "Show album tracks",
-    "Rate track",
     "Delete track…",
     "Delete album…",
     "Artists",
@@ -173,12 +176,13 @@ test("a menu raised before the lineage lands takes up its entries as it does", a
   // turns out to be.
   await landRows(page, true);
   await expect(menu.getByRole("menuitem")).toHaveText([
+    "Play track",
+    "Queue track",
+    "Rate track…",
+    "Add track to playlist…",
+    "Show album tracks",
     "Edit track",
     "Edit album",
-    "Show album tracks",
-    "Rate track",
-    "Queue track",
-    "Add to playlist…",
     "Delete track…",
     "Delete album…",
     "Artists",
@@ -209,19 +213,20 @@ test("in multi-select mode, rows the lineage hasn't landed for raise no menu", a
   await landRows(page, true);
   await rightClickRow(page);
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
+    "Play track",
+    "Queue track",
+    "Rate track…",
+    "Add track to playlist…",
+    "Show album tracks",
     "Edit track",
     "Edit album",
-    "Show album tracks",
-    "Rate track",
-    "Queue track",
-    "Add to playlist…",
     "Delete track…",
     "Delete album…",
     "Artists",
   ]);
 });
 
-test("the row menu rates a track through its submenu", async ({ page }) => {
+test("the row menu rates a track through its dialog", async ({ page }) => {
   await openGrid(page);
   // The DML the click sends, recorded on its way to `mockRpc`'s stand-in
   // answer (a later route handler runs first, and `fallback` hands over).
@@ -238,20 +243,19 @@ test("the row menu rates a track through its submenu", async ({ page }) => {
   });
 
   await rightClickRow(page);
-  const menu = page.getByRole("menu").first();
-  await menu.getByRole("menuitem", { name: "Rate track" }).click();
-  // One entry per record of the `rating` table, lowest value first — the
+  const menu = page.getByRole("menu");
+  await menu.getByRole("menuitem", { name: "Rate track…" }).click();
+  await expect(menu).toBeHidden();
+  // One button per record of the `rating` table, lowest value first — the
   // fixture's ratings carry no symbol or description, so each reads as its
   // value alone.
-  await expect(menu.getByRole("menu").getByRole("menuitem")).toHaveText([
-    "3.5",
-    "4",
-    "4.5",
-  ]);
+  const dialog = page.getByRole("dialog", { name: "Rate" });
+  const ratings = dialog.getByRole("group", { name: "Ratings" });
+  await expect(ratings.getByRole("button")).toHaveText(["3.5", "4", "4.5"]);
 
-  await menu.getByRole("menuitem", { name: "4.5", exact: true }).click();
-  // Choosing a rating dismisses the whole stack, submenu and menu alike.
-  await expect(menu).toBeHidden();
+  await ratings.getByRole("button", { name: "4.5", exact: true }).click();
+  // Choosing a rating closes the dialog.
+  await expect(dialog).toBeHidden();
   await expect
     .poll(() => writes)
     .toEqual([
@@ -327,20 +331,22 @@ test("the menu blocks the rows beneath it", async ({ page }) => {
   const blocked = await strip();
 
   // Hovering a row while the menu is up leaves it unpainted — no hover state.
-  await page.mouse.move(300, 100);
+  // (The row inside the strip, left of the menu, which opens rightward from
+  // the right-click.)
+  await page.mouse.move(100, 170);
   await page.waitForTimeout(50);
   expect(await strip()).toBe(blocked);
 
   // Clicking that row only dismisses the menu: the blocking layer swallows the
   // click, so the row underneath is never selected.
-  await page.mouse.click(300, 100);
+  await page.mouse.click(100, 170);
   await expect(page.getByRole("menu")).toBeHidden();
   expect(await selection(page)).toEqual([0]);
 
   // With the menu gone the same hover *does* repaint — so the check above was
   // watching something real. (Wheel scrolling is gated by the same freeze.)
   await page.mouse.move(0, 300);
-  await page.mouse.move(300, 100);
+  await page.mouse.move(100, 170);
   await expect.poll(strip).not.toBe(blocked);
 });
 
@@ -2312,16 +2318,17 @@ test("an embedded record's menu goes on from it, as a result row's does", async 
     .click({ button: "right" });
   await expect(
     page.getByRole("menu").getByRole("menuitem", { name: /^Show / }),
-  ).toHaveText(["Show artist tracks", "Show artist albums"]);
+  ).toHaveText(["Show albums", "Show tracks"]);
   await page.keyboard.press("Escape");
 
-  // The album a track points at offers the album's.
+  // The album a track points at offers the album's: its own actions first,
+  // then what the field offers.
   await embeddedRecords(editor)
     .filter({ hasText: "album-1" })
     .click({ button: "right" });
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
+    "Show tracks",
     "Edit",
-    "Show album tracks",
     "Clear",
   ]);
 });

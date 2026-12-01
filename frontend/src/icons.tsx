@@ -234,19 +234,19 @@ export const Icons = {
   SelectSome, // multi-select toolbar: some rows selected ("Select all")
   SelectAll, // multi-select toolbar: every row selected ("Clear selection")
   SelectRange, // multi-select toolbar: the range-mode toggle
-  Rate, // results row menu: the "Rate track" submenu
-  Album, // results row menu: a track's "Album" submenu
+  Rate, // the "Rate" action, on a track
+  Album, // results row menu: a track's "Album" submenu; the "Show albums" action
   Artists, // results row menu: the "Artists" submenu (credited artists)
   Artist, // results row menu: one artist in the "Artists" submenu; a search result
-  Track, // global search: a track result
+  Track, // global search: a track result; the "Show tracks" action
   OpenInTab, // record editor: open a multi-record field's records as a query tab
-  Play, // now-playing bar: resume
+  Play, // now-playing bar: resume; the "Play" action
   Pause, // now-playing bar: pause
   Next, // now-playing menu: skip to the next queued track
   Locate, // now-playing menu: jump to the playing track's row
-  QueueNext, // results row menu: queue tracks ahead of the queue
-  QueueLast, // results row menu: queue tracks after the queue
-  Unqueue, // results row menu: take tracks out of the queue
+  QueueNext, // the "Queue" action: queue tracks ahead of the queue
+  QueueLast, // the "Queue" action: queue tracks after the queue
+  Unqueue, // the "Queue" action: take tracks out of the queue
   ClearQueue, // now-playing menu: empty the queue
   Keyboard, // shortcuts editor: "Record keys" search toggle
   Commands, // the explorer footer's way into the command palette

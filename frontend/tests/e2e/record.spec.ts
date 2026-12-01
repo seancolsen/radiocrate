@@ -3,7 +3,7 @@ import { test, expect, look } from "./fixtures";
 import { rpcAnswered, type App } from "./support/app";
 
 // Writing records from the results: the record editor on one track and on
-// several at once, and the row menu's "Rate track". Each write is read back
+// several at once, and the row menu's "Rate…" dialog. Each write is read back
 // through the grid, then again after a reload, which proves it reached the
 // database rather than only the page.
 
@@ -70,7 +70,7 @@ test("a retitled track keeps its title after a reload", async ({
 
   await test.step("open the record editor from the row's menu", async () => {
     await (await app.grid.row("Lovely Rita")).openMenu();
-    await page.getByRole("menuitem", { name: "Edit track" }).click();
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
     await expect(editor.getByRole("heading")).toHaveText("Edit track");
     await expect(
       editor.getByText("Lovely Rita", { exact: true }),
@@ -121,7 +121,7 @@ test("one edit in the record editor lands on every selected track", async ({
       await (await app.grid.row(title)).click({ modifiers: ["Control"] });
     }
     await (await app.grid.row(titles[2]!)).openMenu();
-    await page.getByRole("menuitem", { name: "Edit track" }).click();
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
     await expect(editor.getByRole("heading")).toHaveText("Edit 3 tracks");
     // What three real tracks agree on, and how many values they hold where
     // they don't, as the backend aggregates them. The multi-record fields'
@@ -197,13 +197,13 @@ test("the row menu rates a track, rated or not, and the rating stays", async ({
   expect(await ratingOf(app, "Getting Better")).toBe("✔️");
   expect(await ratingOf(app, "Good Morning Good Morning")).toBe("");
 
-  /** Rates the track titled `title` through its row menu. */
+  /** Rates the track titled `title` through its row menu's "Rate…" dialog. */
   async function rate(title: string, rating: RegExp) {
     await (await app.grid.row(title)).openMenu();
-    const menu = page.getByRole("menu").first();
-    await menu.getByRole("menuitem", { name: "Rate track" }).click();
-    const ratings = menu.getByRole("menu");
-    await expect(ratings.getByRole("menuitem")).toHaveText([
+    await page.getByRole("menuitem", { name: "Rate…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Rate" });
+    const ratings = dialog.getByRole("group", { name: "Ratings" });
+    await expect(ratings.getByRole("button")).toHaveText([
       "-1: 🗑️ (Skip)",
       "0: ✔️ (Like)",
       "1: ⭐ (Prefer)",
@@ -211,9 +211,9 @@ test("the row menu rates a track, rated or not, and the rating stays", async ({
     ]);
     await look(page, `rate-${title}`);
     const saved = rpcAnswered(page, "dml");
-    await ratings.getByRole("menuitem", { name: rating }).click();
+    await ratings.getByRole("button", { name: rating }).click();
     await saved;
-    await expect(menu).toBeHidden();
+    await expect(dialog).toBeHidden();
   }
 
   await test.step("a liked track becomes loved", async () => {

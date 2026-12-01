@@ -1,8 +1,9 @@
 import type { JSX } from "react";
 import { ContextMenu } from "../ui/ContextMenu";
-import { MenuItem } from "../ui/Menu";
+import { MenuItem, MenuSeparator } from "../ui/Menu";
 import { Icons, type IconComponent } from "../../icons";
-import RecordNavigationItems from "../RecordNavigationItems";
+import RecordActionItems from "../RecordActionItems";
+import { listActions, type ActionGroup } from "../../record/actions";
 import {
   isShared,
   selectComputedValue,
@@ -258,13 +259,22 @@ function recordRefs(set: RecordSet): RecordRef[] {
   return set.keys.map((key) => ({ table: set.table, key }));
 }
 
+/** The actions groups of a menu raised on embedded records: the records "Edit"
+ * puts at the top of the editor, or the ones the custom actions act on. */
+function actionGroups(set: RecordSet | null | undefined): ActionGroup[] {
+  return set ? [{ table: set.table, records: recordRefs(set) }] : [];
+}
+
 /** The record editor's open context menu, or nothing when none is open.
  * Rendered once, at the form's root.
  *
- * A menu raised on embedded records leads with what can be done with the
- * records themselves, outside the record they're in: "Edit", which puts them at
- * the top of the editor (with a way back), and the ways on from them that a
- * result row's menu offers too (`RecordNavigationItems`). */
+ * A menu raised on embedded records leads with the actions offered on the
+ * records themselves (`record/actions.ts`), as anywhere records are: the
+ * custom ones ("Play" a track, "Show albums" of an artist), then "Edit", which
+ * puts them at the top of the editor (with a way back). Under a join table's
+ * field, the custom actions are the records' it joins to — a credit's artist —
+ * and "Edit" the join table's own. What the form offers for its field comes
+ * after them. */
 export default function RecordContextMenu(props: {
   model: RecordFormModel;
   /** The tab whose editor the form is in. */
@@ -379,26 +389,18 @@ export default function RecordContextMenu(props: {
       },
     );
   }
-  const edit = open.records?.edit;
-  const navigate = open.records?.navigate;
-  if (!edit && !navigate && entries.length === 0) return null;
+  const listing = listActions({
+    tabId,
+    place: "embedded",
+    groups: actionGroups(open.records?.edit),
+    customGroups: actionGroups(open.records?.navigate),
+  });
+  const anyActions = listing.custom.length + listing.common.length > 0;
+  if (!anyActions && entries.length === 0) return null;
   return (
     <ContextMenu x={open.x} y={open.y} onClose={() => model.closeMenu()}>
-      {edit && (
-        <MenuItem
-          icon={Icons.Edit}
-          label="Edit"
-          onClick={() =>
-            actions.pushRecordEditor(tabId, edit.table, recordRefs(edit))
-          }
-        />
-      )}
-      {navigate && (
-        <RecordNavigationItems
-          tabId={tabId}
-          groups={[{ table: navigate.table, records: recordRefs(navigate) }]}
-        />
-      )}
+      <RecordActionItems listing={listing} />
+      {anyActions && entries.length > 0 && <MenuSeparator />}
       {entries.map((entry) => (
         <MenuItem
           key={entry.label}

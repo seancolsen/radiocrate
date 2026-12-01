@@ -401,6 +401,24 @@ command shows nothing. To keep this true over time:
   names `tabs.close_active` only on the active tab.
 
 
+### Record actions
+
+What can be done to records ("Play", "Queue", "Show albums", "Edit",
+"Delete", …) is one list, `CUSTOM_ACTIONS` and `COMMON_ACTIONS` in
+`frontend/src/record/actions.ts`, in the order the UI lists them. Every place
+records are offered actions (a result row's menu and its submenus, the
+multi-select toolbar, the record editor's actions menu, an embedded record's
+menu, the global search) renders them through `listActions` and
+`RecordActionItems`: custom actions, a separator, then common ones.
+
+- **A new action is one entry there,** with its name, icon, whether it's
+  destructive, acts on several records, opens a dialog, shows in the global
+  search, and which places offer it. Don't add an action's menu row by hand.
+- An action that needs a dialog opens it through a store action (`requestRate`,
+  `requestAddTracksToPlaylist`), and its label ends in "…" by itself.
+- A menu names each action's table ("Edit album") only when its actions span
+  more than one table.
+
 ### Drag to rearrange
 
 Anything the user rearranges by dragging works the same way, so a gesture learned

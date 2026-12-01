@@ -42,7 +42,7 @@ async function editAlbum(
   title: string,
 ): Promise<Locator> {
   await (await app.grid.row(title)).openMenu();
-  await page.getByRole("menuitem", { name: "Edit album" }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const editor = editorPanel(page);
   await expect(editor.getByRole("heading")).toHaveText("Edit album");
   await expect(editor.getByText(title, { exact: true })).toBeVisible();

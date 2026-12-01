@@ -51,9 +51,7 @@ const MultiSelectToolbar = forwardRef<HTMLDivElement, { tabId: string }>(
   function MultiSelectToolbar(props, ref) {
     const {
       clearRowSelection,
-      loadRatings,
       removeRows,
-      requestAddToPlaylist,
       selectAllRows,
       setMultiSelect,
       setRangeSelect,
@@ -122,12 +120,7 @@ const MultiSelectToolbar = forwardRef<HTMLDivElement, { tabId: string }>(
                 selection.size === 0 ||
                 (groups.length === 0 && !tracks && !playlist)
               }
-              onClick={() => {
-                // Same as the row context menu: the rating vocabulary is
-                // fetched as the menu that offers it opens.
-                if (!api.open) loadRatings();
-                api.toggle();
-              }}
+              onClick={() => api.toggle()}
             />
           )}
         >
@@ -135,11 +128,6 @@ const MultiSelectToolbar = forwardRef<HTMLDivElement, { tabId: string }>(
             tabId={props.tabId}
             groups={groups}
             trackRows={tracks ? selection : undefined}
-            onAddToPlaylist={
-              tracks
-                ? () => requestAddToPlaylist(props.tabId, selection)
-                : undefined
-            }
             onRemoveFromPlaylist={
               playlist ? () => removeRows(props.tabId, selection) : undefined
             }

@@ -617,12 +617,14 @@ for (const colorScheme of SCHEMES) {
 
     await stage.getByRole("button", { name: "Selection actions" }).click();
     await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
+      "Queue track",
+      "Rate track…",
+      "Add track to playlist…",
+      "Show album tracks",
       "Edit track",
       "Edit album",
-      "Show album tracks",
-      "Rate track",
-      "Delete 2 tracks…",
-      "Delete 2 albums…",
+      "Delete track…",
+      "Delete album…",
       "Artists",
     ]);
   });
@@ -642,22 +644,24 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // A row's context menu: one "Edit {table}" entry per table whose primary key
-  // the row carries, "Show album tracks" for an album, "Rate track", "Queue
-  // track" and "Add to playlist…" for a track, a "Delete {table}…" entry per
-  // table, the track's "Artists" (but not its "Album", whose entries are
-  // already there), then "Select multiple".
+  // A row's context menu: the custom actions of the records the row carries
+  // ("Play", "Queue", "Rate…" and "Add to playlist…" for a track, "Show
+  // tracks" for an album), then the common ones ("Edit" and "Delete…" for
+  // each), each naming its table since there are two; the track's "Artists"
+  // (but not its "Album", whose actions are already there), then "Select
+  // multiple".
   // Shot through the menu (it portals out of the stage).
   test(`result-row/context-menu - ${colorScheme}`, async ({ page }) => {
     await openStory(page, "result-row/context-menu", colorScheme);
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem")).toHaveText([
+      "Play track",
+      "Queue track",
+      "Rate track…",
+      "Add track to playlist…",
+      "Show album tracks",
       "Edit track",
       "Edit album",
-      "Show album tracks",
-      "Rate track",
-      "Queue track",
-      "Add to playlist…",
       "Delete track…",
       "Delete album…",
       "Artists",
@@ -668,21 +672,22 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // The same menu on a playlist's page, on a track alone: "Remove from
-  // playlist" (with its command's Delete shortcut), then the track's
-  // "Artists" and "Album".
+  // The same menu on a playlist's page, on a track alone: its actions under
+  // their bare names, "Remove from playlist" (with its command's Delete
+  // shortcut), then the track's "Artists" and "Album".
   test(`result-row/playlist-context-menu - ${colorScheme}`, async ({
     page,
   }) => {
     await openStory(page, "result-row/playlist-context-menu", colorScheme);
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem")).toHaveText([
-      "Edit track",
-      "Rate track",
-      "Queue track",
+      "Play",
+      "Queue",
+      "Rate…",
       "Add to playlist…",
+      "Edit",
+      "Delete…",
       "Remove from playlistDelete",
-      "Delete track…",
       "Artists",
       "Album",
       "Select multiple",
@@ -698,14 +703,15 @@ for (const colorScheme of SCHEMES) {
     await openStory(page, "result-row/queue-context-menu", colorScheme);
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem")).toHaveText([
-      "Edit track",
-      "Edit album",
-      "Show album tracks",
-      "Rate track",
-      "Queue track next",
+      "Play track",
+      "Queue next",
       "Queue after 2 queued tracks",
       "Remove from queue",
-      "Add to playlist…",
+      "Rate track…",
+      "Add track to playlist…",
+      "Show album tracks",
+      "Edit track",
+      "Edit album",
       "Delete track…",
       "Delete album…",
       "Artists",
@@ -716,43 +722,29 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // The "Rate track" submenu opened out: one entry per rating, lowest value
-  // first, each reading value, symbol and description. Shot through the nested
-  // panel — it sits beside the menu that holds it, outside its box.
-  test(`result-row/rate-submenu - ${colorScheme}`, async ({ page }) => {
-    await openStory(page, "result-row/rate-submenu", colorScheme);
-    const menu = page.getByRole("menu").first();
-    await menu.getByRole("menuitem", { name: "Rate track" }).click();
-    await expect(menu.getByRole("menuitem")).toHaveText([
-      "Edit track",
-      "Edit album",
-      "Show album tracks",
-      "Rate track",
+  // The "Rate…" dialog: one button per rating, lowest value first, each
+  // reading value, symbol and description. Shot through the dialog (it portals
+  // out of the stage).
+  test(`rate/modal - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "rate/modal", colorScheme);
+    const dialog = page.getByRole("dialog", { name: "Rate" });
+    await expect(dialog.getByRole("button", { name: /^-?\d/ })).toHaveText([
       "-1: 🗑️ (Skip)",
       "0: ✔️ (Like)",
       "1: ⭐ (Prefer)",
       "2: ❤️ (Love)",
-      "Queue track",
-      "Add to playlist…",
-      "Delete track…",
-      "Delete album…",
-      "Artists",
-      "Select multiple",
     ]);
-    await expect(menu.getByRole("menu")).toHaveScreenshot(
-      snapshot("result-row/rate-submenu", colorScheme),
-    );
+    await expect(dialog).toHaveScreenshot(snapshot("rate/modal", colorScheme));
   });
 
-  // The same submenu with the rating query still in flight: the note that
-  // stands in for rows that aren't there yet.
-  test(`result-row/rate-submenu-loading - ${colorScheme}`, async ({ page }) => {
-    await openStory(page, "result-row/rate-submenu-loading", colorScheme);
-    const menu = page.getByRole("menu").first();
-    await menu.getByRole("menuitem", { name: "Rate track" }).click();
-    await expect(menu.getByText("Loading…")).toBeVisible();
-    await expect(menu.getByRole("menu")).toHaveScreenshot(
-      snapshot("result-row/rate-submenu-loading", colorScheme),
+  // The same dialog with the rating query still in flight: the note that
+  // stands in for buttons that aren't there yet.
+  test(`rate/modal-loading - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "rate/modal-loading", colorScheme);
+    const dialog = page.getByRole("dialog", { name: "Rate" });
+    await expect(dialog.getByText("Loading…")).toBeVisible();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("rate/modal-loading", colorScheme),
     );
   });
 
@@ -795,9 +787,9 @@ for (const colorScheme of SCHEMES) {
     await menu.getByRole("menuitem", { name: "Beyoncé" }).click();
     const artist = menu.getByRole("menu").getByRole("menu");
     await expect(artist.getByRole("menuitem")).toHaveText([
-      "Edit artist",
-      "Show artist tracks",
-      "Show artist albums",
+      "Show albums",
+      "Show tracks",
+      "Edit",
     ]);
     await expect(artist).toHaveScreenshot(
       snapshot("result-row/artist-submenu", colorScheme),
@@ -811,8 +803,8 @@ for (const colorScheme of SCHEMES) {
     await menu.getByRole("menuitem", { name: "Album", exact: true }).click();
     const album = menu.getByRole("menu");
     await expect(album.getByRole("menuitem")).toHaveText([
-      "Edit album",
-      "Show album tracks",
+      "Show tracks",
+      "Edit",
       "Artists",
     ]);
     await expect(album).toHaveScreenshot(
@@ -825,10 +817,10 @@ for (const colorScheme of SCHEMES) {
     await openStory(page, "result-row/artist-context-menu", colorScheme);
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem")).toHaveText([
-      "Edit artist",
-      "Show artist tracks",
-      "Show artist albums",
-      "Delete artist…",
+      "Show albums",
+      "Show tracks",
+      "Edit",
+      "Delete…",
       "Select multiple",
     ]);
     await expect(menu).toHaveScreenshot(

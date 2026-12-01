@@ -545,7 +545,7 @@ test("removing a computed column nothing uses says so, from the record editor", 
   await app.openSource("Tracks");
   await expect.poll(() => app.grid.rowCount()).toBe(63);
   await (await app.grid.row("Lovely Rita")).openMenu();
-  await page.getByRole("menuitem", { name: "Edit track" }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(editor.getByRole("heading")).toHaveText("Edit track");
   const dialog = review(page, "Remove computed column");
 

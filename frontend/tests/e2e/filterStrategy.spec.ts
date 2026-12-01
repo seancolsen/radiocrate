@@ -114,7 +114,7 @@ test("the record picker searches in basic text from the start, every time it ope
 
   await test.step("open the album picker on a track", async () => {
     await (await app.grid.row("Lovely Rita")).openMenu();
-    await page.getByRole("menuitem", { name: "Edit track" }).click();
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
     await expect(editor.getByRole("heading")).toHaveText("Edit track");
     await albumLabel.dblclick();
     await expect(picker.getByRole("heading")).toHaveText("Pick album");

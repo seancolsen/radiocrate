@@ -92,6 +92,7 @@ import CommandPalette from "../../components/CommandPalette";
 import GlobalSearch from "../../components/GlobalSearch";
 import type { SearchHit, SearchScope } from "../../query/globalSearch";
 import AddToPlaylistModal from "../../components/AddToPlaylistModal";
+import RateModal from "../../components/RateModal";
 import DeleteConfirmModal from "../../components/DeleteConfirmModal";
 import PresetDeleteModal from "../../components/PresetDeleteModal";
 import RecordDeleteModal from "../../components/RecordDeleteModal";
@@ -203,7 +204,7 @@ const SEARCH_TRACKS: readonly SearchHit[] = [
 
 /** The global search, open on "the" in `scope`, its results seeded as a
  * search would leave them, with result `highlight` highlighted and `revealed`
- * (an artist's id) slid aside. */
+ * (a result's id) slid aside. */
 function seedGlobalSearch(
   stores: Stores,
   scope: SearchScope,
@@ -863,7 +864,7 @@ const trackRecord = (n: number): RecordRef => ({
   key: [{ column: "id", value: `track-${n}` }],
 });
 
-/** The rating vocabulary the "Rate track" submenu lists — migration 0003's
+/** The rating vocabulary the "Rate" dialog lists — migration 0003's
  * seeded ratings, which is what a real database answers the ratings query with.
  * Put straight into the store rather than loaded, so the story needs no
  * stand-in backend for it. */
@@ -881,15 +882,13 @@ const idRecord = (table: string, id: string): RecordRef => ({
 });
 
 /** A row context-menu story: the menu raised on a row carrying `records` —
- * a track and its album, unless it says otherwise — with the "Rate track"
- * submenu's ratings loaded (or, with `ratingsLoading`, still on their way).
- * The submenus that look records up (a track's artists, its album) ask the
- * record fixture, which holds every answer back `lookupDelay` ms. `playlist`
- * raises it on a playlist's page. */
+ * a track and its album, unless it says otherwise. The submenus that look
+ * records up (a track's artists, its album) ask the record fixture, which
+ * holds every answer back `lookupDelay` ms. `playlist` raises it on a
+ * playlist's page. */
 function rowActionsMenu(
   opts: {
     records?: readonly RecordRef[];
-    ratingsLoading?: boolean;
     lookupDelay?: number;
     playlist?: boolean;
     /** Rows of the grid to queue first, whose tracks the menu's own row
@@ -910,11 +909,6 @@ function rowActionsMenu(
     setup: (stores) => {
       stores.app.actions.setSchemaJson(FIXTURE_SCHEMA_JSON);
       installRecordFixture(opts.lookupDelay ?? 0);
-      if (!opts.ratingsLoading) {
-        stores.app.store.setState((s) => {
-          s.ratings = { status: "ready", data: castDraft(RATINGS_FIXTURE) };
-        });
-      }
       // Rows of tracks, as the queue's entries read them: the menu is row 0's.
       if (tracks) {
         const id = openLemonade(stores);
@@ -931,7 +925,6 @@ function rowActionsMenu(
           tabId={tracks ? LEMONADE.id : "row-menu"}
           groups={groups}
           trackRows={tracks ? MENU_ROWS : undefined}
-          onAddToPlaylist={tracks ? () => {} : undefined}
           onRemoveFromPlaylist={opts.playlist ? () => {} : undefined}
           onSelectMultiple={() => {}}
         />
@@ -1729,16 +1722,23 @@ export const STORIES: Record<string, Story> = {
   // ── The global search ────────────────────────────────────────────────────
   // A search with something of every kind: a page of each under its heading,
   // the tracks' pager showing there are more, and the highlight on a track,
-  // which shows the ▶ that taking it plays it.
+  // which shows the ‹ that taking it slides its actions out.
   "global-search/all": {
     setup: (stores) => seedGlobalSearch(stores, "all", 4, null),
     render: () => <GlobalSearch />,
   },
   // Artists alone, a longer page of them, with the first artist's row slid
-  // aside to show the two ways on from it.
+  // aside to show its two actions, "Show albums" and "Show tracks".
   "global-search/artist-revealed": {
     setup: (stores) =>
       seedGlobalSearch(stores, "artist", 0, SEARCH_ARTISTS[0].id),
+    render: () => <GlobalSearch />,
+  },
+  // Tracks alone, with the first track's row slid aside to show its two
+  // actions, "Play" and "Queue".
+  "global-search/track-revealed": {
+    setup: (stores) =>
+      seedGlobalSearch(stores, "track", 0, SEARCH_TRACKS[0].id),
     render: () => <GlobalSearch />,
   },
 
@@ -3080,26 +3080,27 @@ export const STORIES: Record<string, Story> = {
     },
     render: () => <QueryResults tabId={LEMONADE.id} />,
   },
-  // A row's context menu: one entry per table whose primary key the row
-  // carries, the submenus leading on to related records, and the entry that
-  // turns multi-select mode on.
+  // A row's context menu: the actions offered on the records the row carries,
+  // custom then common, each naming its table; the submenus leading on to
+  // related records; and the entry that turns multi-select mode on.
   "result-row/context-menu": rowActionsMenu(),
-  // A row's context menu on a playlist's page: "Edit track" (never the entry
-  // itself), and "Remove from playlist" before the track's "Artists" and
-  // "Album".
+  // A row's context menu on a playlist's page, on a track alone: its actions
+  // under their bare names (never the playlist entry's own), then "Remove from
+  // playlist" before the track's "Artists" and "Album".
   "result-row/playlist-context-menu": rowActionsMenu({
     records: [trackRecord(1)],
     playlist: true,
   }),
   // A row's context menu while other tracks are queued, its own among them:
-  // "Queue track next", "Queue after 2 queued tracks", "Remove from queue".
-  "result-row/queue-context-menu": rowActionsMenu({ queued: [1, 0, 2] }),
-  // Its "Rate track" submenu, opened out (the test does the opening): one entry
-  // per record of the `rating` table, lowest value first.
-  "result-row/rate-submenu": rowActionsMenu(),
-  // The same submenu before its query has come back — what a menu raised in the
-  // first moments of a session shows.
-  "result-row/rate-submenu-loading": rowActionsMenu({ ratingsLoading: true }),
+  // "Queue next", "Queue after 2 queued tracks", "Remove from queue". The
+  // row's track is the grid's first, which is what the queue holds.
+  "result-row/queue-context-menu": rowActionsMenu({
+    records: [
+      idRecord("track", GRID_TRACK_IDS[0]),
+      idRecord("album", "album-1"),
+    ],
+    queued: [1, 0, 2],
+  }),
   // A track's "Artists" submenu, opened out: the two credited on the fixture's
   // third track, lead first.
   "result-row/artists-submenu": rowActionsMenu({
@@ -3119,6 +3120,34 @@ export const STORIES: Record<string, Story> = {
   "result-row/artist-context-menu": rowActionsMenu({
     records: [idRecord("artist", "artist-1")],
   }),
+  // The "Rate…" dialog on two tracks: one button per record of the `rating`
+  // table, lowest value first.
+  "rate/modal": {
+    setup: (stores) => {
+      stores.app.store.setState((s) => {
+        s.ratings = { status: "ready", data: castDraft(RATINGS_FIXTURE) };
+        s.pendingRate = {
+          tabId: LEMONADE.id,
+          records: castDraft([trackRecord(1), trackRecord(2)]),
+        };
+      });
+    },
+    render: () => <RateModal />,
+  },
+  // The same dialog before the ratings query has come back — what the first
+  // "Rate…" of a session shows.
+  "rate/modal-loading": {
+    setup: (stores) => {
+      stores.app.store.setState((s) => {
+        s.ratings.status = "loading";
+        s.pendingRate = {
+          tabId: LEMONADE.id,
+          records: castDraft([trackRecord(1)]),
+        };
+      });
+    },
+    render: () => <RateModal />,
+  },
   // "Add to playlist…" for three tracks: the sources tree with only its
   // playlists. "Favorites" is open and holds a nested, open "Road trip"; the
   // closed "Parties" holds one more. The query Lemonade, and both "Archive"

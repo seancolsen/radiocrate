@@ -368,7 +368,11 @@ for (const colorScheme of SCHEMES) {
   // The global search with every kind of result showing, and one kind alone
   // with an artist's row slid aside. Shot through the dialog (it portals out
   // of the stage).
-  for (const story of ["global-search/all", "global-search/artist-revealed"]) {
+  for (const story of [
+    "global-search/all",
+    "global-search/artist-revealed",
+    "global-search/track-revealed",
+  ]) {
     test(`${story} - ${colorScheme}`, async ({ page }) => {
       await openStory(page, story, colorScheme);
       await expect(

@@ -261,6 +261,11 @@ import {
 } from "../../query/relatedRecords";
 import { childRecordsTabQuery, embedSpec } from "../../query/embeddedRecord";
 import {
+  recordAction,
+  searchActions,
+  type RecordActionId,
+} from "../../record/actions";
+import {
   openNavigationFor,
   type RecordNavigationId,
 } from "../../query/recordNavigation";
@@ -949,16 +954,24 @@ export interface AppActions extends TimelineActions {
     records: readonly RecordRef[],
     operations: DmlOperation[],
   ) => Promise<DmlResult>;
-  /** Gives every track in `records` the rating `ratingId` — the results row
-   * menu's "Rate track", over the whole row selection. One `track.rating`
-   * update per record, run in the context of the rows those records sit on, so
-   * each row shows its new rating as soon as the write lands. A failure is
-   * reported and swallowed: the menu is already gone by then. */
+  /** Gives every track in `records` the rating `ratingId` — the "Rate"
+   * dialog's pick. One `track.rating` update per record, run in the context of
+   * the rows of `tabId` those records sit on, so each row shows its new rating
+   * as soon as the write lands. A failure is reported and swallowed: the
+   * dialog is already gone by then. */
   rateTracks: (
     tabId: string,
     records: readonly RecordRef[],
     ratingId: string,
   ) => void;
+  /** The "Rate…" action: opens the dialog that gives the tracks among
+   * `records` the rating the user picks ({@link AppActions.rateTracks}),
+   * loading the rating vocabulary if it hasn't been. */
+  requestRate: (tabId: string, records: readonly RecordRef[]) => void;
+  /** The dialog's pick: closes it, and gives its tracks rating `ratingId`. */
+  confirmRate: (ratingId: string) => void;
+  /** Dismiss the "Rate" dialog, rating nothing. */
+  cancelRate: () => void;
   /** Set the record-editor sidebar's width while dragging the resize handle;
    * clamped, not persisted. */
   setRecordSidebarWidth: (px: number) => void;
@@ -979,8 +992,14 @@ export interface AppActions extends TimelineActions {
    * `place`: to play next, or after everything already queued. A track
    * already queued moves there. A no-op for rows that aren't tracks. */
   queueRows: (tabId: string, rows: Iterable<number>, place: QueuePlace) => void;
+  /** Queues tracks `ids`, in that order, at `place`, from no tab's rows — as
+   * the global search and the record editor do. A track already queued moves
+   * there. */
+  queueTracks: (ids: readonly string[], place: QueuePlace) => void;
   /** Takes the tracks of rows `rows` of `tabId` out of the queue. */
   unqueueRows: (tabId: string, rows: Iterable<number>) => void;
+  /** Takes tracks `ids` out of the queue. */
+  unqueueTracks: (ids: readonly string[]) => void;
   /** Alt+click, or a swipe right, on row `index` of `tabId`: takes its track
    * out of the queue when it's queued, and otherwise queues it last. A row in
    * the selection does that for every selected row, as the row's own track
@@ -1097,6 +1116,13 @@ export interface AppActions extends TimelineActions {
    * track — to the playlist the user picks. A no-op when none of the rows
    * holds a track. */
   requestAddToPlaylist: (tabId: string, rows: Iterable<number>) => void;
+  /** "Add to playlist…" on tracks `trackIds` rather than on rows: opens the
+   * dialog that adds them, in that order, as if chosen on page `tabId`. A
+   * no-op with no tracks. */
+  requestAddTracksToPlaylist: (
+    tabId: string,
+    trackIds: readonly string[],
+  ) => void;
   /** The dialog's pick: closes it, and adds its tracks to playlist source
    * `sourceId` ({@link AppActions.addTracksToPlaylist}). */
   confirmAddToPlaylist: (sourceId: string) => void;
@@ -1450,18 +1476,15 @@ export interface AppActions extends TimelineActions {
   /** Moves the highlight `delta` results down (up, when negative), stopping at
    * the first and the last. */
   moveGlobalSearchHighlight: (delta: number) => void;
-  /** Slides artist result `id`'s ways on out from under it, or (null) puts
+  /** Slides the actions of result `id` out from under it, or (null) puts
    * them away again. */
-  revealGlobalSearchArtist: (id: string | null) => void;
-  /** Takes a result, closing the search: a track plays at once, on its own,
-   * and an album opens onto its tracks in a new query tab. An artist leads two
-   * ways, so without `navigation` it slides them out from under its result
-   * instead (or puts them back), and stays open; with one, it opens the
-   * artist's albums or tracks. */
-  chooseGlobalSearchHit: (
-    hit: SearchHit,
-    navigation?: "artist_albums" | "artist_tracks",
-  ) => void;
+  revealGlobalSearchHit: (id: string | null) => void;
+  /** Takes a result: runs `action` on its record, closing the search (a track
+   * plays on its own, an album opens onto its tracks in a new query tab, …).
+   * Without `action`, a result with one action (`searchActions`) runs that
+   * one; one with several slides them out from under it instead (or puts them
+   * back), and the search stays open. */
+  chooseGlobalSearchHit: (hit: SearchHit, action?: RecordActionId) => void;
 
   /** Open (or focus) the singleton Logging tab — the Settings menu's entry. */
   openLogTab: () => void;
@@ -6051,6 +6074,28 @@ export function createAppActions(
         .runRecordDml(tabId, targets, operations)
         .catch((err) => console.error("rating update failed", err));
     },
+    requestRate: (tabId, records) => {
+      const tracks = records.filter(
+        (record) => record.table === "track" && record.key.length > 0,
+      );
+      if (tracks.length === 0) return;
+      actions.loadRatings();
+      set((d) => {
+        d.pendingRate = { tabId, records: castDraft(tracks) };
+      });
+    },
+    confirmRate: (ratingId) => {
+      const pending = get().pendingRate;
+      if (!pending) return;
+      set((s) => {
+        s.pendingRate = null;
+      });
+      actions.rateTracks(pending.tabId, pending.records, ratingId);
+    },
+    cancelRate: () =>
+      set((s) => {
+        s.pendingRate = null;
+      }),
     setRecordSidebarWidth: (px) =>
       set((s) => {
         s.recordSidebarWidth = clampRecordSidebarWidth(px);
@@ -6073,10 +6118,20 @@ export function createAppActions(
       if (tracks.length === 0) return;
       setQueue(enqueue(s.queuedTracks, tracks, place));
     },
+    queueTracks: (ids, place) => {
+      const tracks: QueuedTrack[] = [...new Set(ids)].map((id) => ({
+        id,
+        sourceTabId: null,
+        rowIndex: null,
+      }));
+      if (tracks.length === 0) return;
+      setQueue(enqueue(get().queuedTracks, tracks, place));
+    },
     unqueueRows: (tabId, rows) => {
       const s = get();
       setQueue(dequeue(s.queuedTracks, selectTrackIdsOfRows(s, tabId, rows)));
     },
+    unqueueTracks: (ids) => setQueue(dequeue(get().queuedTracks, ids)),
     toggleQueuedRow: (tabId, index) => {
       const s = get();
       const id = selectTrackIdAt(s, tabId, index);
@@ -6738,9 +6793,12 @@ export function createAppActions(
         const id = selectTrackIdAt(s, tabId, row);
         if (id !== undefined) trackIds.push(id);
       }
+      actions.requestAddTracksToPlaylist(tabId, trackIds);
+    },
+    requestAddTracksToPlaylist: (tabId, trackIds) => {
       if (trackIds.length === 0) return;
       set((d) => {
-        d.pendingAddToPlaylist = { fromTabId: tabId, trackIds };
+        d.pendingAddToPlaylist = { fromTabId: tabId, trackIds: [...trackIds] };
       });
     },
     confirmAddToPlaylist: (sourceId) => {
@@ -7662,36 +7720,39 @@ export function createAppActions(
         s.globalSearch.revealed = null;
       });
     },
-    revealGlobalSearchArtist: (id) =>
+    revealGlobalSearchHit: (id) =>
       set((s) => {
         if (s.globalSearch) s.globalSearch.revealed = id;
       }),
-    chooseGlobalSearchHit: (hit, navigation) => {
-      const record: RecordRef = {
-        table: hit.kind,
-        key: [{ column: "id", value: hit.id }],
-      };
-      // The new tab goes beside the one in front, as any other does.
-      const beside = get().activeTabId ?? "";
-      if (hit.kind === "artist" && navigation === undefined) {
+    chooseGlobalSearchHit: (hit, actionId) => {
+      const offered = searchActions(hit.kind);
+      const action =
+        actionId !== undefined
+          ? recordAction(actionId)
+          : offered.length === 1
+            ? offered[0]
+            : undefined;
+      if (action === undefined) {
+        // Several ways to go: they slide out from under the result first.
+        if (offered.length === 0) return;
         const open = get().globalSearch?.revealed === hit.id;
-        actions.revealGlobalSearchArtist(open ? null : hit.id);
+        actions.revealGlobalSearchHit(open ? null : hit.id);
         return;
       }
+      // A new tab goes beside the one in front, as any other does.
+      const beside = get().activeTabId ?? "";
       actions.closeGlobalSearch();
-      switch (hit.kind) {
-        case "track":
-          playTrackAlone(hit.id);
-          break;
-        case "album":
-          actions.navigateRecords(beside, "album_tracks", [record]);
-          break;
-        case "artist":
-          actions.navigateRecords(beside, navigation ?? "artist_albums", [
-            record,
-          ]);
-          break;
-      }
+      action.run(
+        {
+          tabId: beside,
+          place: "search",
+          table: hit.kind,
+          records: [
+            { table: hit.kind, key: [{ column: "id", value: hit.id }] },
+          ],
+        },
+        actions,
+      );
     },
     openLogTab: () =>
       set((s) => {

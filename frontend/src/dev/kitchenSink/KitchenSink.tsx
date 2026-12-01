@@ -1014,7 +1014,7 @@ function GlobalSearchParts(): JSX.Element {
             </Specimen>
           </div>
           <div className="w-96">
-            <Specimen caption="artist, its ways on revealed" stretch>
+            <Specimen caption="artist, its actions revealed" stretch>
               <SearchResultRow
                 hit={ARTIST_HIT}
                 highlighted={false}

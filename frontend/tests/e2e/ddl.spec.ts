@@ -231,7 +231,7 @@ test("a column added to tracks from the record editor holds a value, and is dele
   await app.openSource("Tracks");
   await expect.poll(() => app.grid.rowCount()).toBe(63);
   await (await app.grid.row("Lovely Rita")).openMenu();
-  await page.getByRole("menuitem", { name: "Edit track" }).click();
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(editor.getByRole("heading")).toHaveText("Edit track");
 
   await test.step("add a column from the record's menu", async () => {

@@ -74,24 +74,24 @@ test("finds records by their own names, and opens them", async ({
     const artist = result(page, "Pink Floyd");
     await artist.click();
     await expect(artist).toHaveAttribute("aria-expanded", "true");
-    // The first of the two ways on takes focus.
-    const tracks = artist.getByRole("button", { name: "Show tracks" });
+    // The first of the two actions takes focus.
     const albums = artist.getByRole("button", { name: "Show albums" });
-    await expect(tracks).toBeFocused();
+    const tracks = artist.getByRole("button", { name: "Show tracks" });
+    await expect(albums).toBeFocused();
     await look(page, "artist-revealed");
     // Escape slides it back, and the caret returns to the box.
     await page.keyboard.press("Escape");
     await expect(artist).toHaveAttribute("aria-expanded", "false");
     await expect(box(page)).toBeFocused();
     // Enter on the highlighted artist slides it aside again, and Right reaches
-    // "Show albums".
+    // "Show tracks".
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowRight");
-    await expect(albums).toBeFocused();
+    await expect(tracks).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(dialog(page)).toBeHidden();
-    await expect.poll(() => app.grid.rowCount()).toBe(1);
-    await expect.poll(() => app.activeTabName()).toBe("Pink Floyd: albums");
+    await expect.poll(() => app.grid.rowCount()).toBe(10);
+    await expect.poll(() => app.activeTabName()).toBe("Pink Floyd: tracks");
   });
 });
 
@@ -130,6 +130,13 @@ test("plays a track on its own, stopping when it ends", async ({
   await expect(box(page)).toBeFocused();
   await box(page).fill("speak");
   await expect(result(page, "Speak to Me")).toBeVisible();
+  // A track can be played or queued: Enter offers both, "Play" first, and
+  // Enter again plays it.
+  await page.keyboard.press("Enter");
+  const play = result(page, "Speak to Me").getByRole("button", {
+    name: "Play",
+  });
+  await expect(play).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeHidden();
 

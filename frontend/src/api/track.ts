@@ -122,7 +122,7 @@ export function playInsert(trackId: string): DmlOperation {
 }
 
 /** The DML operations giving every track in `keys` the rating `ratingId` — the
- * results row menu's "Rate track", which acts on the whole row selection.
+ * "Rate" action, which acts on every track it was taken on.
  *
  * Built rather than sent, for the same reason {@link playInsert} is: the store
  * runs them against the result rows those tracks sit on, so the rows show the

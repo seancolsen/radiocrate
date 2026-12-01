@@ -272,8 +272,10 @@ export interface GlobalSearch {
   /** The result the arrow keys have reached, and Enter chooses: an index into
    * the results as listed, every kind's in turn. */
   highlight: number;
-  /** The artist result whose two ways on ("Show albums", "Show tracks") are
-   * showing, slid out from under it, by the artist's id. */
+  /** The result whose actions ("Play" and "Queue" for a track, "Show albums"
+   * and "Show tracks" for an artist) are showing, slid out from under it, by
+   * its record's id. Only a result with more than one action has them
+   * revealed; taking one with a single action runs it. */
   revealed: string | null;
 }
 
@@ -776,6 +778,12 @@ export interface AppState {
     fromTabId: string;
     trackIds: readonly string[];
   } | null;
+  /** The "Rate" dialog, when open: the tracks it rates, and the tab they were
+   * chosen on, whose rows show their new rating as soon as it's written. */
+  pendingRate: {
+    tabId: string;
+    records: readonly RecordRef[];
+  } | null;
   /** The "Delete records" dialog, when open (see {@link RecordDelete}). */
   recordDelete: RecordDelete | null;
   /** The review of a rename or removal of a table, column, computed column or
@@ -1035,6 +1043,7 @@ export function initialState(env: AppEnv): AppState {
     renaming: null,
     pendingDelete: null,
     pendingAddToPlaylist: null,
+    pendingRate: null,
     recordDelete: null,
     structureChange: null,
     rowDrag: null,
