@@ -12,6 +12,7 @@ mod ddl;
 pub mod dml;
 pub mod duckdb_server;
 pub mod log;
+mod new_library;
 pub mod rpc;
 pub mod scanner;
 pub mod server;

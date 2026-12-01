@@ -22,6 +22,7 @@ import {
 const INPUTS = [
   "sample-data/realistic/generator",
   "backend/src/migrations",
+  "backend/src/new_library.rs",
   "backend/src/scanner",
   "backend/src/db.rs",
 ];

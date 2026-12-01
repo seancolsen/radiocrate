@@ -1,6 +1,6 @@
 # The app's defaults in code, not in seeded rows
 
-**Status:** proposed · **Drafted:** 2026-12-01
+**Status:** implemented 2026-12-01 · **Drafted:** 2026-12-01
 
 A new library starts out set up for music, not bare. Its record editor's
 fields are arranged, its tables are ordered, every table has presets, and the

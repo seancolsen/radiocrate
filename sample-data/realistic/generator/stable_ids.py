@@ -13,9 +13,10 @@ Tables are walked parents-first along the links in `metadata.relationship`
 rewritten when it's ranked, and its rank is a function of content alone. A
 self-link (a folder's parent) is walked level by level, roots first.
 
-An id that a migration writes literally (0003's roles and ratings, 0020's
-presets, queries and contextual queries, …) is already stable and may be
-referred to by that literal elsewhere, so it is kept as it is.
+An id that a migration writes literally (0003's roles and ratings, …), or that
+the new library's seed does (`backend/src/new_library.rs`: the saved queries
+and their sources), is already stable and may be referred to by that literal
+elsewhere, so it is kept as it is.
 
 Each table is rebuilt by copying its rows aside, deleting them and inserting
 them back rewritten and in rank order, all in one transaction. That leaves the
@@ -48,10 +49,12 @@ def table_ref(schema: str, table: str) -> str:
 
 
 def fixed_ids(migrations_dir: Path) -> set[str]:
-    """Every UUID a migration spells out literally."""
+    """Every UUID a migration, or the new library's seed beside them
+    (`backend/src/new_library.rs`), spells out literally."""
+    seed = migrations_dir.parent / "new_library.rs"
     return {
         match.lower()
-        for path in sorted(migrations_dir.glob("*.sql"))
+        for path in [*sorted(migrations_dir.glob("*.sql")), seed]
         for match in UUID_PATTERN.findall(path.read_text())
     }
 

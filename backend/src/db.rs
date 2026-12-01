@@ -215,7 +215,9 @@ pub(crate) fn config(db_dir: &Path) -> Result<duckdb::Config, Box<dyn std::error
 }
 
 /// Opens the database in `db_dir`, migrating it if needed. The directory is
-/// created (with any missing parents) if it doesn't exist yet.
+/// created (with any missing parents) if it doesn't exist yet, and a database
+/// created here is seeded with a new library's saved queries
+/// ([`crate::new_library`]).
 ///
 /// `clock` is applied first, before the migrations, so a pinned clock (see
 /// [`crate::clock`]) also stamps whatever they write.
@@ -239,6 +241,13 @@ pub fn get_db(db_dir: &Path, clock: &ClockArgs) -> Result<Connection, Box<dyn st
 
     for migration in &pending_migrations {
         run_migration(&mut conn, migration)?;
+    }
+
+    // A database this has just created gets the saved queries a new library
+    // starts with, once. An existing library never does.
+    if current_version == 0 {
+        crate::new_library::seed_new_library(&mut conn)?;
+        info!("seeded the new library's saved queries");
     }
 
     // Flush the migrated schema and data out of the WAL into the main file, as

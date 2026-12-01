@@ -70,7 +70,8 @@ async function setHidden(page: Page, tree: Locator, hidden: boolean) {
   const response = await written;
   expect(response.ok()).toBe(true);
   expect(response.request().postDataJSON()).toMatchObject({
-    params: { field: { columnName: FIELD }, visible: !hidden },
+    // Un-hidden, it's back to the app's say, which shows it.
+    params: { field: { columnName: FIELD }, visible: hidden ? false : null },
   });
 }
 
@@ -142,5 +143,56 @@ test("a field hidden on the Data structure page leaves the record editor, and co
     await expect.poll(() => app.activeTabName()).toBe("Tracks");
     await expect(fieldInForm).toBeVisible();
     await look(page, "editor-with-field-again");
+  });
+});
+
+// The app's own arrangement of its tables' fields is built in
+// (specs/2026-12-built-in-defaults §4.2): a user who arranges a table's fields
+// sets it aside, and "Reset arrangement" brings it back for good.
+test("Reset arrangement gives a table's fields back the app's order", async ({
+  app,
+  page,
+  api,
+}) => {
+  // Arranged by the user: `track_number` first, which leaves the rest in the
+  // form's own order, not the app's.
+  await api.rpc("metadata.field.set_order", {
+    schemaName: "main",
+    tableName: "track",
+    orders: [{ field: { columnName: FIELD }, order: 0.5 }],
+  });
+  await app.reload();
+  const tree = await openTrackFields(app, page);
+  const top = async (name: string) =>
+    (await treeRow(tree, name).boundingBox())?.y ?? Number.NaN;
+
+  await test.step("the user's arrangement is in force", async () => {
+    await expect(treeRow(tree, FIELD)).toBeVisible();
+    expect(await top(FIELD)).toBeLessThan(await top("title"));
+    await look(page, "arranged");
+  });
+
+  await test.step("reset it, and the app's order is back", async () => {
+    const reset = rpcAnswered(page, "metadata.field.reset_order");
+    await treeRow(tree, "Fields")
+      .getByRole("button", { name: "Reset arrangement" })
+      .click();
+    expect((await reset).ok()).toBe(true);
+    await expect(
+      treeRow(tree, "Fields").getByRole("button", {
+        name: "Reset arrangement",
+      }),
+    ).toHaveCount(0);
+  });
+
+  await test.step("after a reload, still the app's order", async () => {
+    await app.reload();
+    const again = await openTrackFields(app, page);
+    const y = async (name: string) =>
+      (await treeRow(again, name).boundingBox())?.y ?? Number.NaN;
+    // Title first; the disc number just before the track number.
+    expect(await y("title")).toBeLessThan(await y("disc_number"));
+    expect(await y("disc_number")).toBeLessThan(await y(FIELD));
+    await look(page, "reset");
   });
 });

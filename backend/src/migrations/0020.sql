@@ -1,42 +1,20 @@
--- The app's default customizations, so that a new library starts out set up
--- for its music rather than bare: the record editor's fields arranged, the
--- tables ordered with a record picker each, a few contextual queries, presets
--- for every table, applied by default where it has one, and saved queries of
--- its tracks, albums and artists in the explorer.
+-- Once, the app's default customizations, so that a new library started out
+-- set up for its music rather than bare: the record editor's fields arranged,
+-- the tables ordered with a record picker each, a few contextual queries,
+-- presets for every table, applied by default where it has one, and saved
+-- queries of its tracks, albums and artists in the explorer.
 --
--- The presets have since moved into code, as read-only built-ins
--- (`frontend/src/query/builtIns/presets.ts`, specs/2026-12-built-in-defaults),
--- and the saved queries below name them by their `builtin:` ids. So have the
--- arrangement of the record editor's fields (`builtIns/fields.ts`), which the
--- user's rows of `metadata.field` now override, the tables' order and record
--- pickers (`builtIns/tables.ts`), which the user's rows of `metadata."table"`
--- override, and the contextual queries (`builtIns/contextualQueries.ts`),
--- which a row of `metadata.contextual_query` with one of their ids overrides.
+-- Those rows were a snapshot: once a library had them they were its own, and
+-- a later release couldn't change a default without a migration guessing
+-- which rows were still as seeded. So all of it has moved out of here
+-- (specs/2026-12-built-in-defaults), and this migration does nothing now. The
+-- version still advances.
 --
--- This migration only inserts rows, all of them into tables that are empty in
--- a database that has never been customized, and touches nothing else. A
--- database whose metadata was customized before this release can be left at
--- its own by skipping this migration (setting `meta.version` to 20 by hand).
+-- - The presets, the fields' arrangement, the tables' order and record
+--   pickers, and the contextual queries are built into the frontend's code
+--   (`frontend/src/query/builtIns/`). A row of the user's overrides a setting,
+--   and a preset is customized by copying it.
+-- - The saved queries are written as a new library's first write, after the
+--   migrations, by `backend/src/new_library.rs`.
 --
--- Whatever the app can define in code is defined there instead, so that a
--- later release can change it without a migration: the computed columns
--- (`frontend/src/query/computedColumns.ts`), the custom comparisons
--- (`customComparisons.ts`), and each table's text search and linked record
--- comparison (`tableSettings.ts`). What's here is what has no such default.
---
--- A few saved queries in the explorer, so that a new library has something to
--- open: every track, album and artist, each with its table's default presets,
--- as a new query on that table gets them.
-insert into app.query (id, definition)
-values
-  ('bafb2a66-f062-445b-906b-4349e13c107e', '{"base":"track","filter":{"custom":"","presets":[]},"sort":{"preset":"builtin:track/sort/artist-album-year"},"display":{"preset":"builtin:track/display/basic"}}'),
-  ('598cf1e7-2966-4982-88ef-9030474b83a1', '{"base":"album","filter":{"custom":"","presets":[]},"sort":{"preset":"builtin:album/sort/artist-year"},"display":{"preset":"builtin:album/display/basic"}}'),
-  ('8af59b39-e734-4cdc-86e6-6ec3ab01c994', '{"base":"artist","filter":{"custom":"","presets":[]},"sort":{"preset":"builtin:artist/sort/name"},"display":{"preset":"builtin:artist/display/basic"}}');
-
-insert into app.source (id, name, created_at, modified_at, last_play, source_folder, position, query)
-select id::uuid, name, now()::timestamp_s, now()::timestamp_s, now()::timestamp_s, null, position, query::uuid
-from (values
-  ('d71f68f3-21d9-48a5-b22e-85df3573c774', 'Tracks', 0, 'bafb2a66-f062-445b-906b-4349e13c107e'),
-  ('f66e39b4-3ea1-44f1-8d47-8798dcdd9f1c', 'Albums', 1, '598cf1e7-2966-4982-88ef-9030474b83a1'),
-  ('c49c83bb-5d81-4cf0-b040-e6a668b55a25', 'Artists', 2, '8af59b39-e734-4cdc-86e6-6ec3ab01c994')
-) as v (id, name, position, query);
+-- A library that ran this before keeps its rows, as the user's own.

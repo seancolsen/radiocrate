@@ -329,3 +329,91 @@ test("Full Querydown waits for the presets, then inlines every one the query nam
   for (const text of named) expect(full).toContain(text);
   await look(page, "full-querydown");
 });
+
+// The app's presets are built in, read-only, and customized by copying
+// (specs/2026-12-built-in-defaults §4.4). Copying the default display of the
+// seeded "Albums" query makes the copy that page's display, and, once saved,
+// the album table's default in the built-in's place; the built-in stays
+// listed beside it.
+test("editing a copy of a built-in display makes it the default, the built-in still listed", async ({
+  app,
+  page,
+}) => {
+  // The query's autosave waits out 5 s of quiet after the preset's save.
+  test.setTimeout(60_000);
+  const editor = page.getByLabel("Preset definition").filter({ visible: true });
+
+  await app.openSource("Albums");
+  const display = toolbar(page).getByRole("button", {
+    name: "Display",
+    exact: true,
+  });
+
+  await test.step("open the built-in display and copy it", async () => {
+    await display.click();
+    await expect(toolbar(page).getByText("Built-in")).toBeVisible();
+    await toolbar(page).getByRole("button", { name: "Edit a copy" }).click();
+    // The copy is open, its definition taking the caret.
+    await expect(
+      toolbar(page).getByRole("textbox", { name: "Preset name" }),
+    ).toHaveValue("Basic copy");
+    await expect(editor).toBeFocused();
+    await look(page, "copied");
+  });
+
+  await test.step("add a column to the copy, and save it", async () => {
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type("\n$duration @{formatter:{type:duration}}");
+    await expect.poll(() => app.grid.text(1)).toMatch(/\t\d+:\d\d(:\d\d)?$/m);
+    const added = rpcAnswered(page, "preset.add");
+    const saved = rpcAnswered(page, "source.update_definition", 20_000);
+    await toolbar(page).getByRole("button", { name: "Create preset" }).click();
+    expect((await added).ok()).toBe(true);
+    // The query now stores the reference, once the app goes quiet.
+    expect((await saved).ok()).toBe(true);
+    await look(page, "saved");
+  });
+
+  await test.step("after a reload, the page uses the copy, and the menu lists both", async () => {
+    await app.reload();
+    await app.openSource("Albums");
+    if ((await display.getAttribute("aria-pressed")) !== "true") {
+      await display.click();
+    }
+    await expect(
+      toolbar(page).getByRole("button", { name: /^Basic copy/ }),
+    ).toBeVisible();
+    await toolbar(page)
+      .getByRole("button", { name: "Display options" })
+      .click();
+    await expect(
+      page.getByRole("menuitemradio", { name: "Basic", exact: true }),
+    ).toHaveAttribute("aria-checked", "false");
+    await expect(
+      page.getByRole("menuitemradio", { name: "Basic copy" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await look(page, "menu");
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("a new album query opens on the copy, its table's default now", async () => {
+    await page.getByRole("button", { name: "New query", exact: true }).click();
+    await toolbar(page).getByRole("button", { name: "Query actions" }).click();
+    await page.getByRole("menuitem", { name: "Base" }).click();
+    await page
+      .getByRole("menuitemradio", { name: "album", exact: true })
+      .click();
+    const live = await page.evaluate(() => {
+      const store = window.__appStore;
+      return store.queryTab(store.activeTabId()!)?.live;
+    });
+    const copy = await page.evaluate(
+      () =>
+        window.__appStore.state.presets.find((p) => p.name === "Basic copy")
+          ?.id,
+    );
+    expect(copy).toBeDefined();
+    expect(live?.display).toEqual({ preset: copy });
+    await look(page, "new-album-query");
+  });
+});

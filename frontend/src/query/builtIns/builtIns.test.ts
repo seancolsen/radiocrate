@@ -979,3 +979,48 @@ describe("the contextual queries in force", () => {
     expect(normalizedOverride(albums, kept)).toBe(kept);
   });
 });
+
+// The saved queries a new library is seeded with (`backend/src/new_library.rs`,
+// spec §4.5) open on their tables' defaults, which are built-in presets.
+describe("the new library's saved queries", () => {
+  const SEED = readFileSync(
+    new URL("../../../../backend/src/new_library.rs", import.meta.url),
+    "utf8",
+  );
+  const definitions = [...SEED.matchAll(/definition: r#"(.*)"#,/g)].map(
+    (m) =>
+      JSON.parse(m[1]) as {
+        base: string;
+        filter: { presets: string[] };
+        sort: { preset: string };
+        display: { preset: string };
+      },
+  );
+  const presets = withBuiltInPresets([], {});
+
+  it("are the tracks, albums and artists", () => {
+    expect(definitions.map((d) => d.base)).toEqual([
+      "track",
+      "album",
+      "artist",
+    ]);
+  });
+
+  it("each name its table's default built-in sort and display", () => {
+    for (const def of definitions) {
+      expect(def.filter.presets).toEqual([]);
+      for (const section of ["sort", "display"] as const) {
+        const id = def[section].preset;
+        const preset = presets.find((p) => p.id === id);
+        expect(preset, id).toMatchObject({
+          baseTable: def.base,
+          section,
+          isDefault: true,
+        });
+      }
+    }
+    // Every `builtin:` id in the file is one of those.
+    const named = [...SEED.matchAll(/builtin:[\w/-]+/g)].map((m) => m[0]);
+    expect(named).toHaveLength(definitions.length * 2);
+  });
+});

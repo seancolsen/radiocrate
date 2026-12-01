@@ -3,10 +3,11 @@ import { test, expect, look } from "./fixtures";
 import { type App, rpcAnswered } from "./support/app";
 
 // What a new user sees: a server on a freshly migrated database with nothing
-// scanned. Migration 0020 seeds a new library with its default customizations
-// (saved queries of its tracks, albums and artists, presets for every table,
-// field and table settings), so the app is set up for music before there is
-// any. Then the first re-scan, which brings in the collection: the suite's
+// scanned. The app is set up for music before there is any: its presets for
+// every table, its field and table settings and its contextual queries are
+// built into the code (`src/query/builtIns/`), and a new library is seeded
+// with saved queries of its tracks, albums and artists
+// (`backend/src/new_library.rs`). Then the first re-scan, which brings in the collection: the suite's
 // shared copy of the sample files, which this database has never seen. A scan
 // reads the files and writes only to the database, so the shared copy is safe.
 
@@ -132,7 +133,7 @@ test("a new library opens to its default sources, presets and tables, with no tr
     await expect(page.getByRole("tree", { name: "Data structure" }))
       .toMatchAriaSnapshot(`
       - tree "Data structure":
-        - treeitem "Tables 28 tables New table Refresh" [expanded] [level=1]:
+        - treeitem "Tables 29 tables New table Refresh" [expanded] [level=1]:
           - group:
             - treeitem "track 0 rows × 9 columns Open all tracks in new tab" [level=2]
             - treeitem "artist 0 rows × 2 columns Open all artists in new tab" [level=2]
@@ -146,7 +147,7 @@ test("a new library opens to its default sources, presets and tables, with no tr
             - treeitem "rating 4 rows × 4 columns Open all ratings in new tab" [level=2]
             - treeitem "ignored_album 0 rows × 5 columns Open all ignored albums in new tab" [level=2]
             - treeitem "artist_ignored_album 0 rows × 2 columns Open all artist ignored albums in new tab" [level=2]
-            - treeitem "app 7 tables" [level=2]
+            - treeitem "app 8 tables" [level=2]
             - treeitem "meta 1 table" [level=2]
             - treeitem "metadata 6 tables" [level=2]
             - treeitem "settings 2 tables" [level=2]

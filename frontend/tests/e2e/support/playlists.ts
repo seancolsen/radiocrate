@@ -1,7 +1,8 @@
 // Playlists, arranged through the API as the app itself makes them, and read
 // back from a playlist's page.
 
-import type { Preset } from "api-client";
+import type { BuiltInPresetDefault, Preset } from "api-client";
+import { withBuiltInPresets } from "../../../src/query/builtIns/presets";
 import type { Api, Db } from "./api";
 import type { App } from "./app";
 import { E2E_NOW } from "./paths";
@@ -39,7 +40,15 @@ export async function arrangePlaylist(
   name: string,
   titles: readonly string[],
 ): Promise<void> {
-  const presets = await api.rpc<Preset[]>("preset.list");
+  // The presets as the app has them: the user's and its own built-ins.
+  const presets = withBuiltInPresets(
+    await api.rpc<Preset[]>("preset.list"),
+    Object.fromEntries(
+      (
+        await api.rpc<BuiltInPresetDefault[]>("preset.built_in_default.list")
+      ).map((c) => [c.id, c.isDefault]),
+    ),
+  );
   const top = await db.value(
     "select coalesce(min(position), 1) - 1 from app.source where source_folder is null",
   );

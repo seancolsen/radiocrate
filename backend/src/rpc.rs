@@ -1538,18 +1538,13 @@ mod tests {
     const P1: &str = "00000000-0000-0000-0000-0000000000a1";
     const F1: &str = "00000000-0000-0000-0000-0000000000f1";
 
-    /// A fresh in-memory database with the real migration schema applied, less
-    /// the app's default customizations (migration 0020), so that each test
-    /// starts from only what it puts there itself.
+    /// A fresh in-memory database with the real migration schema applied. The
+    /// migrations seed nothing of the app's defaults (a new library's saved
+    /// queries come from `get_db`), so each test starts from only what it puts
+    /// there itself.
     fn setup() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::db::migrate_through(&mut conn, u32::MAX);
-        conn.execute_batch(
-            "DELETE FROM app.preset;
-             DELETE FROM app.source;
-             DELETE FROM app.query;",
-        )
-        .unwrap();
         conn
     }
 
@@ -1587,7 +1582,7 @@ mod tests {
         .unwrap();
 
         // Read through the RPCs, which find the tables where migration 0018 puts
-        // them. Not through 0020, whose saved queries a library has as well.
+        // them.
         crate::db::migrate_through(&mut conn, 19);
 
         let sources = list_sources(&conn).unwrap();
@@ -1668,8 +1663,6 @@ mod tests {
         .unwrap();
 
         // Read through the RPCs, which find the tables where migration 0018 puts them.
-        // Not through 0020, whose default presets a library with presets of its own
-        // goes without.
         crate::db::migrate_through(&mut conn, 19);
 
         // The first default sort by name keeps it; filter defaults all keep theirs,
@@ -3316,9 +3309,17 @@ mod tests {
     }
 
     #[test]
-    fn a_new_library_starts_with_the_apps_defaults() {
-        let mut conn = Connection::open_in_memory().unwrap();
-        crate::db::migrate_through(&mut conn, u32::MAX);
+    fn a_new_library_is_seeded_with_its_saved_queries_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!(
+            "radiocrate-new-library-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let clock = crate::clock::ClockArgs::default();
+        let conn = crate::db::get_db(&dir, &clock).unwrap();
 
         // Migration 0003's vocabularies.
         let ratings: Vec<(f32, String)> = conn
@@ -3347,16 +3348,17 @@ mod tests {
         assert_eq!(roles, ["Composer", "Featured", "Remix"]);
 
         // Table settings, fields, contextual queries and presets are the
-        // frontend's built-ins now: none is seeded.
+        // frontend's built-ins: none is stored.
         assert!(list_table_metadata(&conn).unwrap().is_empty());
         assert!(list_field_metadata(&conn).unwrap().is_empty());
         assert!(list_presets(&conn).unwrap().is_empty());
+        assert!(list_built_in_preset_defaults(&conn).unwrap().is_empty());
         assert_eq!(
             count(&conn, "SELECT count(*) FROM metadata.contextual_query"),
             0
         );
         // The explorer's saved queries, in order, each on built-in presets of its
-        // own table (which are its defaults: a frontend test checks that).
+        // own table (its defaults: `builtIns.test.ts` checks that).
         let sources: Vec<(String, String)> = list_sources(&conn)
             .unwrap()
             .into_iter()
@@ -3376,6 +3378,25 @@ mod tests {
                 );
             }
         }
+
+        // Opened again, the library is an existing one: it gets none again,
+        // even with the saved queries gone.
+        conn.execute_batch("DELETE FROM app.source; DELETE FROM app.query;")
+            .unwrap();
+        drop(conn);
+        let conn = crate::db::get_db(&dir, &clock).unwrap();
+        assert!(list_sources(&conn).unwrap().is_empty());
+        drop(conn);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A schema freshly migrated, as the tests have it, has no saved queries:
+    /// only [`crate::db::get_db`] seeds a new library's.
+    #[test]
+    fn migrations_alone_seed_no_saved_queries() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate_through(&mut conn, u32::MAX);
+        assert!(list_sources(&conn).unwrap().is_empty());
     }
 
     #[test]
