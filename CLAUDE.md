@@ -1,56 +1,68 @@
+## Working on large tasks
+
+Before starting anything bigger than a focused change, break it into steps that
+each end in a state you can check (it compiles, a test passes, the UI shows
+it), and work through them in order.
+
+Use sub-agents to keep your own context for the decisions and the integration:
+
+- **Delegate the reading.** A sweep across many files, a "where is X handled"
+  question, or a look through a spec and its code: hand it to an agent and keep
+  its conclusion, not the file dumps.
+- **Delegate self-contained pieces.** A step with a clear goal and its own files
+  (a migration and its test, one component and its story, triaging a failing
+  suite) can go to an agent while you hold the overall plan.
+- **Brief it like a new teammate.** An agent knows only its prompt: give it the
+  goal, the files and specs to read, the rules from this file that apply, what
+  you've ruled out, and what you want back.
+- **Check what comes back.** An agent's mistakes read as confidently as its
+  findings. Read the diff it made, and rerun the checks yourself before you
+  build on it.
+- **Run independent work in parallel, but not builds.** Agents that only read,
+  or edit files no other agent touches, can run at once. Two cargo commands at
+  once can exhaust the host's memory, so anything that builds (cargo, the
+  Playwright suites) runs one at a time.
+- **Don't delegate the small stuff.** A lookup whose answer is one or two tool
+  calls away is quicker done yourself.
+
 ## Validation
 
-Check your uncommitted changes to see whether you've modified any `Cargo.toml`
-or `Cargo.lock` files, and if so, *which* ones.
-
-### When a build is expensive (don't run cargo yourself)
-
-If you've modified the **top-level `Cargo.toml`** or **`backend/Cargo.toml`**,
-do not run any cargo commands yourself — not even `cargo check`. Changing
-dependencies at these levels can force a rebuild of `duckdb-sys`, which can take
-over 20 minutes. Stop your work and prompt me to run the cargo commands myself.
-
-### Otherwise (builds are cheap — run cargo yourself)
-
-If you've made no Cargo changes, or only changed Cargo files *outside* the
-backend (e.g. `xtask/Cargo.toml`), then go ahead and run cargo yourself. These
-builds don't touch `duckdb-sys`, so they're fast. Run, fixing any errors you
-notice:
+Run cargo yourself, fixing any errors you notice:
 
 1. `cargo check`
 2. `cargo clippy`
 3. `cargo fmt`
 
-**Do not ever run `cargo build`** on this workspace (I run release builds
-myself), and don't run the full `cargo test` across the workspace — scope test
-runs to the crate you're working on.
+Scope `cargo test` to the crates you changed (`cargo test -p backend`), one
+`-p` per invocation: a `--workspace` run, or several `-p` in one, has been
+known to recompile `libduckdb-sys` from scratch, which takes 20+ minutes.
 
-### Vendoring Querydown (do run this yourself)
+### Finish with a release build
 
-`cargo xtask vendor-querydown` is allowed, and you should run it whenever you
-bump `QUERYDOWN_REV` in `xtask/src/main.rs`, then verify against the result.
-It runs `wasm-pack build` (a WASM cargo build), but only in Querydown's own
-checkout under `target/querydown-src/`. It never touches `duckdb-sys`, and it
-finishes quickly. The ban on `cargo build` above is about the DuckDB rebuild,
-not about WASM builds like this one.
+At the very end of your work, once everything else passes, run
+`cargo xtask build-release` (the frontend, then `radiocrate` in the release
+profile). It checks that the release build still works, and it warms the build
+cache for the QA I'll do afterwards, so run it after your last edit to code.
+Skip it only when the change touches no code (docs or specs alone).
 
-### Building the E2E server binary (do run this yourself)
+### Vendoring Querydown
 
-`cargo xtask e2e-build` is allowed under the same condition as `cargo check`:
-when you haven't changed the top-level `Cargo.toml` or `backend/Cargo.toml`.
-It builds `radiocrate` alone in the dev profile (never `--release`, never
-`--workspace`), reusing the `libduckdb-sys` that `cargo test -p backend`
-already compiled, so it costs our own crates plus a link. Run it after a
-backend change, before `bun run test:e2e`; the suite refuses to run against a
-binary older than the backend sources. After a change to either of those
-`Cargo.toml` files, I build, as for any other cargo command. The ban on
-`cargo build` above still holds for everything else.
+Run `cargo xtask vendor-querydown` whenever you bump `QUERYDOWN_REV` in
+`xtask/src/main.rs`, then verify against the result. It runs `wasm-pack build`
+in Querydown's own checkout under `target/querydown-src/`.
 
-### The production frontend (`frontend/`) is pure JS — cargo rules don't apply
+### Building the E2E server binary
+
+`cargo xtask e2e-build` builds `radiocrate` alone in the dev profile, reusing
+the `libduckdb-sys` that `cargo test -p backend` already compiled, so it costs
+our own crates plus a link. Run it after a backend change, before
+`bun run test:e2e`; the suite refuses to run against a binary older than the
+backend sources.
+
+### The production frontend (`frontend/`)
 
 The production frontend in `frontend/` is a **React SPA with no `Cargo.toml`**,
-built with [Bun](https://bun.sh)/Vite. The cargo build-cost rules above don't
-apply to it — run its checks freely from `frontend/`:
+built with [Bun](https://bun.sh)/Vite. Run its checks from `frontend/`:
 
 - `bun run typecheck` (tsgo `--noEmit`)
 - `bun run lint` (ESLint + `eslint-plugin-react-hooks`, React Compiler rules included)
