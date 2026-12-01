@@ -272,6 +272,12 @@ for (const colorScheme of SCHEMES) {
     await expect(stage.getByLabel("Preset name").last()).toHaveValue(
       "by artist copy",
     );
+    // The copy's sort names a column the track hasn't got: its problem shows
+    // once the check settles, underlined, which the picture includes.
+    await expect(stage.getByLabel("Preset definition").last()).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
     await scrollToTop(row(stage, /^track \d/));
     await expect(stage).toHaveScreenshot(
       snapshot("data-structure/presets-draft", colorScheme),
