@@ -38,12 +38,24 @@
 //! The app's records about a table or a column name it: its relationships, its field and table
 //! settings, its computed columns, custom comparisons, contextual queries and presets. A rename
 //! carries them along and a drop takes them with it (but for presets, which the Data structure
-//! page still lists for a table that's gone), in the same transaction. Querydown that names what
-//! changed, in a saved query or a preset, is left as it was written.
+//! page still lists for a table that's gone), in the same transaction.
+//!
+//! Querydown that names what changed (in a saved query or playlist, a preset, a computed column
+//! or custom comparison, a table's or a field's settings, a contextual query, the prelude) isn't
+//! parsed here. The frontend rewrites it, and the request carries its rewrites
+//! ([`DdlRewrite`], in [`rewrite`]), along with any record the user chose to delete because the
+//! change breaks it. They're made first, in the same transaction, each naming its record as it
+//! is before the operations, which then carry it along like any other record. So a request that
+//! fails leaves the Querydown as it was too.
+//!
+//! Renaming and deleting a computed column or a custom comparison are operations here as well,
+//! for the same reason: the Querydown that names one is rewritten in the same transaction. They
+//! change the app's records and not the catalog, so they aren't checked against the locks (the
+//! frontend keeps the app's built-in ones from being renamed or deleted).
 
 use std::collections::BTreeSet;
 
-use api_schema::{ConstraintKind, DdlOperation, DdlParams, LinkTarget, Topic, locked};
+use api_schema::{ConstraintKind, DdlOperation, DdlParams, DdlRewrite, LinkTarget, Topic, locked};
 use duckdb::{Connection, OptionalExt};
 use serde_json::Value;
 
@@ -64,16 +76,37 @@ pub(crate) fn handle(
 ) -> Result<Value, String> {
     let params: DdlParams =
         serde_json::from_value(params).map_err(|e| format!("invalid params: {e}"))?;
-    let topics = topics_of(&params.operations);
-    state.write_mut(origin, &topics, |conn| run(conn, &params.operations))?;
+    let topics = topics_of(&params);
+    state.write_mut(origin, &topics, |conn| {
+        run(conn, &params.rewrites, &params.operations)
+    })?;
     Ok(Value::Null)
 }
 
-/// The topics a batch of operations changes, each once. Any of them changes the catalog; a rename
-/// or a drop also rewrites the app's records about what it renames or drops.
-fn topics_of(operations: &[DdlOperation]) -> Vec<Topic> {
-    let mut topics = BTreeSet::new();
-    for operation in operations {
+/// The topics a request changes, each once. An operation on the catalog changes the schema; a
+/// rename or a drop also rewrites the app's records about what it renames or drops. Renaming or
+/// deleting a computed column or a custom comparison changes only the app's records, and each
+/// rewrite the records it writes.
+fn topics_of(params: &DdlParams) -> Vec<Topic> {
+    let mut topics: BTreeSet<Topic> = params
+        .rewrites
+        .iter()
+        .flat_map(rewrite::topics_of)
+        .copied()
+        .collect();
+    for operation in &params.operations {
+        match operation {
+            DdlOperation::RenameComputedColumn { .. } | DdlOperation::DropComputedColumn { .. } => {
+                topics.extend([Topic::ComputedColumns, Topic::FieldMetadata]);
+                continue;
+            }
+            DdlOperation::RenameCustomComparison { .. }
+            | DdlOperation::DropCustomComparison { .. } => {
+                topics.insert(Topic::CustomComparisons);
+                continue;
+            }
+            _ => {}
+        }
         topics.insert(Topic::Schema);
         match operation {
             DdlOperation::RenameTable { .. } => {
@@ -101,12 +134,25 @@ const TABLE_RECORD_TOPICS: [Topic; 5] = [
     Topic::ContextualQueries,
 ];
 
-fn run(conn: &mut Connection, operations: &[DdlOperation]) -> Result<(), String> {
+/// Makes the rewrites, then the operations, in one transaction.
+fn run(
+    conn: &mut Connection,
+    rewrites: &[DdlRewrite],
+    operations: &[DdlOperation],
+) -> Result<(), String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    for each in rewrites {
+        rewrite::apply(&tx, each)?;
+    }
     for operation in operations {
         apply(&tx, operation)?;
     }
     tx.commit().map_err(|e| e.to_string())
+}
+
+/// That a write found its one record: `Ok` for one, the error `missing` names for none.
+fn found_one(changed: usize, missing: impl FnOnce() -> String) -> Result<(), String> {
+    if changed == 0 { Err(missing()) } else { Ok(()) }
 }
 
 // ---------------------------------------------------------------------------
@@ -475,6 +521,26 @@ fn table_of(operation: &DdlOperation) -> TableId<'_> {
             schema_name,
             table_name,
             ..
+        }
+        | DdlOperation::RenameComputedColumn {
+            schema_name,
+            table_name,
+            ..
+        }
+        | DdlOperation::DropComputedColumn {
+            schema_name,
+            table_name,
+            ..
+        }
+        | DdlOperation::RenameCustomComparison {
+            schema_name,
+            table_name,
+            ..
+        }
+        | DdlOperation::DropCustomComparison {
+            schema_name,
+            table_name,
+            ..
         } => TableId {
             schema: schema_name,
             name: table_name,
@@ -535,6 +601,41 @@ fn apply(tx: &Connection, operation: &DdlOperation) -> Result<(), String> {
         DdlOperation::DropConstraint { kind, columns, .. } => {
             drop_constraint(tx, table, *kind, columns)
         }
+        DdlOperation::RenameComputedColumn { name, new_name, .. } => found_one(
+            crate::rpc::rename_computed_column(tx, table.schema, table.name, name, new_name)
+                .map_err(|e| {
+                    taken(&e, || {
+                        format!("{table} has a computed column {new_name} already.")
+                    })
+                })?,
+            || format!("{table} has no computed column {name}."),
+        ),
+        DdlOperation::DropComputedColumn { name, .. } => found_one(
+            crate::rpc::delete_computed_column(tx, table.schema, table.name, name)?,
+            || format!("{table} has no computed column {name}."),
+        ),
+        DdlOperation::RenameCustomComparison { name, new_name, .. } => found_one(
+            crate::rpc::rename_custom_comparison(tx, table.schema, table.name, name, new_name)
+                .map_err(|e| {
+                    taken(&e, || {
+                        format!("{table} has a custom comparison {new_name} already.")
+                    })
+                })?,
+            || format!("{table} has no custom comparison {name}."),
+        ),
+        DdlOperation::DropCustomComparison { name, .. } => found_one(
+            crate::rpc::delete_custom_comparison(tx, table.schema, table.name, name)?,
+            || format!("{table} has no custom comparison {name}."),
+        ),
+    }
+}
+
+/// `DuckDB`'s refusal of a key that's taken, in the app's words; any other error as it is.
+fn taken(error: &str, message: impl FnOnce() -> String) -> String {
+    if error.contains("Duplicate key") || error.contains("duplicate key") {
+        message()
+    } else {
+        error.to_string()
     }
 }
 
@@ -1425,6 +1526,8 @@ fn rebuild(
     )?;
     restore_indexes(tx, table, def)
 }
+
+mod rewrite;
 
 #[cfg(test)]
 mod tests;

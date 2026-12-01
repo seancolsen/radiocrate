@@ -375,14 +375,16 @@ fn dispatch_legacy(
                 origin,
                 &[Topic::ComputedColumns, Topic::FieldMetadata],
                 |conn| {
-                    rename_computed_column(
-                        conn,
-                        &p.schema_name,
-                        &p.table_name,
-                        &p.name,
-                        &p.new_name,
-                    )
-                    .map(|()| Value::Null)
+                    in_transaction(conn, |tx| {
+                        rename_computed_column(
+                            tx,
+                            &p.schema_name,
+                            &p.table_name,
+                            &p.name,
+                            &p.new_name,
+                        )
+                    })
+                    .map(|_| Value::Null)
                 },
             )
         }
@@ -392,8 +394,10 @@ fn dispatch_legacy(
                 origin,
                 &[Topic::ComputedColumns, Topic::FieldMetadata],
                 |conn| {
-                    delete_computed_column(conn, &p.schema_name, &p.table_name, &p.name)
-                        .map(|()| Value::Null)
+                    in_transaction(conn, |tx| {
+                        delete_computed_column(tx, &p.schema_name, &p.table_name, &p.name)
+                    })
+                    .map(|_| Value::Null)
                 },
             )
         }
@@ -412,14 +416,14 @@ fn dispatch_legacy(
             let p: MetadataCustomComparisonRenameParams = from_params(params)?;
             state.write(origin, &[Topic::CustomComparisons], |conn| {
                 rename_custom_comparison(conn, &p.schema_name, &p.table_name, &p.name, &p.new_name)
-                    .map(|()| Value::Null)
+                    .map(|_| Value::Null)
             })
         }
         "metadata.custom_comparison.delete" => {
             let p: MetadataCustomComparisonDeleteParams = from_params(params)?;
             state.write(origin, &[Topic::CustomComparisons], |conn| {
                 delete_custom_comparison(conn, &p.schema_name, &p.table_name, &p.name)
-                    .map(|()| Value::Null)
+                    .map(|_| Value::Null)
             })
         }
         "keybinding.list" => state.read(|conn| -> Result<Value, String> {
@@ -526,6 +530,17 @@ fn from_params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, Strin
     serde_json::from_value(params).map_err(|e| e.to_string())
 }
 
+/// Runs `f` in a transaction of its own, committed if it succeeds.
+fn in_transaction<T>(
+    conn: &mut Connection,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let value = f(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(value)
+}
+
 /// Every source with the definition of the row it wraps, in tree order.
 fn list_sources(conn: &Connection) -> Result<Vec<Source>, String> {
     let mut stmt = conn
@@ -605,7 +620,13 @@ fn add_query(conn: &mut Connection, source: &Source) -> Result<(), String> {
 /// Deletes a query's source, then the query itself, in one transaction. `id` is
 /// the source's id.
 fn delete_query(conn: &mut Connection, id: &str) -> Result<(), String> {
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    in_transaction(conn, |tx| delete_query_in(tx, id)).map(|_| ())
+}
+
+/// Deletes a query's source, then the query itself, in the caller's
+/// transaction. `id` is the source's id. Whether there was a query to delete:
+/// a source that's gone or wraps a playlist isn't this function's to delete.
+pub(crate) fn delete_query_in(tx: &Connection, id: &str) -> Result<bool, String> {
     let query_id: Option<String> = tx
         .query_row(
             "SELECT query::text FROM app.source WHERE id = TRY_CAST(? AS UUID)",
@@ -617,7 +638,7 @@ fn delete_query(conn: &mut Connection, id: &str) -> Result<(), String> {
         .flatten();
     let Some(query_id) = query_id else {
         // Already gone, or a playlist: neither is this method's to delete.
-        return Ok(());
+        return Ok(false);
     };
     tx.execute(
         "DELETE FROM app.source WHERE id = TRY_CAST(? AS UUID)",
@@ -629,7 +650,7 @@ fn delete_query(conn: &mut Connection, id: &str) -> Result<(), String> {
         duckdb::params![query_id],
     )
     .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())
+    Ok(true)
 }
 
 fn record_play(conn: &Connection, id: &str, last_play: i64) -> Result<(), String> {
@@ -901,6 +922,33 @@ fn field_ref_sql(field: &FieldRef) -> (&'static str, Vec<&str>) {
     }
 }
 
+/// The condition picking out `field`'s value of the `metadata.field.field` union,
+/// and the parameters it binds.
+pub(crate) fn field_ref_condition(field: &FieldRef) -> (&'static str, Vec<&str>) {
+    match field {
+        FieldRef::ColumnName(name) => (
+            "union_tag(field) = 'column_name' AND union_extract(field, 'column_name') = ?",
+            vec![name],
+        ),
+        FieldRef::MultiLink(link) => (
+            "union_tag(field) = 'multi_link' \
+             AND union_extract(field, 'multi_link').related_table_name = ? \
+             AND union_extract(field, 'multi_link').fk_column_name = ?",
+            vec![&link.related_table_name, &link.fk_column_name],
+        ),
+        FieldRef::ContextualQuery(id) => (
+            "union_tag(field) = 'contextual_query' \
+             AND union_extract(field, 'contextual_query') = TRY_CAST(? AS UUID)",
+            vec![id],
+        ),
+        FieldRef::ComputedColumn(name) => (
+            "union_tag(field) = 'computed_column' \
+             AND union_extract(field, 'computed_column') = ?",
+            vec![name],
+        ),
+    }
+}
+
 /// Creates the row of one field if it has none, or sets `column` on the one it has,
 /// leaving the rest of that row as it is. See migration 0010 on why the conflict has
 /// no target.
@@ -987,7 +1035,7 @@ fn list_table_metadata(conn: &Connection) -> Result<Vec<TableMetadataRow>, Strin
 }
 
 /// The column of `metadata.table` that holds `setting`.
-fn table_querydown_column(setting: TableQuerydownSetting) -> &'static str {
+pub(crate) fn table_querydown_column(setting: TableQuerydownSetting) -> &'static str {
     match setting {
         TableQuerydownSetting::DefaultTextSearch => "default_text_search",
         TableQuerydownSetting::LinkedRecordComparison => "linked_record_comparison",
@@ -1075,22 +1123,23 @@ const COMPUTED_COLUMN_FIELD: &str = "schema_name = ? AND table_name = ? \
      AND union_extract(field, 'computed_column') = ?";
 
 /// Renames a computed column, and with it the row of `metadata.field` keyed by its
-/// name, so what's customized about its field stays with it. One transaction: a
-/// name another of the table's computed columns has fails, and changes nothing.
-fn rename_computed_column(
-    conn: &mut Connection,
+/// name, so what's customized about its field stays with it. Run it in a
+/// transaction: a name another of the table's computed columns has fails, and
+/// should change nothing. How many computed columns it renamed (0 or 1).
+pub(crate) fn rename_computed_column(
+    tx: &Connection,
     schema_name: &str,
     table_name: &str,
     name: &str,
     new_name: &str,
-) -> Result<(), String> {
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute(
-        "UPDATE metadata.computed_column SET name = ? \
-         WHERE schema_name = ? AND table_name = ? AND name = ?",
-        duckdb::params![new_name, schema_name, table_name, name],
-    )
-    .map_err(|e| e.to_string())?;
+) -> Result<usize, String> {
+    let renamed = tx
+        .execute(
+            "UPDATE metadata.computed_column SET name = ? \
+             WHERE schema_name = ? AND table_name = ? AND name = ?",
+            duckdb::params![new_name, schema_name, table_name, name],
+        )
+        .map_err(|e| e.to_string())?;
     tx.execute(
         &format!(
             "UPDATE metadata.field SET field = union_value(computed_column := ?) \
@@ -1099,30 +1148,31 @@ fn rename_computed_column(
         duckdb::params![new_name, schema_name, table_name, name],
     )
     .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())
+    Ok(renamed)
 }
 
 /// Deletes a computed column, and with it the row of `metadata.field` keyed by its
-/// name: a later column given the same name starts afresh.
-fn delete_computed_column(
-    conn: &mut Connection,
+/// name: a later column given the same name starts afresh. Run it in a
+/// transaction. How many computed columns it deleted (0 or 1).
+pub(crate) fn delete_computed_column(
+    tx: &Connection,
     schema_name: &str,
     table_name: &str,
     name: &str,
-) -> Result<(), String> {
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute(
-        "DELETE FROM metadata.computed_column \
-         WHERE schema_name = ? AND table_name = ? AND name = ?",
-        duckdb::params![schema_name, table_name, name],
-    )
-    .map_err(|e| e.to_string())?;
+) -> Result<usize, String> {
+    let deleted = tx
+        .execute(
+            "DELETE FROM metadata.computed_column \
+             WHERE schema_name = ? AND table_name = ? AND name = ?",
+            duckdb::params![schema_name, table_name, name],
+        )
+        .map_err(|e| e.to_string())?;
     tx.execute(
         &format!("DELETE FROM metadata.field WHERE {COMPUTED_COLUMN_FIELD}"),
         duckdb::params![schema_name, table_name, name],
     )
     .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())
+    Ok(deleted)
 }
 
 fn list_custom_comparisons(conn: &Connection) -> Result<Vec<CustomComparisonRow>, String> {
@@ -1160,36 +1210,35 @@ fn set_custom_comparison(conn: &Connection, row: &CustomComparisonRow) -> Result
 }
 
 /// Renames a custom comparison. A name another of the table's comparisons has
-/// fails, and changes nothing.
-fn rename_custom_comparison(
+/// fails, and changes nothing. How many comparisons it renamed (0 or 1).
+pub(crate) fn rename_custom_comparison(
     conn: &Connection,
     schema_name: &str,
     table_name: &str,
     name: &str,
     new_name: &str,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     conn.execute(
         "UPDATE metadata.custom_comparison SET name = ? \
          WHERE schema_name = ? AND table_name = ? AND name = ?",
         duckdb::params![new_name, schema_name, table_name, name],
     )
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    .map_err(|e| e.to_string())
 }
 
-fn delete_custom_comparison(
+/// Deletes a custom comparison. How many it deleted (0 or 1).
+pub(crate) fn delete_custom_comparison(
     conn: &Connection,
     schema_name: &str,
     table_name: &str,
     name: &str,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     conn.execute(
         "DELETE FROM metadata.custom_comparison \
          WHERE schema_name = ? AND table_name = ? AND name = ?",
         duckdb::params![schema_name, table_name, name],
     )
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    .map_err(|e| e.to_string())
 }
 
 fn list_keybindings(conn: &Connection) -> Result<Vec<Keybinding>, String> {
@@ -2284,7 +2333,10 @@ mod tests {
         set_field_visible(&conn, "main", "album", &computed_column("decade"), false).unwrap();
         set_field_visible(&conn, "main", "track", &column("decade"), false).unwrap();
 
-        rename_computed_column(&mut conn, "main", "track", "decade", "era").unwrap();
+        in_transaction(&mut conn, |tx| {
+            rename_computed_column(tx, "main", "track", "decade", "era")
+        })
+        .unwrap();
 
         assert_eq!(
             list_computed_columns(&conn).unwrap(),
@@ -2356,7 +2408,12 @@ mod tests {
         set_computed_column(&conn, &computed_row("track", "era", Some("b"))).unwrap();
         set_field_visible(&conn, "main", "track", &computed_column("decade"), false).unwrap();
 
-        assert!(rename_computed_column(&mut conn, "main", "track", "decade", "era").is_err());
+        assert!(
+            in_transaction(&mut conn, |tx| rename_computed_column(
+                tx, "main", "track", "decade", "era"
+            ))
+            .is_err()
+        );
 
         assert_eq!(
             list_computed_columns(&conn).unwrap(),
@@ -2380,7 +2437,10 @@ mod tests {
         set_field_visible(&conn, "main", "track", &computed_column("era"), false).unwrap();
         set_field_visible(&conn, "main", "track", &column("decade"), false).unwrap();
 
-        delete_computed_column(&mut conn, "main", "track", "decade").unwrap();
+        in_transaction(&mut conn, |tx| {
+            delete_computed_column(tx, "main", "track", "decade")
+        })
+        .unwrap();
 
         assert_eq!(
             list_computed_columns(&conn).unwrap(),
@@ -2654,7 +2714,10 @@ mod tests {
         .unwrap();
 
         // Each schema's rows are its own: renaming and deleting reach only them.
-        rename_computed_column(&mut conn, "lastfm", "artist", "tracks", "plays").unwrap();
+        in_transaction(&mut conn, |tx| {
+            rename_computed_column(tx, "lastfm", "artist", "tracks", "plays")
+        })
+        .unwrap();
         delete_custom_comparison(&conn, "main", "artist", "named").unwrap();
 
         assert_eq!(
@@ -3284,6 +3347,105 @@ mod tests {
                     },
                 ] }),
                 vec![Topic::Schema, FieldMetadata],
+            ),
+            // A request of rewrites and the app's own records alone changes no catalog.
+            (
+                "setting.set",
+                json!({ "key": "querydown_prelude", "value": "x" }),
+                vec![Settings],
+            ),
+            (
+                "metadata.computed_column.set",
+                json!({ "schemaName": "main", "tableName": "track", "name": "c", "expression": "1" }),
+                vec![ComputedColumns],
+            ),
+            (
+                "metadata.custom_comparison.set",
+                json!({ "schemaName": "main", "tableName": "track", "name": "c", "expression": "1" }),
+                vec![CustomComparisons],
+            ),
+            (
+                "query.add",
+                serde_json::to_value(query(S2, Q2, "Two", 0)).unwrap(),
+                vec![Sources],
+            ),
+            (
+                "preset.add",
+                serde_json::to_value(preset(P1, "Sort", "track", "sort", false)).unwrap(),
+                vec![Presets],
+            ),
+            (
+                "ddl",
+                json!({
+                    "rewrites": [
+                        { "kind": "queryDefinition", "id": S2, "definition": "{}" },
+                        { "kind": "presetDefinition", "id": P1, "definition": "y" },
+                        {
+                            "kind": "computedColumnExpression", "schemaName": "main",
+                            "tableName": "track", "name": "c", "expression": "2"
+                        },
+                        {
+                            "kind": "customComparisonExpression", "schemaName": "main",
+                            "tableName": "track", "name": "c", "expression": "2"
+                        },
+                        {
+                            "kind": "tableQuerydown", "schemaName": "main", "tableName": "track",
+                            "setting": "defaultTextSearch", "text": "y"
+                        },
+                        {
+                            "kind": "fieldQuerydown", "schemaName": "main", "tableName": "track",
+                            "field": field, "sorting": "y", "display": null
+                        },
+                        { "kind": "prelude", "text": "y" },
+                    ],
+                    "operations": [
+                        {
+                            "op": "renameComputedColumn", "schemaName": "main",
+                            "tableName": "track", "name": "c", "newName": "d"
+                        },
+                        {
+                            "op": "renameCustomComparison", "schemaName": "main",
+                            "tableName": "track", "name": "c", "newName": "d"
+                        },
+                    ],
+                }),
+                vec![
+                    Sources,
+                    Presets,
+                    ComputedColumns,
+                    CustomComparisons,
+                    TableSettings,
+                    FieldMetadata,
+                    Settings,
+                ],
+            ),
+            (
+                "ddl",
+                json!({
+                    "rewrites": [
+                        { "kind": "deleteQuery", "id": S2 },
+                        { "kind": "deletePreset", "id": P1 },
+                        { "kind": "prelude", "text": "" },
+                    ],
+                    "operations": [
+                        {
+                            "op": "dropComputedColumn", "schemaName": "main",
+                            "tableName": "track", "name": "d"
+                        },
+                        {
+                            "op": "dropCustomComparison", "schemaName": "main",
+                            "tableName": "track", "name": "d"
+                        },
+                    ],
+                }),
+                vec![
+                    Sources,
+                    Presets,
+                    Settings,
+                    ComputedColumns,
+                    CustomComparisons,
+                    FieldMetadata,
+                ],
             ),
         ];
 

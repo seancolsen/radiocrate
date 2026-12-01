@@ -16,8 +16,19 @@ fn setup() -> Connection {
 // By value, so a test hands in the `json!` it writes.
 #[allow(clippy::needless_pass_by_value)]
 fn ddl(conn: &mut Connection, operations: Value) -> Result<(), String> {
-    let params: DdlParams = serde_json::from_value(json!({ "operations": operations })).unwrap();
-    run(conn, &params.operations)
+    rewrite_and_ddl(conn, json!([]), operations)
+}
+
+/// Runs rewrites and operations, given as they come over the wire, as one request.
+#[allow(clippy::needless_pass_by_value)]
+fn rewrite_and_ddl(
+    conn: &mut Connection,
+    rewrites: Value,
+    operations: Value,
+) -> Result<(), String> {
+    let params: DdlParams =
+        serde_json::from_value(json!({ "rewrites": rewrites, "operations": operations })).unwrap();
+    run(conn, &params.rewrites, &params.operations)
 }
 
 /// One operation on a table of `main`.
@@ -1517,7 +1528,7 @@ fn each_operation_announces_the_lists_it_rewrites() {
     let parse = |operations: Value| -> Vec<Topic> {
         let params: DdlParams =
             serde_json::from_value(json!({ "operations": operations })).unwrap();
-        topics_of(&params.operations)
+        topics_of(&params)
     };
     assert_eq!(parse(json!([])), vec![]);
     assert_eq!(
@@ -1583,4 +1594,639 @@ fn a_generated_column_comes_through_a_rebuild() {
     let sql = table_sql(&conn, "main", "venue");
     assert!(sql.contains("CHECK((code > 0))"), "{sql}");
     assert!(!sql.contains("UNIQUE"), "{sql}");
+}
+
+// ---------------------------------------------------------------------------
+// Rewrites, and the operations on the app's own records
+// ---------------------------------------------------------------------------
+
+const QUERY_SOURCE: &str = "00000000-0000-0000-0000-0000000000d1";
+const PLAYLIST_SOURCE: &str = "00000000-0000-0000-0000-0000000000d2";
+const PRESET: &str = "00000000-0000-0000-0000-0000000000d3";
+const CONTEXTUAL: &str = "00000000-0000-0000-0000-0000000000c1";
+
+/// [`customized_concert`], and Querydown that names its `act` everywhere the app stores some: a
+/// saved query, a playlist, a preset, the prelude, a table setting and a related-record field's
+/// sort and display.
+fn querydown_about_concert(conn: &mut Connection) {
+    customized_concert(conn);
+    conn.execute_batch(&format!(
+        "INSERT INTO app.query (id, definition) VALUES
+           ('00000000-0000-0000-0000-0000000000e1', 'query act');
+         INSERT INTO app.playlist (id, definition) VALUES
+           ('00000000-0000-0000-0000-0000000000e2', 'playlist act');
+         INSERT INTO app.source (id, name, created_at, modified_at, last_play, query, playlist) VALUES
+           ('{QUERY_SOURCE}', 'q', '2020-01-01', '2020-01-01', '2020-01-01',
+            '00000000-0000-0000-0000-0000000000e1', NULL),
+           ('{PLAYLIST_SOURCE}', 'p', '2020-01-01', '2020-01-01', '2020-01-01',
+            NULL, '00000000-0000-0000-0000-0000000000e2');
+         INSERT INTO app.preset (id, name, base_table, section, definition, created_at, modified_at)
+           VALUES ('{PRESET}', 'By act', 'concert', 'sort', 'preset act', '2020-01-01', '2020-01-01');
+         INSERT OR REPLACE INTO settings.settings (\"key\", \"value\") VALUES ('querydown_prelude', 'prelude act');
+         UPDATE metadata.\"table\" SET default_text_search = 'table act'
+           WHERE schema_name = 'main' AND table_name = 'concert';
+         UPDATE metadata.field SET sorting = 'sorting act', display = 'display act'
+           WHERE union_tag(field) = 'multi_link'
+             AND union_extract(field, 'multi_link').related_table_name = 'concert';"
+    ))
+    .unwrap();
+}
+
+/// Every piece of Querydown [`querydown_about_concert`] stores, in one line.
+fn querydown(conn: &Connection) -> String {
+    text(
+        conn,
+        "SELECT concat_ws(' | ',
+           (SELECT definition FROM app.query WHERE id = '00000000-0000-0000-0000-0000000000e1'),
+           (SELECT definition FROM app.playlist WHERE id = '00000000-0000-0000-0000-0000000000e2'),
+           (SELECT definition FROM app.preset WHERE id = '00000000-0000-0000-0000-0000000000d3'),
+           (SELECT \"value\" FROM settings.settings WHERE \"key\" = 'querydown_prelude'),
+           (SELECT default_text_search FROM metadata.\"table\"
+              WHERE schema_name = 'main' AND table_name IN ('concert', 'gig')),
+           (SELECT sorting || ' / ' || coalesce(display, '-') FROM metadata.field
+              WHERE union_tag(field) = 'multi_link'
+                AND union_extract(field, 'multi_link').related_table_name IN ('concert', 'gig')),
+           (SELECT expression FROM metadata.computed_column WHERE table_name IN ('concert', 'gig')),
+           (SELECT expression FROM metadata.custom_comparison WHERE table_name IN ('concert', 'gig')),
+           (SELECT query FROM metadata.contextual_query WHERE id = '00000000-0000-0000-0000-0000000000c1'))",
+    )
+}
+
+/// The frontend's rewrites of everything [`querydown_about_concert`] stores, from `act` to
+/// `headliner`.
+fn rewrites_of_act() -> Value {
+    json!([
+        { "kind": "queryDefinition", "id": QUERY_SOURCE, "definition": "query headliner" },
+        { "kind": "playlistDefinition", "id": PLAYLIST_SOURCE, "definition": "playlist headliner" },
+        { "kind": "presetDefinition", "id": PRESET, "definition": "preset headliner" },
+        { "kind": "prelude", "text": "prelude headliner" },
+        {
+            "kind": "tableQuerydown", "schemaName": "main", "tableName": "concert",
+            "setting": "defaultTextSearch", "text": "table headliner"
+        },
+        {
+            "kind": "fieldQuerydown", "schemaName": "main", "tableName": "artist",
+            "field": { "multiLink": { "relatedTableName": "concert", "fkColumnName": "act" } },
+            "sorting": "sorting headliner", "display": null
+        },
+        {
+            "kind": "computedColumnExpression", "schemaName": "main", "tableName": "concert",
+            "name": "full", "expression": "headliner.seats"
+        },
+        {
+            "kind": "customComparisonExpression", "schemaName": "main", "tableName": "concert",
+            "name": "big", "expression": "headliner:>@x"
+        },
+        { "kind": "contextualQuery", "id": CONTEXTUAL, "definition": "{\"base\":\"headliner\"}" },
+    ])
+}
+
+const QUERYDOWN_BEFORE: &str = "query act | playlist act | preset act | prelude act | table act | \
+     sorting act / display act | seats | seats:>@x | {}";
+
+const QUERYDOWN_AFTER: &str = "query headliner | playlist headliner | preset headliner | \
+     prelude headliner | table headliner | sorting headliner / - | headliner.seats | \
+     headliner:>@x | {\"base\":\"headliner\"}";
+
+#[test]
+fn rewrites_land_with_the_rename_they_follow() {
+    let mut conn = setup();
+    querydown_about_concert(&mut conn);
+    assert_eq!(querydown(&conn), QUERYDOWN_BEFORE);
+    rewrite_and_ddl(
+        &mut conn,
+        rewrites_of_act(),
+        json!([op(
+            "renameColumn",
+            "concert",
+            json!({ "columnName": "act", "newName": "headliner" })
+        )]),
+    )
+    .unwrap();
+    assert_eq!(querydown(&conn), QUERYDOWN_AFTER);
+    // The field rewritten under its old name was then carried to the new one.
+    assert_eq!(
+        fields(&conn),
+        "artist:{'related_table_name': concert, 'fk_column_name': headliner} | \
+         concert:00000000-0000-0000-0000-0000000000c1 | concert:headliner | concert:venue"
+    );
+    // A rewritten source counts as modified.
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM app.source WHERE modified_at > '2020-01-01' \
+             AND id IN ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000d2')"
+        ),
+        2
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM app.preset WHERE modified_at > '2020-01-01' \
+             AND id = '00000000-0000-0000-0000-0000000000d3'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn rewrites_land_with_the_table_rename_that_carries_their_records() {
+    let mut conn = setup();
+    querydown_about_concert(&mut conn);
+    rewrite_and_ddl(
+        &mut conn,
+        rewrites_of_act(),
+        json!([op("renameTable", "concert", json!({ "newName": "gig" }))]),
+    )
+    .unwrap();
+    assert_eq!(querydown(&conn), QUERYDOWN_AFTER);
+    assert_eq!(
+        text(
+            &conn,
+            "SELECT base_table FROM app.preset WHERE id = '00000000-0000-0000-0000-0000000000d3'"
+        ),
+        "gig"
+    );
+}
+
+#[test]
+fn a_refused_operation_undoes_the_rewrites() {
+    let mut conn = setup();
+    querydown_about_concert(&mut conn);
+    let err = rewrite_and_ddl(
+        &mut conn,
+        rewrites_of_act(),
+        json!([
+            op(
+                "renameColumn",
+                "concert",
+                json!({ "columnName": "act", "newName": "headliner" })
+            ),
+            op("dropTable", "track", json!({})),
+        ]),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("RadioCrate relies on the table track"),
+        "{err}"
+    );
+    assert_eq!(querydown(&conn), QUERYDOWN_BEFORE);
+    assert!(
+        read_column(
+            &conn,
+            TableId {
+                schema: "main",
+                name: "concert"
+            },
+            "act"
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_rewrite_of_a_record_thats_not_there_fails_the_request() {
+    let missing = "00000000-0000-0000-0000-0000000000ff";
+    let cases = [
+        (
+            json!({ "kind": "queryDefinition", "id": missing, "definition": "x" }),
+            "There's no saved query",
+        ),
+        // A playlist's source is no query's.
+        (
+            json!({ "kind": "queryDefinition", "id": PLAYLIST_SOURCE, "definition": "x" }),
+            "There's no saved query",
+        ),
+        (
+            json!({ "kind": "playlistDefinition", "id": QUERY_SOURCE, "definition": "x" }),
+            "There's no playlist",
+        ),
+        (
+            json!({ "kind": "presetDefinition", "id": missing, "definition": "x" }),
+            "There's no preset",
+        ),
+        (
+            json!({
+                "kind": "computedColumnExpression", "schemaName": "main", "tableName": "concert",
+                "name": "empty", "expression": "x"
+            }),
+            "has no computed column empty",
+        ),
+        (
+            json!({
+                "kind": "customComparisonExpression", "schemaName": "main",
+                "tableName": "concert", "name": "small", "expression": "x"
+            }),
+            "has no custom comparison small",
+        ),
+        (
+            json!({
+                "kind": "tableQuerydown", "schemaName": "main", "tableName": "nothing",
+                "setting": "recordPickerDisplay", "text": "x"
+            }),
+            "has no table settings",
+        ),
+        (
+            json!({
+                "kind": "fieldQuerydown", "schemaName": "main", "tableName": "concert",
+                "field": { "columnName": "seats" }, "sorting": "x", "display": "x"
+            }),
+            "has no settings for the field of the column seats",
+        ),
+        (
+            json!({ "kind": "contextualQuery", "id": missing, "definition": "x" }),
+            "There's no contextual query",
+        ),
+        (
+            json!({ "kind": "deleteQuery", "id": PLAYLIST_SOURCE }),
+            "There's no saved query",
+        ),
+        (
+            json!({ "kind": "deletePreset", "id": missing }),
+            "There's no preset",
+        ),
+        (
+            json!({ "kind": "deleteContextualQuery", "id": missing }),
+            "There's no contextual query",
+        ),
+    ];
+    let mut conn = setup();
+    querydown_about_concert(&mut conn);
+    for (rewrite, message) in cases {
+        let mut rewrites = rewrites_of_act();
+        rewrites.as_array_mut().unwrap().push(rewrite.clone());
+        let err = rewrite_and_ddl(
+            &mut conn,
+            rewrites,
+            json!([op(
+                "renameColumn",
+                "concert",
+                json!({ "columnName": "act", "newName": "headliner" })
+            )]),
+        )
+        .unwrap_err();
+        assert!(err.contains(message), "{rewrite}: {err}");
+        assert_eq!(querydown(&conn), QUERYDOWN_BEFORE, "{rewrite}");
+    }
+
+    // The prelude has no row to rewrite once it's back at its default.
+    conn.execute_batch("DELETE FROM settings.settings WHERE \"key\" = 'querydown_prelude'")
+        .unwrap();
+    let err = rewrite_and_ddl(
+        &mut conn,
+        json!([{ "kind": "prelude", "text": "x" }]),
+        json!([]),
+    )
+    .unwrap_err();
+    assert!(err.contains("There's no prelude"), "{err}");
+}
+
+#[test]
+fn a_prelude_rewritten_to_nothing_goes_back_to_the_default() {
+    let mut conn = setup();
+    querydown_about_concert(&mut conn);
+    rewrite_and_ddl(
+        &mut conn,
+        json!([{ "kind": "prelude", "text": "" }]),
+        json!([]),
+    )
+    .unwrap();
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM settings.settings WHERE \"key\" = 'querydown_prelude'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn what_a_change_breaks_is_deleted_with_it() {
+    let mut conn = setup();
+    querydown_about_concert(&mut conn);
+    rewrite_and_ddl(
+        &mut conn,
+        json!([
+            { "kind": "deleteQuery", "id": QUERY_SOURCE },
+            { "kind": "deletePreset", "id": PRESET },
+            { "kind": "deleteContextualQuery", "id": CONTEXTUAL },
+        ]),
+        json!([op("dropColumn", "concert", json!({ "columnName": "act" }))]),
+    )
+    .unwrap();
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM app.source WHERE id = '00000000-0000-0000-0000-0000000000d1'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM app.query WHERE id = '00000000-0000-0000-0000-0000000000e1'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM app.preset WHERE id = '00000000-0000-0000-0000-0000000000d3'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM metadata.contextual_query \
+             WHERE id = '00000000-0000-0000-0000-0000000000c1'"
+        ),
+        0
+    );
+    // The contextual query's field went with it, and the dropped column's with that.
+    assert_eq!(fields(&conn), "concert:venue");
+    // The playlist wasn't asked about.
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM app.source WHERE id = '00000000-0000-0000-0000-0000000000d2'"
+        ),
+        1
+    );
+}
+
+/// The concert's computed columns and custom comparisons, as `name=expression`, and its fields.
+fn concert_records(conn: &Connection) -> String {
+    text(
+        conn,
+        "SELECT concat_ws(' ; ',
+           (SELECT coalesce(string_agg(name || '=' || expression, ', ' ORDER BY name), '')
+              FROM metadata.computed_column WHERE table_name = 'concert'),
+           (SELECT coalesce(string_agg(name || '=' || expression, ', ' ORDER BY name), '')
+              FROM metadata.custom_comparison WHERE table_name = 'concert'))",
+    ) + " ; "
+        + &fields(conn)
+}
+
+#[test]
+fn a_computed_column_is_renamed_and_deleted_with_its_field() {
+    let mut conn = setup();
+    customized_concert(&mut conn);
+    conn.execute_batch(
+        "INSERT INTO metadata.computed_column VALUES ('main', 'concert', 'half', 'seats / 2');
+         INSERT INTO metadata.field (schema_name, table_name, field, visible) VALUES
+           ('main', 'concert', union_value(computed_column := 'full'), false);",
+    )
+    .unwrap();
+    let computed = |name: &str, rest: Value| op(name, "concert", rest);
+
+    ddl(
+        &mut conn,
+        json!([computed(
+            "renameComputedColumn",
+            json!({ "name": "full", "newName": "capacity" })
+        )]),
+    )
+    .unwrap();
+    assert_eq!(
+        concert_records(&conn),
+        "capacity=seats, half=seats / 2 ; big=seats:>@x ; \
+         artist:{'related_table_name': concert, 'fk_column_name': act} | \
+         concert:00000000-0000-0000-0000-0000000000c1 | concert:act | concert:capacity | \
+         concert:venue"
+    );
+
+    let err = ddl(
+        &mut conn,
+        json!([computed(
+            "renameComputedColumn",
+            json!({ "name": "capacity", "newName": "half" })
+        )]),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("concert has a computed column half already"),
+        "{err}"
+    );
+    let err = ddl(
+        &mut conn,
+        json!([computed(
+            "renameComputedColumn",
+            json!({ "name": "full", "newName": "whole" })
+        )]),
+    )
+    .unwrap_err();
+    assert!(err.contains("concert has no computed column full"), "{err}");
+
+    ddl(
+        &mut conn,
+        json!([computed(
+            "dropComputedColumn",
+            json!({ "name": "capacity" })
+        )]),
+    )
+    .unwrap();
+    assert_eq!(
+        concert_records(&conn),
+        "half=seats / 2 ; big=seats:>@x ; \
+         artist:{'related_table_name': concert, 'fk_column_name': act} | \
+         concert:00000000-0000-0000-0000-0000000000c1 | concert:act | concert:venue"
+    );
+    let err = ddl(
+        &mut conn,
+        json!([computed(
+            "dropComputedColumn",
+            json!({ "name": "capacity" })
+        )]),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("concert has no computed column capacity"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_computed_column_rewritten_and_renamed_in_one_request() {
+    let mut conn = setup();
+    customized_concert(&mut conn);
+    conn.execute_batch(
+        "INSERT INTO metadata.field (schema_name, table_name, field, visible, sorting) VALUES
+           ('main', 'concert', union_value(computed_column := 'full'), false, 'old');",
+    )
+    .unwrap();
+    rewrite_and_ddl(
+        &mut conn,
+        json!([
+            {
+                "kind": "computedColumnExpression", "schemaName": "main", "tableName": "concert",
+                "name": "full", "expression": "seats * 1"
+            },
+            {
+                "kind": "fieldQuerydown", "schemaName": "main", "tableName": "concert",
+                "field": { "computedColumn": "full" }, "sorting": "new", "display": null
+            },
+        ]),
+        json!([op(
+            "renameComputedColumn",
+            "concert",
+            json!({ "name": "full", "newName": "capacity" })
+        )]),
+    )
+    .unwrap();
+    assert_eq!(
+        text(
+            &conn,
+            "SELECT expression FROM metadata.computed_column WHERE table_name = 'concert'"
+        ),
+        "seats * 1"
+    );
+    assert_eq!(
+        text(
+            &conn,
+            "SELECT sorting FROM metadata.field WHERE table_name = 'concert' \
+             AND union_extract(field, 'computed_column') = 'capacity'"
+        ),
+        "new"
+    );
+}
+
+#[test]
+fn a_custom_comparison_is_renamed_and_deleted() {
+    let mut conn = setup();
+    customized_concert(&mut conn);
+    conn.execute_batch(
+        "INSERT INTO metadata.custom_comparison VALUES ('main', 'concert', 'small', 'seats:<@x');",
+    )
+    .unwrap();
+    let comparison = |name: &str, rest: Value| op(name, "concert", rest);
+
+    rewrite_and_ddl(
+        &mut conn,
+        json!([{
+            "kind": "customComparisonExpression", "schemaName": "main", "tableName": "concert",
+            "name": "big", "expression": "seats:>=@x"
+        }]),
+        json!([comparison(
+            "renameCustomComparison",
+            json!({ "name": "big", "newName": "large" })
+        )]),
+    )
+    .unwrap();
+    assert!(concert_records(&conn).starts_with("full=seats ; large=seats:>=@x, small=seats:<@x ;"));
+
+    let err = ddl(
+        &mut conn,
+        json!([comparison(
+            "renameCustomComparison",
+            json!({ "name": "large", "newName": "small" })
+        )]),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("concert has a custom comparison small already"),
+        "{err}"
+    );
+    let err = ddl(
+        &mut conn,
+        json!([comparison(
+            "renameCustomComparison",
+            json!({ "name": "big", "newName": "huge" })
+        )]),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("concert has no custom comparison big"),
+        "{err}"
+    );
+
+    ddl(
+        &mut conn,
+        json!([comparison(
+            "dropCustomComparison",
+            json!({ "name": "large" })
+        )]),
+    )
+    .unwrap();
+    assert!(concert_records(&conn).starts_with("full=seats ; small=seats:<@x ;"));
+    let err = ddl(
+        &mut conn,
+        json!([comparison(
+            "dropCustomComparison",
+            json!({ "name": "large" })
+        )]),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("concert has no custom comparison large"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_request_announces_what_its_rewrites_and_records_change() {
+    let parse = |rewrites: Value, operations: Value| -> Vec<Topic> {
+        let params: DdlParams =
+            serde_json::from_value(json!({ "rewrites": rewrites, "operations": operations }))
+                .unwrap();
+        topics_of(&params)
+    };
+    // No rewrites at all is a request as it was before there were any.
+    let params: DdlParams = serde_json::from_value(json!({ "operations": [] })).unwrap();
+    assert!(params.rewrites.is_empty());
+
+    // Computed columns and comparisons alone change no catalog.
+    assert_eq!(
+        parse(
+            json!([]),
+            json!([
+                op(
+                    "renameComputedColumn",
+                    "concert",
+                    json!({ "name": "a", "newName": "b" })
+                ),
+                op("dropCustomComparison", "concert", json!({ "name": "c" })),
+            ])
+        ),
+        vec![
+            Topic::FieldMetadata,
+            Topic::ComputedColumns,
+            Topic::CustomComparisons
+        ]
+    );
+    assert_eq!(
+        parse(
+            json!([
+                { "kind": "queryDefinition", "id": "x", "definition": "x" },
+                { "kind": "deleteContextualQuery", "id": "x" },
+                { "kind": "prelude", "text": "x" },
+            ]),
+            json!([op("dropColumn", "concert", json!({ "columnName": "x" }))])
+        ),
+        vec![
+            Topic::Sources,
+            Topic::Settings,
+            Topic::FieldMetadata,
+            Topic::ContextualQueries,
+            Topic::Schema
+        ]
+    );
+    assert_eq!(
+        parse(
+            json!([
+                { "kind": "deletePreset", "id": "x" },
+                { "kind": "contextualQuery", "id": "x", "definition": "x" },
+                {
+                    "kind": "tableQuerydown", "schemaName": "main", "tableName": "x",
+                    "setting": "recordPickerSorting", "text": null
+                },
+            ]),
+            json!([])
+        ),
+        vec![
+            Topic::Presets,
+            Topic::TableSettings,
+            Topic::ContextualQueries
+        ]
+    );
 }

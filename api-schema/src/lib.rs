@@ -602,7 +602,13 @@ pub enum ConstraintKind {
 /// relationships, its field and table settings, its computed columns, custom
 /// comparisons, contextual queries and presets along, and a drop takes them
 /// with it (but for presets, which stay to be read). Querydown that names what
-/// was renamed or dropped is left as it is.
+/// was renamed or dropped isn't rewritten here: the request carries the
+/// frontend's rewrites of it ([`DdlParams::rewrites`]).
+///
+/// The last four aren't changes to the catalog but to the app's own records,
+/// and so aren't checked against the locks: a computed column or a custom
+/// comparison renamed or deleted, in the same transaction as the rewrites of
+/// the Querydown that names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DdlOperation {
@@ -690,6 +696,125 @@ pub enum DdlOperation {
         kind: ConstraintKind,
         columns: Vec<String>,
     },
+    /// Renames a row of `metadata.computed_column`, and its field's row of
+    /// `metadata.field` with it.
+    RenameComputedColumn {
+        schema_name: String,
+        table_name: String,
+        name: String,
+        new_name: String,
+    },
+    /// Deletes a row of `metadata.computed_column`, and its field's row of
+    /// `metadata.field` with it.
+    DropComputedColumn {
+        schema_name: String,
+        table_name: String,
+        name: String,
+    },
+    /// Renames a row of `metadata.custom_comparison`.
+    RenameCustomComparison {
+        schema_name: String,
+        table_name: String,
+        name: String,
+        new_name: String,
+    },
+    /// Deletes a row of `metadata.custom_comparison`.
+    DropCustomComparison {
+        schema_name: String,
+        table_name: String,
+        name: String,
+    },
+}
+
+/// One write to a stored piece of Querydown, or a record deleted, that a `ddl`
+/// request carries along with its operations: the frontend's rewrite of what
+/// names a table, column, computed column or custom comparison the request
+/// renames or drops, or a record the user chose to delete because the change
+/// breaks it.
+///
+/// Each names its record as it is *before* the request's operations, which
+/// then carry it along as they carry any record. Each has to find exactly one
+/// record, or the whole request fails.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum DdlRewrite {
+    /// A saved query's stored definition (JSON). `id` is its source's, as
+    /// `source.update_definition` takes it. Bumps the source's `modified_at`.
+    QueryDefinition {
+        id: String,
+        definition: String,
+    },
+    /// A playlist's stored definition (JSON). `id` is its source's, as
+    /// `source.update_definition` takes it. Bumps the source's `modified_at`.
+    PlaylistDefinition {
+        id: String,
+        definition: String,
+    },
+    /// A preset's Querydown. Bumps its `modified_at`.
+    PresetDefinition {
+        id: String,
+        definition: String,
+    },
+    /// The expression of a row of `metadata.computed_column`. `None` takes a
+    /// built-in's override back to the app's own.
+    ComputedColumnExpression {
+        schema_name: String,
+        table_name: String,
+        name: String,
+        expression: Option<String>,
+    },
+    /// The condition of a row of `metadata.custom_comparison`.
+    CustomComparisonExpression {
+        schema_name: String,
+        table_name: String,
+        name: String,
+        expression: Option<String>,
+    },
+    /// One of a table's Querydown settings, on its row of `metadata.table`.
+    /// `None` goes back to the app's default.
+    TableQuerydown {
+        schema_name: String,
+        table_name: String,
+        setting: TableQuerydownSetting,
+        text: Option<String>,
+    },
+    /// A related-record field's customized sort and display, on its row of
+    /// `metadata.field`. Both are written; `None` goes back to the default.
+    FieldQuerydown {
+        schema_name: String,
+        table_name: String,
+        field: FieldRef,
+        sorting: Option<String>,
+        display: Option<String>,
+    },
+    /// A contextual query's stored definition (JSON): the `query` column of
+    /// `metadata.contextual_query`.
+    ContextualQuery {
+        id: String,
+        definition: String,
+    },
+    /// The user's Querydown prelude: the `querydown_prelude` setting. An empty
+    /// `text` is the default, so it deletes the setting's row, as the frontend
+    /// does when the prelude is cleared.
+    Prelude {
+        text: String,
+    },
+    /// Deletes a saved query and its source, as `query.delete` does. `id` is
+    /// the source's.
+    DeleteQuery {
+        id: String,
+    },
+    DeletePreset {
+        id: String,
+    },
+    /// Deletes a contextual query, and its field's rows of `metadata.field`.
+    DeleteContextualQuery {
+        id: String,
+    },
 }
 
 /// Params for `ddl`: the changes to make, in order, as one transaction. If any
@@ -697,6 +822,11 @@ pub enum DdlOperation {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DdlParams {
+    /// Writes to the app's stored Querydown and deletions of records, made
+    /// first, in order, in the same transaction as the operations.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<DdlRewrite>>", optional)]
+    pub rewrites: Vec<DdlRewrite>,
     pub operations: Vec<DdlOperation>,
 }
 
@@ -1176,6 +1306,7 @@ pub fn type_decls() -> Vec<String> {
         format!("export {}", LinkTarget::decl(&cfg)),
         format!("export {}", ConstraintKind::decl(&cfg)),
         format!("export {}", DdlOperation::decl(&cfg)),
+        format!("export {}", DdlRewrite::decl(&cfg)),
         format!("export {}", DdlParams::decl(&cfg)),
         format!("export {}", CollectionLeftoverFoldersParams::decl(&cfg)),
         format!("export {}", LeftoverFolder::decl(&cfg)),
