@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use image::{DynamicImage, ImageEncoder, Rgb, RgbImage, Rgba, RgbaImage};
 
-use crate::{Outcome, Thumbnailer, decodable, dimensions, encode, fitted};
+use crate::{Outcome, Thumbnailer, decodable, dimensions, dimensions_of, encode, fitted};
 
 struct Scratch(PathBuf);
 
@@ -119,6 +119,80 @@ fn transparency_is_kept() {
     let opaque = scratch.write("opaque", &png(&DynamicImage::ImageRgb8(halves(64, 64))));
     let fit = fitted(&opaque, decodable("image/png").unwrap(), 32).unwrap();
     assert!(!has_alpha_plane(&encode(&fit).unwrap()));
+}
+
+/// The fixtures' JPEGs: [`halves`] at 64 × 32, saved by Pillow as CMYK (with Adobe's inverted
+/// channels, as Photoshop writes them), as progressive, and as both.
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+#[test]
+fn cmyk_and_progressive_jpegs_decode_in_their_colours() {
+    for name in ["cmyk.jpg", "progressive.jpg", "cmyk-progressive.jpg"] {
+        let path = fixture(name);
+        let jpeg = decodable("image/jpeg").unwrap();
+        assert_eq!(dimensions(&path, jpeg).unwrap(), (64, 32), "{name}");
+        let picture = fitted(&path, jpeg, 64).unwrap().to_rgb8();
+        let near = |at: Rgb<u8>, want: [u8; 3]| {
+            at.0.iter()
+                .zip(want)
+                .all(|(&got, want)| got.abs_diff(want) < 40)
+        };
+        assert!(near(*picture.get_pixel(8, 16), [255, 0, 0]), "{name}: left");
+        assert!(
+            near(*picture.get_pixel(56, 16), [0, 0, 255]),
+            "{name}: right"
+        );
+    }
+}
+
+/// A PNG whose header declares `width` × `height`, with no pixels behind it: an empty `IDAT`.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut ihdr = width.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]); // 8-bit RGB
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, data) in [(b"IHDR", &ihdr[..]), (b"IDAT", &[]), (b"IEND", &[])] {
+        png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut chunk = kind.to_vec();
+        chunk.extend_from_slice(data);
+        png.extend_from_slice(&chunk);
+        png.extend_from_slice(&crc32(&chunk).to_be_bytes());
+    }
+    png
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFF_u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[test]
+fn a_picture_declaring_a_huge_size_is_refused_from_its_header() {
+    let png = decodable("image/png").unwrap();
+    assert_eq!(
+        dimensions_of(&png_header(800, 600), png).unwrap(),
+        (800, 600)
+    );
+    // A decompression bomb: a few bytes claiming 50,000 × 50,000 pixels.
+    assert!(dimensions_of(&png_header(50_000, 50_000), png).is_err());
+    let scratch = Scratch::new();
+    let bomb = scratch.write("bomb.png", &png_header(50_000, 50_000));
+    assert!(dimensions(&bomb, png).is_err());
+    assert!(fitted(&bomb, png, 128).is_err());
 }
 
 #[test]

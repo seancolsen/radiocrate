@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, BufReader};
+use std::io::{self, BufRead, BufReader, Cursor, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -78,7 +78,16 @@ pub fn decodable(mime: &str) -> Option<ImageFormat> {
 /// A decoder of the picture at `path`, as `format`, under the limits.
 fn decoder(path: &Path, format: ImageFormat) -> image::ImageResult<impl ImageDecoder> {
     let file = fs::File::open(path)?;
-    let mut reader = ImageReader::with_format(BufReader::new(file), format);
+    decoder_of(BufReader::new(file), format)
+}
+
+/// A decoder of the picture `source` holds, as `format`, under the limits. A header declaring a
+/// side over [`MAX_SIDE`] is refused here, before anything is decoded.
+fn decoder_of<'a, R: BufRead + Seek + 'a>(
+    source: R,
+    format: ImageFormat,
+) -> image::ImageResult<impl ImageDecoder + 'a> {
+    let mut reader = ImageReader::with_format(source, format);
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
@@ -90,7 +99,15 @@ fn decoder(path: &Path, format: ImageFormat) -> image::ImageResult<impl ImageDec
 /// The width and height of the picture at `path`, as `format`, as it's shown: after its EXIF
 /// orientation, so a photo taken on its side has them swapped. From its header alone.
 pub fn dimensions(path: &Path, format: ImageFormat) -> image::ImageResult<(u32, u32)> {
-    let mut decoder = decoder(path, format)?;
+    oriented_dimensions(decoder(path, format)?)
+}
+
+/// [`dimensions`], of a picture held in memory (one embedded in an audio file's tags, say).
+pub fn dimensions_of(content: &[u8], format: ImageFormat) -> image::ImageResult<(u32, u32)> {
+    oriented_dimensions(decoder_of(Cursor::new(content), format)?)
+}
+
+fn oriented_dimensions(mut decoder: impl ImageDecoder) -> image::ImageResult<(u32, u32)> {
     let (width, height) = decoder.dimensions();
     Ok(match decoder.orientation()? {
         Orientation::Rotate90
