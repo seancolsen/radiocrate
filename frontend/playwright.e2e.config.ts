@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 // The end-to-end suite: the production frontend build, served by a debug
 // `radiocrate` binary on a fresh copy of a pinned sample library, one server
-// per test. See `specs/2026-11-e2e-tests/spec.md`, and `CLAUDE.md` ("Writing
+// per test. See `specs/2026-11-e2e-tests/spec.md`, and `AGENTS.md` ("Writing
 // E2E tests").
 //
 // Its own config rather than a project in `playwright.config.ts`: the two

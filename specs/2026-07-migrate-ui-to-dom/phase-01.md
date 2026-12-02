@@ -81,9 +81,9 @@ have played.
 
 ---
 
-## ⚠️ Build-cost rule (from `CLAUDE.md`) — read before touching Rust
+## ⚠️ Build-cost rule (from `AGENTS.md`) — read before touching Rust
 
-Part 1 edits the **top-level `Cargo.toml`**. Per `CLAUDE.md`, once you modify
+Part 1 edits the **top-level `Cargo.toml`**. Per `AGENTS.md`, once you modify
 the top-level `Cargo.toml` you **must not run any cargo command yourself** (it
 can trigger a >20-min `duckdb-sys` rebuild). So:
 
@@ -542,7 +542,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 Baselines land in `tests/visual/__screenshots__/` and **are committed**. Generate
 them with `bun run test:visual:update`.
 
-> **Agent self-validation (mirrors `CLAUDE.md`'s snapshot workflow):** after
+> **Agent self-validation (mirrors `AGENTS.md`'s snapshot workflow):** after
 > generating the PNGs, **open them with the Read tool** and confirm the text
 > "RadioCrate" is centered and legible in both themes before considering the
 > task done.
@@ -597,7 +597,7 @@ Update prose references so future sessions aren't misled:
 - **`DEVELOPMENT.md`**: the egui snapshot section now lives under
   `frontend-old-egui/tests/snapshots/` (reference); add a subsection for the new
   frontend's Playwright visual snapshots and the Bun/Vite/ESLint/Prettier/tsgo workflow.
-- **`CLAUDE.md`** (governs agent behavior — flag these edits for user review):
+- **`AGENTS.md`** (governs agent behavior — flag these edits for user review):
   - Repoint egui snapshot paths/commands to `frontend-old-egui` (`-p frontend`
     → `-p frontend-old-egui`).
   - Add a note that the new `frontend/` is **pure JS/Bun** with **no
@@ -606,7 +606,7 @@ Update prose references so future sessions aren't misled:
     `bun run test:visual`.
   - Add a **SolidJS authoring rules** block so agents don't apply React
     semantics (Solid's JSX looks like React's but isn't — these are the silent
-    reactivity traps). Insert this into `CLAUDE.md` roughly verbatim:
+    reactivity traps). Insert this into `AGENTS.md` roughly verbatim:
 
     > ### Writing SolidJS (not React)
     > The `frontend/` app is **SolidJS**. Its JSX resembles React but the
@@ -648,7 +648,7 @@ Update prose references so future sessions aren't misled:
 - [ ] Manifest, icons, and a generated `sw.js` are present in `frontend/dist`.
 - [ ] Committed baseline PNGs exist under `frontend/tests/visual/__screenshots__/`.
 - [ ] `frontend/dist/.gitkeep` present for `rust-embed`.
-- [ ] Docs (`README`, `DEVELOPMENT`, `CLAUDE.md`) updated; no stale egui `frontend` refs.
+- [ ] Docs (`README`, `DEVELOPMENT`, `AGENTS.md`) updated; no stale egui `frontend` refs.
 - [ ] **User QA:** `cargo xtask build-release` + run the binary → serves the Solid shell.
 
 ## Gotchas & notes

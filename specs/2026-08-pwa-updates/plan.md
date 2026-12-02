@@ -58,7 +58,7 @@ which the design below leans on.
 2. An update never interrupts playback or discards unsaved edits without asking.
 3. When something *is* wrong, the user can see the client and server versions
    and can force a clean reload without a desktop browser.
-4. No `Cargo.toml` changes anywhere — builds stay cheap (see `CLAUDE.md`).
+4. No `Cargo.toml` changes anywhere — builds stay cheap (see `AGENTS.md`).
 
 ## Design decisions
 
@@ -332,7 +332,7 @@ console attached to an installed Android PWA is otherwise the only way in.
 unsaved tab, open-but-clean tab, empty session. This is the piece with real
 logic in it and the piece most likely to regress.
 
-**Visual (Playwright)** — per `CLAUDE.md`, one story per component:
+**Visual (Playwright)** — per `AGENTS.md`, one story per component:
 
 - `update/banner` — the banner over a seeded query page.
 - `about/modal` — the About modal, shot through its Portal.
@@ -354,7 +354,7 @@ neither needs a service worker and neither reads `__BUILD_ID__`:
 - `update/banner` puts **both** notices on one stage, stacked — the bar is one
   component either way and the difference is entirely wording, so one baseline
   covers both rather than two covering one each. It is not shot over a query
-  page: that would be a whole-app snapshot, which `CLAUDE.md` warns off.
+  page: that would be a whole-app snapshot, which `AGENTS.md` warns off.
 - `about/modal` pins a client id that *doesn't* match `mockApi`'s constant
   `app.version`, so the snapshot carries the mismatch verdict — the state the
   panel exists to explain.
@@ -465,7 +465,7 @@ Commits, as they actually landed and are planned:
 
 ## Validation
 
-No `Cargo.toml` was changed anywhere, so per `CLAUDE.md` cargo stayed cheap:
+No `Cargo.toml` was changed anywhere, so per `AGENTS.md` cargo stayed cheap:
 `cargo check`, `cargo clippy`, `cargo fmt`, and `cargo test -p backend` all ran
 clean when phases 1–3 landed. Phases 4 and 5 were frontend-only and needed no
 cargo at all.
@@ -478,7 +478,7 @@ format:check`, `bun run test:unit`, `bun run test:visual` — all clean, plus a
 **Still to confirm by hand, out of a real `cargo xtask build-release`:**
 
 - The binary's own read of the embedded build id (`embedded_build_id`) and the
-  phase 7 cache headers — `CLAUDE.md` rules out `cargo build`, so neither has
+  phase 7 cache headers — `AGENTS.md` rules out `cargo build`, so neither has
   ever run. `curl -I` an `/assets/` URL for `immutable` and `/sw.js` for
   `no-cache`, and check the About panel shows matching ids.
 - The service-worker run-through below. Phase 3's controller was verified

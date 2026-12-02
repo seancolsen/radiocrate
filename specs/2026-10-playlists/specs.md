@@ -37,7 +37,7 @@ Manual QA doesn't go in this column. Every manual check is collected in **Manual
 1. Read **Status**, this section, **Definition of done**, all of **Implementation notes**, and your phase.
 2. Read every earlier phase's **As built** note. They record where reality departed from the plan, and they override the plan text where the two disagree.
 3. Read the **Specification** sections your phase lists. The spec is the source of truth for behavior. If the spec and a phase's notes disagree, the spec wins, unless an As-built note records a decision the user made.
-4. Read `CLAUDE.md`. Its rules on cargo, React and stores apply throughout. The memory notes listed under "What a session can and can't run" apply too.
+4. Read `AGENTS.md`. Its rules on cargo, React and stores apply throughout. The memory notes listed under "What a session can and can't run" apply too.
 5. Do your phase and only your phase. Put anything worth doing that is out of scope under **Deferred follow-ups**.
 
 ## Definition of done (every phase)

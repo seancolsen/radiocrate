@@ -29,7 +29,7 @@ reconstruct progress from `git log`.
   considered" record decisions the user has already made. Don't reopen them
   unless something here turns out to be factually wrong; if it does, stop and
   say so.
-- Follow `CLAUDE.md`. In particular:
+- Follow `AGENTS.md`. In particular:
   - **No new backend dependencies are needed**, and none should be added.
     Changing `backend/Cargo.toml` means you must stop and ask the user to run
     cargo. The Ogg page writer and its CRC are small enough to write by hand

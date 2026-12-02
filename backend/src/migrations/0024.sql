@@ -10,7 +10,7 @@
 -- floats: a REAL 12.1 arrives as 12.100000381469727.
 --
 -- An ALTER, not a rebuild: the table keeps every column the user has added to it
--- (see "Locked tables and columns" in CLAUDE.md). Every UTINYINT is a DOUBLE, so
+-- (see "Locked tables and columns" in AGENTS.md). Every UTINYINT is a DOUBLE, so
 -- the conversion can't fail on any row.
 
 alter table track alter column track_number set data type double;

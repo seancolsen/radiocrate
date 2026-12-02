@@ -26,7 +26,7 @@ point into that crate.
 
 | Concern | Tool |
 |---|---|
-| Framework | SolidJS (`solid-js`) — **not React**; see the "Writing SolidJS" block in [`CLAUDE.md`](../../CLAUDE.md) |
+| Framework | SolidJS (`solid-js`) — **not React**; see the "Writing SolidJS" block in [`AGENTS.md`](../../AGENTS.md) |
 | Package manager / runtime | Bun (installed in the container; `~/.bun/bin` on PATH) |
 | Bundler / dev server | Vite + `vite-plugin-solid`, client-only SPA |
 | Styling | Tailwind CSS v4 (CSS-first, `@tailwindcss/vite`); theme tokens in `src/app.css` |
@@ -212,7 +212,7 @@ interface AppState {
   (`frontend-old-egui/src/page.rs:283`); we defer that.
 
 > **Solid reactivity reminders** (violating these silently breaks updates — the
-> full list is in [`CLAUDE.md`](../../CLAUDE.md)): never destructure `props` or the
+> full list is in [`AGENTS.md`](../../AGENTS.md)): never destructure `props` or the
 > store; read signals as `value()`; use `<For>`/`<Show>` not `.map()`/ternaries;
 > the attribute is `class`, not `className`. `bun run lint` catches most of these.
 
@@ -445,7 +445,7 @@ cleanest — call it out in the handoff so it's an intentional baseline change.
 > every generated PNG with the Read tool** and confirm, in both themes, that the
 > sidebar sections, rows, active markers, and tab handles match
 > `whole_app.png`'s frame — legible, aligned, correctly themed — before calling
-> the phase done. This mirrors the snapshot workflow in `CLAUDE.md`.
+> the phase done. This mirrors the snapshot workflow in `AGENTS.md`.
 
 ---
 
@@ -502,7 +502,7 @@ confirm the frame renders with their actual saved queries.
 
 - **SolidJS ≠ React.** The single most common failure mode here is applying React
   habits (destructured props, `count` instead of `count()`, `.map()` in JSX,
-  `useEffect`). Read the "Writing SolidJS" block in `CLAUDE.md` before writing
+  `useEffect`). Read the "Writing SolidJS" block in `AGENTS.md` before writing
   components; let `bun run lint` catch the rest.
 - **Only one runtime dependency.** The icon set is the sole third-party runtime
   library. Swipe and drag are hand-rolled Pointer Events — do **not** add a

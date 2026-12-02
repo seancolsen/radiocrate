@@ -241,7 +241,7 @@ test("a retagged file stays the same track after a re-scan, keeping its rating a
 
 // By design, a re-scan never reads the tags of a file it already knows: tags
 // are read once, when a file first becomes a track, and from then on the
-// library is the record (see "The scanner reads tags once" in CLAUDE.md). A
+// library is the record (see "The scanner reads tags once" in AGENTS.md). A
 // file whose size or mtime changed is "modified", and only its `file` row's
 // hash, size, duration and mtime are updated (`BATCH_SQL` in
 // `backend/src/scanner/staging.rs`). So a title fixed in a tagger stays as the

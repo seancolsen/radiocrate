@@ -52,7 +52,7 @@ function isHold<Item, Target>(s: Session<Item, Target>): boolean {
 }
 
 /** The app's drag-to-rearrange gesture (no DnD library), for a list that isn't
- * laid out any differently while something in it is in hand. `CLAUDE.md`'s "Drag
+ * laid out any differently while something in it is in hand. `AGENTS.md`'s "Drag
  * to rearrange" has the standard this implements.
  *
  * The dragged item stays where it is; what moves is what the caller draws from

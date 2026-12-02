@@ -10,7 +10,7 @@ The app lives under `src/` (components, stores, the dev seams). Beside it sit
 the framework-free modules it's built on — `query/`, `commands/`, `api/`,
 `audio/`, `grid/`, `record/`, `state/` — which import neither React nor a store.
 State is vanilla Zustand stores with Immer (`src/stores/`); the rules for
-writing against them are in the repo's `CLAUDE.md`.
+writing against them are in the repo's `AGENTS.md`.
 
 ## Decoupled development mode
 

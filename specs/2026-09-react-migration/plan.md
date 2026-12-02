@@ -50,7 +50,7 @@ starts cold doesn't have to work out progress from `git log`.
 
 - No new features and no visual changes.
 - No backend, `api-client` or `Cargo.toml` changes. Cargo stays out of this
-  entirely (see `CLAUDE.md`).
+  entirely (see `AGENTS.md`).
 - No change to the framework-free domain modules (`query/`, `commands/` minus
   the store, `api/`, `audio/engine.ts`, `canvasGrid.ts`, `formSave.ts`, and
   similar). They were written to be portable, and this is where that pays off.
@@ -256,7 +256,7 @@ const unsaved = useApp((s) => selectIsUnsaved(s, tabId));
 const { saveQuery } = useAppActions();
 ```
 
-**Rules**, to be added to `CLAUDE.md` at cutover and followed from stage 1:
+**Rules**, to be added to `AGENTS.md` at cutover and followed from stage 1:
 
 1. **Actions are stable and live outside state.** Never put functions in
    `AppState`, and never select them. Components get actions from
@@ -1897,7 +1897,7 @@ All green:
   the native API. Pick one and don't mix them.
 - Decide whether to hoist `src/app/*` into `src/`. It's mechanical but touches
   every import, so do it as its own commit if at all.
-- **`CLAUDE.md`:** replace "Writing SolidJS (not React)" with "Writing React",
+- **`AGENTS.md`:** replace "Writing SolidJS (not React)" with "Writing React",
   covering the store rules from **State management**, the StrictMode rules,
   "effects are for external sync", and keys on lists. Update the frontend
   description ("SolidJS SPA").
@@ -1906,7 +1906,7 @@ All green:
   "Polymorphic tab kinds" API names) are updated or retired.
 - `bun run build`: confirm the PWA bundle builds and `virtual:pwa-register`
   resolves.
-- **Manual checks, done by the user** (per `CLAUDE.md` I don't run cargo
+- **Manual checks, done by the user** (per `AGENTS.md` I don't run cargo
   builds). Build with `cargo xtask build-release`, run the binary, then check:
   - Playback on Android and iOS, including lock-screen skip and background
     continue.
@@ -1933,7 +1933,7 @@ All green:
   - One Playwright project. `Entries`, the per-project metadata and `appUrl` are removed, `openStory` opens `/harness.html`, and every `page.goto(appUrl(x))` is now `page.goto(x)`.
 - **`__appStore`: the compat facade stays.** `AppCompatFacade` is exported from `src/app/dev/seed.ts`, and the four specs that type-imported the Solid `AppStore` (`palette`, `playback`, `toolbar`, `recordEditor`) use it now. No spec calls the native API.
 - **Docs:**
-  - `CLAUDE.md`: the frontend description, check list and harness/seed paths are updated, and "Writing SolidJS" is replaced by "Writing React" (store rules, effects for external sync, StrictMode, keys, lint idioms, `className`/`cx`, icons, portals).
+  - `AGENTS.md`: the frontend description, check list and harness/seed paths are updated, and "Writing SolidJS" is replaced by "Writing React" (store rules, effects for external sync, StrictMode, keys, lint idioms, `className`/`cx`, icons, portals).
   - `frontend/README.md`, and Solid wording in the root `README.md`, `DEVELOPMENT.md`, `Dockerfile` comments and `.gitignore` comments.
   - Comments that named deleted files or entries: `index.html`'s theme bootstrap, `seed.ts`, both entry files, `stories.tsx`, `harness.ts`, `reload.spec.ts`, `gridFixture.ts` and `recordForm/state.ts`.
 - **Memory notes** (outside the repo): "Solid store object-merge canvas bug" is retired, because Immer removed the mechanism and `reload.spec` still guards the symptom. "Polymorphic tab kinds", "Frontend TS7/ESLint split", "Command palette port", "Query toolbar port", "DML form side panel" and "Visual snapshot failures are real" now point at the React paths and names.
@@ -2014,7 +2014,7 @@ Candidates noticed during the port, not part of it:
 - Hoist `src/app/*` into `src/` (stage 10 deferred it). It's mechanical but
   touches every import, the React Compiler filter in `vite.config.ts`, the
   `FRAMEWORK_FREE`/stores globs in `eslint.config.js`, and the paths in
-  `CLAUDE.md`, so do it as its own commit.
+  `AGENTS.md`, so do it as its own commit.
 - `xtask/src/main.rs`'s `build-release` help text still says "Build the Solid
   frontend". Changing it needs `cargo check`/`clippy`/`fmt -p xtask`.
 - About 30 comments in `src/app/` explain a mechanism by contrast with "the

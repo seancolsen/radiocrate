@@ -31,7 +31,7 @@ see §2).
 ### Stack recap (unchanged from phase 01/02)
 
 SolidJS (**not React** — see the "Writing SolidJS" block in
-[`CLAUDE.md`](../../CLAUDE.md)) · Bun · Vite + `vite-plugin-solid` · Tailwind v4 ·
+[`AGENTS.md`](../../AGENTS.md)) · Bun · Vite + `vite-plugin-solid` · Tailwind v4 ·
 `tsgo`/ESLint(+`eslint-plugin-solid`)/Prettier · Playwright full-page snapshots
 (light + dark) under `frontend/tests/visual/__screenshots__/`.
 
@@ -137,7 +137,7 @@ needs **no RadioCrate Rust** at all.
   in prod; phase 02 already added the dev proxy to `:3000`.
 
 Do not change the backend. (It would also edit `backend/Cargo.toml` and trip the
->20-min `duckdb-sys` rebuild rule in [`CLAUDE.md`](../../CLAUDE.md).)
+>20-min `duckdb-sys` rebuild rule in [`AGENTS.md`](../../AGENTS.md).)
 
 ---
 
@@ -317,7 +317,7 @@ metadata, no formatting.
 ## 5. State & data flow (`src/state/store.tsx`)
 
 Extend the phase-02 store; keep it small and typed. Solid reactivity rules from
-[`CLAUDE.md`](../../CLAUDE.md) still bind (never destructure the store; read
+[`AGENTS.md`](../../AGENTS.md) still bind (never destructure the store; read
 signals as `value()`; `<For>`/`<Show>` not `.map()`/ternaries).
 
 - **Tabs carry the definition now.** Add `definition: string` to `Tab` (and the

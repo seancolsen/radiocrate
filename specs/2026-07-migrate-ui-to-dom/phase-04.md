@@ -50,7 +50,7 @@ virtual scroll window in this phase** — that would defeat the measurement.
 ### Stack recap (unchanged)
 
 SolidJS (**not React** — see the "Writing SolidJS" block in
-[`CLAUDE.md`](../../CLAUDE.md)) · Bun · Vite + `vite-plugin-solid` · Tailwind v4 ·
+[`AGENTS.md`](../../AGENTS.md)) · Bun · Vite + `vite-plugin-solid` · Tailwind v4 ·
 `tsgo`/ESLint(+`eslint-plugin-solid`)/Prettier · Playwright full-page snapshots
 (light + dark). Pure JS — **no `Cargo.toml`, no `duckdb-sys`/cargo build-cost
 rules apply.** Run the Bun/Vite/lint/test commands freely from `frontend/`. This
@@ -262,7 +262,7 @@ layout once** per (column-set, available-width):
 two fixed per-line content heights — e.g. **body ≈ 18px, small ≈ 15px** — as the
 inputs to step 4, and set the matching cell `font-size` / `line-height` in CSS.
 Keep them as named constants and **tune them against `whole_app.png`** (see the
-measurement tooling in [`CLAUDE.md`](../../CLAUDE.md) / `DEVELOPMENT.md`:
+measurement tooling in [`AGENTS.md`](../../AGENTS.md) / `DEVELOPMENT.md`:
 `scripts/measure_snapshot.py`, PPP = 2). Hardcoding the heights (rather than
 measuring the browser font per frame) keeps the layout deterministic and cheap to
 memoize.

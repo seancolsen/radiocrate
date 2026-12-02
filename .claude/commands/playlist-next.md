@@ -12,7 +12,7 @@ Requested phase: `$ARGUMENTS` (if empty, pick the phase as described in step 2).
 
 ## 1. Orient
 
-- Read `CLAUDE.md`. Its validation rules apply: never run `cargo build`, run
+- Read `AGENTS.md`. Its validation rules apply: never run `cargo build`, run
   cargo with one `-p` per invocation, and never run the workspace-wide
   `cargo test`.
 - Read the spec document's **Status**, **Starting a phase**, **Definition of
@@ -51,7 +51,7 @@ Requested phase: `$ARGUMENTS` (if empty, pick the phase as described in step 2).
 - Read the existing code in your phase's scope before changing it, and keep its
   doc comments, updated where the mechanism changed. Match the surrounding code's
   idiom and comment density.
-- Follow `CLAUDE.md`'s "Writing React" rules exactly.
+- Follow `AGENTS.md`'s "Writing React" rules exactly.
 - If the plan turns out to be wrong or unworkable, choose the smallest
   deviation that satisfies the spec and record it, with the reason, in the
   As-built note.

@@ -266,7 +266,7 @@ DuckDB, this decision is reopened before going further.
 **Who may run it.** Agents may run it under the same condition as `cargo
 check`: when they haven't changed the top-level `Cargo.toml` or
 `backend/Cargo.toml`. After a change there, the user builds, as for any other
-cargo command. Phase 1 adds this rule to `CLAUDE.md`'s "Validation" section,
+cargo command. Phase 1 adds this rule to `AGENTS.md`'s "Validation" section,
 next to the one for `cargo xtask vendor-querydown`.
 
 `globalSetup` never runs cargo itself, even when the binary is stale. Doing so
@@ -515,7 +515,7 @@ suites share no server, no snapshot layout and no defaults.
 - `E2E_LOOK=1 bun run test:e2e -- -g "retitled track"` to watch one test.
 - `bun run test:e2e:update` rewrites text and pixel baselines.
 
-`CLAUDE.md` gets a "Writing E2E tests" section beside "Writing visual snapshot
+`AGENTS.md` gets a "Writing E2E tests" section beside "Writing visual snapshot
 tests" once phase 2 lands, with the table from §2 and the rules from §6.
 
 ---
@@ -525,7 +525,7 @@ tests" once phase 2 lands, with the table from §2 and the rules from §6.
 1. **Walking skeleton.** `--now`, `--collection`, `--db-dir` and
    `--server-bin` on the generator. `--fixed-now` on both binaries (a change
    under `backend/src` and `radiocrate/src`, no `Cargo.toml` edit).
-   `cargo xtask e2e-build`, and its rule in `CLAUDE.md` (§4.5). `IdleQueue`
+   `cargo xtask e2e-build`, and its rule in `AGENTS.md` (§4.5). `IdleQueue`
    and the audio engine on `performance.now()`. The E2E config, `globalSetup`
    (with the stale-binary check and the pixel budget), the `server` and `page`
    fixtures. One smoke test: the app boots on the sample library, the explorer

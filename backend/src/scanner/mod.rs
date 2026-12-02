@@ -8,7 +8,7 @@
 //! Tags are read only for a new file. A modified or moved file keeps its track, album and
 //! artists as the library has them, so a retagged file's new tags never reach the library. That's
 //! intentional: after its first scan the library is the record, and the user's edits in the app
-//! aren't overwritten from the file (see "The scanner reads tags once" in `CLAUDE.md`).
+//! aren't overwritten from the file (see "The scanner reads tags once" in `AGENTS.md`).
 //!
 //! A new album gets a cover, if its folder or its tracks' tags have one ([`album_covers`]).
 
