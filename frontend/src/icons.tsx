@@ -63,6 +63,7 @@ import BasicText from "~icons/material-symbols/abc";
 import Rename from "~icons/material-symbols/edit";
 import Edit from "~icons/material-symbols/edit";
 import Duplicate from "~icons/material-symbols/content-copy";
+import RemoveDuplicates from "~icons/material-symbols/filter-none-outline";
 import SelectMultiple from "~icons/material-symbols/select-check-box";
 import SelectNone from "~icons/material-symbols/check-box-outline-blank";
 import SelectSome from "~icons/material-symbols/indeterminate-check-box";
@@ -230,6 +231,7 @@ export const Icons = {
   Rename, // rename query (wrench menu + double-click)
   Edit, // edit a record (results context menu, record editor title)
   Duplicate, // duplicate query (wrench menu)
+  RemoveDuplicates, // a playlist's wrench menu: "Remove duplicate tracks"
   SelectMultiple, // results row menu: enter multi-select mode
   SelectNone, // multi-select toolbar: no rows selected ("Select all")
   SelectSome, // multi-select toolbar: some rows selected ("Select all")
@@ -262,7 +264,7 @@ export const Icons = {
   CustomComparison, // the Data structure page: one custom comparison
   About, // Settings footer: "About RadioCrate" (versions + update actions)
   Help, // a "?" help: a tooltip (the prelude's editor) or a popover (the log)
-  Log, // the Logging page: its Settings-menu entry and tab handle
+  Log, // the Logging page: its About-dialog button and tab handle
   StartLogging, // Logging page toolbar: "Start logging"
   StopLogging, // Logging page toolbar: "Stop logging"
   PaintRoller, // record editor: take one distinct value for every record

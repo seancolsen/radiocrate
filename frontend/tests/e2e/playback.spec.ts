@@ -170,10 +170,11 @@ for (const zone of ["UTC", "America/New_York"]) {
         const response = streamed(page, id);
         await playRow(app, page, TITLE);
         const served = await response;
-        // The media element asks for a range of the file, which the server answers
-        // with the original FLAC (the default "higher" quality isn't transcoded).
+        // The media element asks for a range of the stream, which the server
+        // answers with an Opus transcode of the FLAC: "Lower bandwidth" is the
+        // default quality.
         expect(served.status()).toBe(206);
-        expect(served.headers()["content-type"]).toBe("audio/flac");
+        expect(served.headers()["content-type"]).toBe("audio/ogg");
         await look(page, "playing");
       });
 

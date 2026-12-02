@@ -184,7 +184,7 @@ for (const colorScheme of SCHEMES) {
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByLabel("Rows")).toBeFocused();
     await expect(dialog.getByLabel("Rows")).toHaveValue("all");
-    await expect(dialog.getByText("Columns")).toContainText("(3/4)");
+    await expect(dialog.getByText("Columns")).toContainText("(All)");
     await expect(
       dialog.getByRole("button", { name: "Check all", exact: true }),
     ).toBeHidden();
@@ -193,17 +193,18 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // The column list unfolded: Check all / Uncheck all beside its summary, then
-  // a line per column, its sample, and the displayed/raw choice for a formatted
-  // one. No rows selected, so no Rows field, and the Columns summary takes
-  // focus instead.
+  // The column list unfolded, as it opens with a column left out: Check all /
+  // Uncheck all beside its summary, then a line per column, its sample, and
+  // the displayed/raw choice for a formatted one. No rows selected, so no Rows
+  // field, and the Columns summary takes focus instead.
   test(`export-data/columns - ${colorScheme}`, async ({ page }) => {
     await openStory(page, "export-data/columns", colorScheme);
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByLabel("Rows")).toHaveCount(0);
     const summary = dialog.getByText("Columns");
     await expect(summary).toBeFocused();
-    await summary.click();
+    await expect(summary).toContainText("(3/4)");
+    await expect(dialog.getByLabel("Column 0", { exact: true })).toBeVisible();
     await expect(
       dialog.getByLabel("Column 1", { exact: true }),
     ).not.toBeChecked();

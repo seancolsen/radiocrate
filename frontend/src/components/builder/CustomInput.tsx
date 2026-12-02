@@ -8,15 +8,19 @@ import QuerydownEditor from "./QuerydownEditor";
 
 /** An auto-growing monospace Querydown editor — the toolbar's builder
  * sections, and the record picker's search / sort / display boxes — with an
- * optional trailing ⋮ menu (Clear / Save as preset), shown only while the
- * input is non-empty. The editor grows to its text's height (at least one
- * line). "Save as preset" is offered only to a caller that has somewhere to
- * save to (`onSaveAsPreset`), and is disabled until a base table is chosen
- * (`canSave`). The ref forwards to the element that takes the caret, so a
- * caller (a `query.focus_*` command's builder) can focus it — see
- * `useBuilderFocus`. `diagnostic` is the problem the error strip shows, when
- * it's in this input's text: it's bordered in red and the spot underlined.
- * `context` is what the text is to the compiler (see `QuerydownEditor`). */
+ * optional trailing ⋮ menu (Clear / Save as preset / Restore default), shown
+ * while there's something in it to offer. The editor grows to its text's
+ * height (at least one line). Clear is offered while the input is non-empty.
+ * "Save as preset" is offered only to a caller that has somewhere to save to
+ * (`onSaveAsPreset`) while there's text, and is disabled until a base table is
+ * chosen (`canSave`). "Restore default" is offered whenever the caller hands
+ * in `onRestoreDefault` — the record picker's sort and display, while they
+ * differ from their defaults — even with the input emptied. The ref forwards
+ * to the element that takes the caret, so a caller (a `query.focus_*`
+ * command's builder) can focus it — see `useBuilderFocus`. `diagnostic` is
+ * the problem the error strip shows, when it's in this input's text: it's
+ * bordered in red and the spot underlined. `context` is what the text is to
+ * the compiler (see `QuerydownEditor`). */
 const CustomInput = forwardRef<
   HTMLElement,
   {
@@ -37,9 +41,13 @@ const CustomInput = forwardRef<
     onKeyDown?: (e: KeyboardEvent) => void;
     /** The text isn't Querydown (see `QuerydownEditor`'s `plain`). */
     plain?: boolean;
+    /** Puts the text back to its default. Given only while it differs from
+     * it, which is what offers the ⋮ menu's "Restore default". */
+    onRestoreDefault?: () => void;
   }
 >(function CustomInput(props, ref) {
   const hasText = props.value.trim() !== "";
+  const hasActions = hasText || props.onRestoreDefault !== undefined;
 
   return (
     <div className="relative w-full">
@@ -51,23 +59,32 @@ const CustomInput = forwardRef<
         placeholder={props.hint}
         singleLine={props.singleLine}
         plain={props.plain}
-        trailingSpace={hasText}
+        trailingSpace={hasActions}
         diagnostic={props.diagnostic}
         onKeyDown={props.onKeyDown}
       />
-      {hasText && (
+      {hasActions && (
         <InputActionsMenu>
-          <MenuItem
-            icon={Icons.Clear}
-            label="Clear"
-            onClick={() => props.onClear()}
-          />
-          {props.onSaveAsPreset && (
+          {hasText && (
+            <MenuItem
+              icon={Icons.Clear}
+              label="Clear"
+              onClick={() => props.onClear()}
+            />
+          )}
+          {hasText && props.onSaveAsPreset && (
             <MenuItem
               icon={Icons.Save}
               label="Save as preset"
               disabled={!props.canSave}
               onClick={() => props.onSaveAsPreset?.()}
+            />
+          )}
+          {props.onRestoreDefault && (
+            <MenuItem
+              icon={Icons.Revert}
+              label="Restore default"
+              onClick={() => props.onRestoreDefault?.()}
             />
           )}
         </InputActionsMenu>

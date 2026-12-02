@@ -36,9 +36,16 @@ function silentWav(seconds = 30): Buffer {
 }
 
 /** Fulfill the RPC route from fixtures, and the audio stream with silence, so
- * nothing reaches a backend. Records which track ids were requested. */
+ * nothing reaches a backend. Records which track ids were requested.
+ *
+ * The stream served is the file itself, so the app is set to "Higher quality",
+ * which asks for it as-is: "Lower bandwidth", the default, asks for a
+ * transcode (`?quality=opus128`). */
 async function mockBackend(page: Page): Promise<string[]> {
   const streamed: string[] = [];
+  await page.addInitScript(() =>
+    window.localStorage.setItem("audioQuality", "higher"),
+  );
   // No change stream: the app goes on without live updates at once.
   await page.route("**/api/events", (route) => route.abort());
   await page.route("**/api/rpc", async (route) => {

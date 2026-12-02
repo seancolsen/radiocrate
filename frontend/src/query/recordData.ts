@@ -9,9 +9,15 @@
 
 import { compile_sections, is_querydown_error } from "querydown-js";
 import { runSql } from "../api/query";
+import { attachmentColumns, hasAttachmentFields } from "./attachments";
 import type { ColumnMetadata } from "./columns";
+import { analyzeColumnSources } from "./lineage";
 import { querydownReady } from "./querydown";
-import { querydownTableName } from "./schema";
+import {
+  querydownTableName,
+  readSchemaTables,
+  type SchemaTable,
+} from "./schema";
 import type { RecordQuery } from "./recordForm";
 import { buildResultFromArrow, type QueryResult } from "./result";
 
@@ -42,6 +48,38 @@ export function recordRowsOf(result: QueryResult): RecordRows {
   return rows;
 }
 
+/** The last schema read for {@link attachmentColumnsOf}, by its JSON: the
+ * record editor runs its queries in bursts, all under the one schema. */
+let schemaRead: { json: string; tables: readonly SchemaTable[] } | undefined;
+
+/** The output columns of `sql` whose values come from attachment fields only,
+ * which show thumbnails unless their annotation names a formatter — as the
+ * query page decides it (spec §11.2), so a record picker's results and an
+ * embedded record draw the thumbnails a result row would. `undefined` when the
+ * schema has no attachment fields (nothing is analyzed then) or the analysis
+ * fails. */
+async function attachmentColumnsOf(
+  sql: string,
+  schemaJson: string,
+): Promise<ReadonlySet<number> | undefined> {
+  try {
+    if (schemaRead?.json !== schemaJson) {
+      schemaRead = {
+        json: schemaJson,
+        tables: readSchemaTables(schemaJson).allTables,
+      };
+    }
+    const { tables } = schemaRead;
+    if (!hasAttachmentFields(tables)) return undefined;
+    const sources = await analyzeColumnSources(sql);
+    return sources ? attachmentColumns(sources, tables) : undefined;
+  } catch (err) {
+    // The rows still show, as text.
+    console.error("attachment columns unknown", err);
+    return undefined;
+  }
+}
+
 /** Runs one record query against the backend: compiles its sections to SQL,
  * executes it, and reads the Arrow table out as strings. */
 async function runViaApi(
@@ -61,7 +99,14 @@ async function runViaApi(
     query.display,
     { limit: query.limit ?? null, offset: query.offset ?? null },
   );
-  const result = buildResultFromArrow(await runSql(sql), columnAnnotations);
+  // Analyzed as the query runs, rather than once its rows are in.
+  const attachments = attachmentColumnsOf(sql, schemaJson);
+  const table = await runSql(sql);
+  const result = buildResultFromArrow(
+    table,
+    columnAnnotations,
+    await attachments,
+  );
   return {
     rows: recordRowsOf(result),
     // With the formatter a timestamp column falls back on, so a preview shows

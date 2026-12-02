@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type JSX } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
 import { exportCellText, hasFormatting } from "../query/exportCsv";
 import {
   selectCanExport,
@@ -43,9 +43,11 @@ const SELECT_CLASS =
  *
  * The Rows field shows only while some rows are selected; with none, every row
  * is exported. The column list is folded away under a "Columns" summary that
- * counts the columns checked. Copy and Download hand their click straight to
- * the caller, which must start the clipboard write or the save dialog within
- * it. */
+ * counts the columns checked — unless it opens with some left out (as the last
+ * export with the same display preset left them), when it opens unfolded, so
+ * it's plain which go and which don't. Copy and Download hand their click
+ * straight to the caller, which must start the clipboard write or the save
+ * dialog within it. */
 export function ExportDataDialog(props: {
   rows: ExportRows;
   selectedCount: number;
@@ -70,6 +72,8 @@ export function ExportDataDialog(props: {
 
   const total = props.columns.length;
   const included = props.columns.filter((c) => c.included).length;
+  // Unfolded from the start when it opens with only some columns checked.
+  const [columnsOpen, setColumnsOpen] = useState(() => included < total);
 
   return (
     <Modal
@@ -126,7 +130,11 @@ export function ExportDataDialog(props: {
             outside the summary itself — a button nested in the toggle would
             be an interactive control inside another — and so show only while
             the list is unfolded. */}
-        <details className="group/columns relative">
+        <details
+          open={columnsOpen}
+          onToggle={(e) => setColumnsOpen(e.currentTarget.open)}
+          className="group/columns relative"
+        >
           <summary
             ref={columnsRef}
             className="text-ink focus-visible:ring-accent -mx-1 flex min-h-7 w-fit cursor-pointer items-center gap-1 rounded-sm px-1 text-sm outline-none select-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden"

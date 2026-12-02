@@ -4,10 +4,13 @@ import {
   defaultEmbedSections,
   childRecordsQuery,
   childRecordsTabQuery,
+  differsFromDefault,
   embeddedRecordQuery,
   embedSpec,
   recordPickerQuery,
+  recordPickerSections,
 } from "./embeddedRecord";
+import { BUILT_IN_TABLES } from "./builtIns/tables";
 import { buildFormFields, type MultiRecordField } from "./recordForm";
 import { FIXTURE_APP_SCHEMA_JSON } from "../dev/recordFixture";
 import { readSchemaTables, type SchemaTable } from "./schema";
@@ -336,5 +339,37 @@ describe("preview queries", () => {
       sort: "",
       display: "$name",
     });
+  });
+});
+
+describe("recordPickerSections", () => {
+  const generated = { sort: "\\\\name", display: "$name" };
+
+  it("is the app's, for a table it has its own picker for", () => {
+    expect(recordPickerSections("album", generated)).toEqual({
+      sort: BUILT_IN_TABLES.album.recordPickerSorting,
+      display: BUILT_IN_TABLES.album.recordPickerDisplay,
+    });
+  });
+
+  it("is what's generated, for a table the app has none for", () => {
+    expect(recordPickerSections("credit", generated)).toEqual(generated);
+    expect(recordPickerSections("my_table", generated)).toEqual(generated);
+  });
+});
+
+describe("differsFromDefault", () => {
+  it("is false for the default, whatever whitespace is around it", () => {
+    expect(differsFromDefault("$title", "$title")).toBe(false);
+    expect(differsFromDefault("  $title\n", "$title")).toBe(false);
+  });
+
+  it("is true for anything else, an emptied section included", () => {
+    expect(differsFromDefault("$title $year", "$title")).toBe(true);
+    expect(differsFromDefault("", "$title")).toBe(true);
+  });
+
+  it("is false for an empty section whose default is empty", () => {
+    expect(differsFromDefault(" ", "")).toBe(false);
   });
 });

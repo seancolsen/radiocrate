@@ -19,6 +19,7 @@
 // where its cells land) lives in `components/record/formModel.ts`.
 
 import { APP_TABLES } from "./appTables";
+import { builtInPickerSetting } from "./builtIns/tables";
 import { identifyingColumns, schemaLinks, type SchemaTable } from "./schema";
 import { builtInRecordDisplay } from "./tableSettings";
 import {
@@ -295,6 +296,28 @@ export function recordPickerDefaults(
 ): { sort: string; display: string } {
   const spec = embedSpec(tables, table);
   return { sort: spec.sort, display: spec.display.join(" ") };
+}
+
+/** The sorting and display the record picker on `table` opens with until the
+ * user writes their own, and goes back to on "Restore default": the app's for
+ * the table (`builtIns/tables.ts`), each where it has one, else `generated` —
+ * in the record editor, what the field previews its records with. */
+export function recordPickerSections(
+  table: string,
+  generated: { sort: string; display: string },
+): { sort: string; display: string } {
+  return {
+    sort: builtInPickerSetting(table, "recordPickerSorting") ?? generated.sort,
+    display:
+      builtInPickerSetting(table, "recordPickerDisplay") ?? generated.display,
+  };
+}
+
+/** Whether the record picker's sort or display, `text`, is other than its
+ * default: what offers "Restore default". Whitespace at either end doesn't
+ * count, since it asks nothing different of the query. */
+export function differsFromDefault(text: string, defaultText: string): boolean {
+  return text.trim() !== defaultText.trim();
 }
 
 /** The query behind the modal record picker: the records of `table` the user's

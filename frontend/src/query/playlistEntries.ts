@@ -390,6 +390,24 @@ export function removeEntriesWrites(
   };
 }
 
+/** The entries that repeat a track an earlier entry already holds: every
+ * entry of each track but its first, by position (ties broken by id, so the
+ * answer doesn't depend on the order `entries` came in). */
+export function duplicateEntries(
+  entries: readonly PlaylistEntry[],
+): PlaylistEntry[] {
+  const ordered = [...entries].sort(
+    (a, b) =>
+      a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  const seen = new Set<string>();
+  return ordered.filter((e) => {
+    if (seen.has(e.track)) return true;
+    seen.add(e.track);
+    return false;
+  });
+}
+
 /** Moving entries to new positions. Undone by moving them back. */
 export function setPositionsWrites(
   moves: readonly PositionMove[],

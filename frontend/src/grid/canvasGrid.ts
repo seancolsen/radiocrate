@@ -95,8 +95,10 @@ import {
 } from "./rowGestures";
 import { RowPress, type PressPoint } from "./rowPress";
 import {
+  fitPicture,
   glyphFor,
   glyphPath,
+  glyphSide,
   GLYPH_GRID,
   type ThumbnailBitmap,
   type ThumbnailLoader,
@@ -190,9 +192,6 @@ const THUMBNAIL_RADIUS = 3;
 /** How strongly the placeholder (`--edge`) fills a thumbnail's box before its
  * picture arrives, as the record editor's field fills its own. */
 const THUMBNAIL_PLACEHOLDER_ALPHA = 0.3;
-/** A glyph's side, as a share of its box's, and at most. */
-const GLYPH_SHARE = 0.6;
-const GLYPH_MAX = 24;
 /** How fast a fling can go and still load thumbnails: about a screen per
  * 100 ms, as a share of the screen per ms. Faster, and loading waits for the
  * scroll to slow. */
@@ -2099,7 +2098,7 @@ export class CanvasGrid {
       ctx.fillStyle = this.theme.thumbnailPlaceholder;
       ctx.fillRect(bx, by, size, size);
       if (thumbnail) {
-        const side = Math.min(GLYPH_MAX, size * GLYPH_SHARE);
+        const side = glyphSide(size);
         const scale = side / GLYPH_GRID;
         ctx.translate(
           this.snap(bx + (size - side) / 2),
@@ -2123,22 +2122,16 @@ export class CanvasGrid {
     y: number,
     size: number,
   ): void {
-    const { width, height } = bitmap;
-    if (width <= 0 || height <= 0) return;
-    const scale =
-      fit === "cover"
-        ? Math.max(size / width, size / height)
-        : Math.min(size / width, size / height);
-    const w = width * scale;
-    const h = height * scale;
+    const rect = fitPicture(bitmap.width, bitmap.height, size, fit);
+    if (!rect) return;
     const ctx = this.ctx;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(
       bitmap as unknown as CanvasImageSource,
-      x + (size - w) / 2,
-      y + (size - h) / 2,
-      w,
-      h,
+      x + rect.x,
+      y + rect.y,
+      rect.w,
+      rect.h,
     );
   }
 

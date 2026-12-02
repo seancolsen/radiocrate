@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createThumbnailLoader,
+  fitPicture,
   glyphFor,
+  glyphSide,
   type ThumbnailBitmap,
 } from "./thumbnails";
 
@@ -209,5 +211,36 @@ describe("glyphFor", () => {
     expect(glyphFor({ kind: "missing" })).toBe("missing");
     expect(glyphFor({ kind: "document", pdf: true })).toBe("pdf");
     expect(glyphFor({ kind: "document", pdf: false })).toBe("document");
+  });
+});
+
+describe("fitPicture", () => {
+  it("fits a picture inside its box, centred, for contain", () => {
+    expect(fitPicture(300, 100, 30, "contain")).toEqual({
+      x: 0,
+      y: 10,
+      w: 30,
+      h: 10,
+    });
+  });
+
+  it("covers the box, overflowing it evenly, for cover", () => {
+    expect(fitPicture(300, 100, 30, "cover")).toEqual({
+      x: -30,
+      y: 0,
+      w: 90,
+      h: 30,
+    });
+  });
+
+  it("places nothing for a picture with no area", () => {
+    expect(fitPicture(0, 100, 30, "contain")).toBeUndefined();
+  });
+});
+
+describe("glyphSide", () => {
+  it("is a share of the box, up to a limit", () => {
+    expect(glyphSide(20)).toBe(12);
+    expect(glyphSide(200)).toBe(24);
   });
 });

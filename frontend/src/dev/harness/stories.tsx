@@ -207,15 +207,17 @@ const SEARCH_TRACKS: readonly SearchHit[] = [
 
 /** The global search, open on "the" in `scope`, its results seeded as a
  * search would leave them, with result `highlight` highlighted and `revealed`
- * (a result's id) slid aside. */
+ * (a result's id) slid aside. `querydown` reads it as Querydown, typed as
+ * `text`; `loading`, a new search is under way. */
 function seedGlobalSearch(
   stores: Stores,
   scope: SearchScope,
   highlight: number,
   revealed: string | null,
+  options: { querydown?: string; loading?: boolean } = {},
 ): void {
   const section = (hits: readonly SearchHit[], total: number) => ({
-    status: "ready" as const,
+    status: options.loading ? ("loading" as const) : ("ready" as const),
     hits: [...hits],
     total,
     page: 0,
@@ -224,7 +226,8 @@ function seedGlobalSearch(
   stores.app.store.setState((s) => {
     s.globalSearchScope = scope;
     s.globalSearch = {
-      text: "the",
+      text: options.querydown ?? "the",
+      strategy: options.querydown !== undefined ? "querydown" : "basic_text",
       sections: {
         artist: section(SEARCH_ARTISTS, 2),
         album: section(SEARCH_ALBUMS, 2),
@@ -460,6 +463,31 @@ const EMBED_ANNOTATIONS: AnnotationValue[] = [
 const ANNOTATED_EMBED_COLUMNS = EMBED_ANNOTATIONS.map(
   columnMetadataFromAnnotation,
 );
+
+/** A column of attachments, as a query shows one unless annotated otherwise
+ * (`resolveColumnMetadata`): thumbnails, placed at the row's left. */
+const COVER_COLUMN = {
+  ...columnMetadataFromAnnotation(null),
+  formatter: DEFAULT_THUMBNAIL,
+};
+
+/** Albums with their covers, as the record picker's query hands them back:
+ * the key, the cover, the title. A square picture, a wide one, a PDF, none,
+ * and one gone. */
+const PICKER_COVERS = {
+  rows: [
+    ["album-1", ATTACHMENT_IDS.cover, "Lemonade"],
+    ["album-2", ATTACHMENT_IDS.wide, "Kind of Blue"],
+    ["album-3", ATTACHMENT_IDS.booklet, "Blue Train"],
+    ["album-4", null, "A Love Supreme"],
+    ["album-5", ATTACHMENT_IDS.gone, "Giant Steps"],
+  ],
+  columns: [
+    columnMetadataFromAnnotation(null),
+    COVER_COLUMN,
+    columnMetadataFromAnnotation(null),
+  ],
+};
 
 const LOVED_PRESET_ID = "00000000-0000-0000-0000-0000000000b1";
 const BY_ARTIST_PRESET_ID = "00000000-0000-0000-0000-0000000000b2";
@@ -1360,6 +1388,12 @@ const EXPORT_COLUMNS: ExportColumnOption[] = [
   },
 ];
 
+/** {@link EXPORT_COLUMNS} with every one checked. */
+const EXPORT_COLUMNS_ALL: ExportColumnOption[] = EXPORT_COLUMNS.map((c) => ({
+  ...c,
+  included: true,
+}));
+
 /** A line of the "Delete records" dialog, for a story, nested under the line
  * `parent` names (as `from>to` of its relationship), if any. */
 function planItem(
@@ -1814,6 +1848,22 @@ export const STORIES: Record<string, Story> = {
       seedGlobalSearch(stores, "track", 0, SEARCH_TRACKS[0].id),
     render: () => <GlobalSearch />,
   },
+  // Tracks alone, searched with Querydown: the strategy toggle beside the
+  // box, and the code editor in place of the plain search box.
+  "global-search/querydown": {
+    setup: (stores) =>
+      seedGlobalSearch(stores, "track", 0, null, {
+        querydown: 'title:"the" play_count:>3',
+      }),
+    render: () => <GlobalSearch />,
+  },
+  // Every kind, while a new search is under way: the spinner in the box, over
+  // the last search's results.
+  "global-search/loading": {
+    setup: (stores) =>
+      seedGlobalSearch(stores, "all", 0, null, { loading: true }),
+    render: () => <GlobalSearch />,
+  },
 
   // ── Client update + About ────────────────────────────────────────────────
   // The client-update bar in both of its notices: the dismissible "ready" one
@@ -1881,6 +1931,7 @@ export const STORIES: Record<string, Story> = {
         version={STUB_VERSION}
         onCheck={() => {}}
         onReloadFresh={() => {}}
+        onOpenLog={() => {}}
         onClose={() => {}}
       />
     ),
@@ -2106,23 +2157,24 @@ export const STORIES: Record<string, Story> = {
     ),
   },
   // "Export results data" as it opens: all rows chosen, with some selected so
-  // "Selected rows" is on offer too, and the columns folded away — three of
-  // four checked.
+  // "Selected rows" is on offer too, and the columns folded away — all of
+  // them checked.
   "export-data/modal": {
     render: () => (
       <ExportDataDialog
         {...EXPORT_DIALOG_HANDLERS}
         rows="all"
         selectedCount={3}
-        columns={EXPORT_COLUMNS}
+        columns={EXPORT_COLUMNS_ALL}
         canExport
         error={null}
       />
     ),
   },
-  // Nothing selected, so no Rows field. The test unfolds the columns: one line
-  // per column — one left out, two formatted ones offering raw data, one of
-  // them switched to it.
+  // Nothing selected, so no Rows field. One column left out — as the last
+  // export with the same display preset left it — so the columns open
+  // unfolded: one line per column, two formatted ones offering raw data, one
+  // of them switched to it.
   "export-data/columns": {
     render: () => (
       <ExportDataDialog
@@ -3820,6 +3872,22 @@ export const STORIES: Record<string, Story> = {
       />
     ),
   },
+  // The record picker on albums displayed with their covers, drawn as the
+  // query page's results draw them: a square picture, a wide one, a PDF's
+  // glyph, an empty box for none, and the missing glyph.
+  "record-picker/thumbnails": {
+    render: () => (
+      <RecordPicker
+        table="album"
+        keyColumn="id"
+        initialSort=""
+        initialDisplay="$cover $title"
+        runQuery={() => Promise.resolve(PICKER_COVERS)}
+        onPick={() => {}}
+        onCancel={() => {}}
+      />
+    ),
+  },
 
   // ── Embedded records ─────────────────────────────────────────────────────
   // One preview widget, from cells alone: a selected member of a multi-record
@@ -3843,6 +3911,44 @@ export const STORIES: Record<string, Story> = {
         columns={ANNOTATED_EMBED_COLUMNS}
         focusable
       />
+    ),
+  },
+  // Albums previewed with their covers, a line high: a square picture, a wide
+  // one fit inside its box and one cropped to fill it, a PDF's glyph, none,
+  // and the missing glyph — and one placed right, after the title.
+  "embedded-record/thumbnails": {
+    width: 320,
+    frame: "flex flex-col gap-1 p-2",
+    render: () => (
+      <>
+        {PICKER_COVERS.rows.map(([key, cover, title]) => (
+          <EmbeddedRecord
+            key={key}
+            cells={[cover, title]}
+            columns={[COVER_COLUMN, columnMetadataFromAnnotation(null)]}
+          />
+        ))}
+        <EmbeddedRecord
+          cells={[ATTACHMENT_IDS.wide, "Kind of Blue"]}
+          columns={[
+            {
+              ...COVER_COLUMN,
+              formatter: { ...DEFAULT_THUMBNAIL, fit: "cover" },
+            },
+            columnMetadataFromAnnotation(null),
+          ]}
+        />
+        <EmbeddedRecord
+          cells={[ATTACHMENT_IDS.cover, "Lemonade"]}
+          columns={[
+            {
+              ...COVER_COLUMN,
+              formatter: { ...DEFAULT_THUMBNAIL, place: "right" },
+            },
+            columnMetadataFromAnnotation(null),
+          ]}
+        />
+      </>
     ),
   },
   // A `relativeTime` cell, which keeps counting while nothing else changes.

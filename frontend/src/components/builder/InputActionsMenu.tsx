@@ -6,7 +6,7 @@ import { NESTED_FOCUS_CLASS, cx } from "../ui/cx";
 
 /** The ⋮ set inside a Querydown editor, at its top right, opening a menu of
  * what can be done to the text: the builder's Clear and Save as preset, a
- * field query's Restore default. It sits over the editor, so whatever holds
+ * field query's or the record picker's Restore default. It sits over the editor, so whatever holds
  * the two is `relative`, and the editor leaves it room (`trailingSpace`). */
 export default function InputActionsMenu(props: {
   children: ReactNode;

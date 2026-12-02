@@ -150,14 +150,40 @@ test.describe("the query tree", () => {
     );
   });
 
-  test("the actions menu opens a new, unsaved query", async ({ page }) => {
+  test("the actions menu names a new query at the top, then saves and opens it", async ({
+    page,
+  }) => {
     const before = await treeRows(page);
     await page.getByRole("button", { name: "Source list actions" }).click();
     await page.getByRole("menuitem", { name: "Add query" }).click();
-    // Opened, nameless — and out of the tree until it's saved.
+    // A name field where it will be saved, and nothing opened yet.
+    const field = page.getByRole("textbox", { name: "New query name" });
+    await expect(field).toBeFocused();
+    expect(await treeRows(page)).toEqual(["0:", ...before]);
+    await expect(page.getByRole("heading", { name: "Opened" })).toBeHidden();
+
+    await field.fill("Late Night");
+    await field.press("Enter");
+    // Saved, under its name, at the top — and open.
+    expect(await treeRows(page)).toEqual(["0:Late Night", ...before]);
     await expect(page.getByRole("heading", { name: "Opened" })).toBeVisible();
-    await expect(page.getByText("new", { exact: true })).toBeVisible();
+    await expect(page.getByText("Late Night", { exact: true })).toHaveCount(2);
+  });
+
+  test("Escape, or no name, adds no query", async ({ page }) => {
+    const before = await treeRows(page);
+    await page.getByRole("button", { name: "Source list actions" }).click();
+    await page.getByRole("menuitem", { name: "Add query" }).click();
+    const field = page.getByRole("textbox", { name: "New query name" });
+    await field.fill("Nope");
+    await field.press("Escape");
     expect(await treeRows(page)).toEqual(before);
+
+    await page.getByRole("button", { name: "Source list actions" }).click();
+    await page.getByRole("menuitem", { name: "Add query" }).click();
+    await field.press("Enter");
+    expect(await treeRows(page)).toEqual(before);
+    await expect(page.getByRole("heading", { name: "Opened" })).toBeHidden();
   });
 
   test("the actions menu adds a playlist at the top, saved and up for renaming", async ({
@@ -239,14 +265,21 @@ test.describe("the query tree", () => {
     );
   });
 
-  test("a folder's context menu opens a new, unsaved query", async ({
+  test("a folder's context menu names a new query inside it", async ({
     page,
   }) => {
-    const before = await treeRows(page);
     await treeRow(page, "Archive").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Add query" }).click();
-    await expect(page.getByText("new", { exact: true })).toBeVisible();
-    expect(await treeRows(page)).toEqual(before);
+    const field = page.getByRole("textbox", { name: "New query name" });
+    await expect(field).toBeFocused();
+    expect((await treeRows(page)).slice(-2)).toEqual(["0:Archive", "1:"]);
+    await field.fill("Shelved");
+    await field.press("Enter");
+    expect((await treeRows(page)).slice(-2)).toEqual([
+      "0:Archive",
+      "1:Shelved",
+    ]);
+    await expect(page.getByRole("heading", { name: "Opened" })).toBeVisible();
   });
 
   test("a query's context menu renames it in place", async ({ page }) => {

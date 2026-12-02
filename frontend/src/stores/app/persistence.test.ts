@@ -191,3 +191,20 @@ describe("the Data structure tree", () => {
     }
   });
 });
+
+describe("audio streaming quality", () => {
+  it("defaults to lower bandwidth, and remembers higher quality", () => {
+    const env = fakeEnv();
+    const first = createAppStore(env);
+    expect(first.store.getState().audioQuality).toBe("lower");
+    first.actions.setAudioQuality("higher");
+    first.dispose();
+
+    const second = createAppStore(env);
+    expect(second.store.getState().audioQuality).toBe("higher");
+    second.actions.setAudioQuality("lower");
+    second.dispose();
+
+    expect(createAppStore(env).store.getState().audioQuality).toBe("lower");
+  });
+});

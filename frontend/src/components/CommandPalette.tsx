@@ -30,6 +30,7 @@ import {
 } from "../stores/react";
 import { Kbd } from "./ui/Kbd";
 import { cx } from "./ui/cx";
+import { useBackDismiss } from "./ui/useBackDismiss";
 import { useFocusTrap } from "./ui/useFocusTrap";
 
 // The command palette — a VS Code-style overlay for finding and running
@@ -91,6 +92,7 @@ function PaletteDialog(): JSX.Element {
   // Tab stays in the palette, rather than reaching the page behind it.
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
+  useBackDismiss(actions.closePalette);
 
   // The `When` predicates' inputs, assembled from narrow subscriptions on the
   // app and forms stores — same shape as `selectCommandContext(app, forms)`,

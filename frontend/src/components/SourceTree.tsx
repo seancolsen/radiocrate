@@ -17,6 +17,7 @@ import { useApp, useAppActions } from "../stores/react";
 import FolderRow from "./FolderRow";
 import SourceOptions from "./SourceOptions";
 import SourceRow from "./SourceRow";
+import TreeNameField from "./TreeNameField";
 import { ContextMenu } from "./ui/ContextMenu";
 import { MenuItem } from "./ui/Menu";
 import { usePersistentSidebar } from "./ui/usePersistentSidebar";
@@ -74,6 +75,7 @@ export default function SourceTree(props: {
   const activeTabId = useApp((s) => s.activeTabId);
   const openIds = useMemo(() => new Set(tabs.map((t) => t.id)), [tabs]);
   const renaming = useApp((s) => s.renamingTreeItem);
+  const newQuery = useApp((s) => s.newTreeQuery);
   // The playlist result rows being dragged would be dropped on, if any.
   const rowDropTarget = useApp((s) => s.rowDrag?.over ?? null);
   const actions = useAppActions();
@@ -100,9 +102,25 @@ export default function SourceTree(props: {
   const drag = dnd.drag;
   const target = drag?.target ?? null;
 
+  // The name field for a query being added goes where it will be saved: at the
+  // top of its folder, just under the folder's own row.
+  const newQueryRow = (depth: number) => (
+    <NewQueryRow
+      key="new-query"
+      depth={depth}
+      onCommit={(name) => {
+        actions.commitNewTreeQuery(name);
+        // A drawer would cover the page just opened.
+        if (!persistent && name.trim() !== "") actions.setSidebarOpen(false);
+      }}
+      onCancel={actions.cancelNewTreeQuery}
+    />
+  );
+
   return (
     <div ref={listRef} role="tree" aria-label="Sources" className="relative">
-      {rows.map((row) => {
+      {newQuery?.folder === null && newQueryRow(0)}
+      {rows.flatMap((row) => {
         const { node } = row;
         const dragging =
           drag?.item.kind === node.kind && drag.item.id === node.id;
@@ -145,7 +163,7 @@ export default function SourceTree(props: {
             />
           );
         }
-        return (
+        const folderRow = (
           <FolderRow
             key={`folder:${node.id}`}
             name={node.name}
@@ -163,6 +181,9 @@ export default function SourceTree(props: {
             onContextMenu={onContextMenu}
           />
         );
+        return newQuery?.folder === node.id && row.expanded
+          ? [folderRow, newQueryRow(row.depth + 1)]
+          : [folderRow];
       })}
 
       {target?.kind === "between" && (
@@ -188,6 +209,34 @@ export default function SourceTree(props: {
           )}
         </ContextMenu>
       )}
+    </div>
+  );
+}
+
+/** The row of a query being added ("Add query"), before it exists: its icon
+ * and a field for its name, `depth` folders deep. Enter (or leaving the field)
+ * with a name saves the query and opens it; Escape, or no name, abandons it. */
+function NewQueryRow(props: {
+  depth: number;
+  onCommit: (name: string) => void;
+  onCancel: () => void;
+}): JSX.Element {
+  return (
+    <div
+      role="treeitem"
+      aria-label="New query"
+      aria-level={props.depth + 1}
+      className="relative flex w-full items-center py-1 pr-2"
+      style={{ paddingLeft: TREE_PAD + props.depth * TREE_INDENT }}
+    >
+      <span className="size-4 shrink-0" aria-hidden="true" />
+      <Icons.Query className="text-ink-weak size-[14px] shrink-0" />
+      <TreeNameField
+        label="New query name"
+        name=""
+        onCommit={props.onCommit}
+        onCancel={props.onCancel}
+      />
     </div>
   );
 }

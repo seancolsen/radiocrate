@@ -18,6 +18,11 @@ import {
   type FindOptions,
 } from "../../record/findReplace";
 import { NO_CHOICES, type DeleteChoices } from "../../record/deletePlan";
+import {
+  parseRememberedColumns,
+  rememberExclusions,
+  type RememberedColumns,
+} from "../../query/exportColumns";
 import type { AppEnv } from "../env";
 import type { Tab } from "./state";
 import type { ThemePref } from "./theme";
@@ -75,16 +80,16 @@ const AUDIO_QUALITY_KEY = "audioQuality";
 export function storedAudioQuality(env: AppEnv): AudioQualityPref {
   try {
     const v = env.storage.getItem(AUDIO_QUALITY_KEY);
-    if (v === "lower") return v;
+    if (v === "higher") return v;
   } catch {
     // Private-mode localStorage denial — fall back to the default.
   }
-  return "higher";
+  return "lower";
 }
 
 export function persistAudioQuality(env: AppEnv, pref: AudioQualityPref): void {
   try {
-    if (pref === "higher") env.storage.removeItem(AUDIO_QUALITY_KEY);
+    if (pref === "lower") env.storage.removeItem(AUDIO_QUALITY_KEY);
     else env.storage.setItem(AUDIO_QUALITY_KEY, pref);
   } catch {
     // ignore
@@ -207,6 +212,50 @@ export function persistDeleteChoices(
       env.storage.removeItem(DELETE_CHOICES_KEY);
     } else {
       env.storage.setItem(DELETE_CHOICES_KEY, JSON.stringify(stored));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+const EXPORT_COLUMNS_KEY = "exportColumns";
+
+/** The columns the last export from a page with display preset `preset` left
+ * out, if it left any out (see `query/exportColumns.ts`). */
+export function storedExportColumns(
+  env: AppEnv,
+  preset: string,
+): RememberedColumns | undefined {
+  try {
+    return parseRememberedColumns(env.storage.getItem(EXPORT_COLUMNS_KEY))[
+      preset
+    ];
+  } catch {
+    // Private-mode localStorage denial: nothing remembered.
+  }
+  return undefined;
+}
+
+/** Remembers which of `visible` an export from a page with display preset
+ * `preset` left out (`excluded`, by `ResultColumn.index`), or forgets it when
+ * that's none. */
+export function persistExportColumns(
+  env: AppEnv,
+  preset: string,
+  visible: readonly { index: number }[],
+  excluded: readonly number[],
+): void {
+  try {
+    const all = rememberExclusions(
+      parseRememberedColumns(env.storage.getItem(EXPORT_COLUMNS_KEY)),
+      preset,
+      visible,
+      excluded,
+    );
+    if (Object.keys(all).length === 0) {
+      env.storage.removeItem(EXPORT_COLUMNS_KEY);
+    } else {
+      env.storage.setItem(EXPORT_COLUMNS_KEY, JSON.stringify(all));
     }
   } catch {
     // ignore

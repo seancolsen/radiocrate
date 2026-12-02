@@ -1,7 +1,7 @@
 // The app's log: what the app did, kept so that a problem nobody was watching
 // as it happened (playback that stops on a locked phone, a request that fails
 // in the background) can be looked into afterwards. It's kept only while the
-// user has logging turned on (Settings → Logging), and is read by people, not
+// user has logging turned on (Settings → About RadioCrate → Logging), and is read by people, not
 // programs: every entry says in plain words what happened, with any state
 // worth knowing listed under it, one fact to a line.
 //

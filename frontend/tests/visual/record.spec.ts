@@ -332,6 +332,22 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
+  // Albums with their covers, drawn as the query page's results draw them.
+  // The thumbnails load after the rows paint, so the shot waits for the
+  // loader to go idle.
+  test(`record-picker/thumbnails - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "record-picker/thumbnails", colorScheme);
+    const picker = page.getByRole("dialog");
+    await expect(picker.getByTestId("picker-results")).toHaveAttribute(
+      "data-rows",
+      "5",
+    );
+    await page.evaluate(() => window.__thumbnails?.idle());
+    await expect(picker).toHaveScreenshot(
+      snapshot("record-picker/thumbnails", colorScheme),
+    );
+  });
+
   // One preview widget, from cells alone, in its selected state.
   test(`embedded-record/selected - ${colorScheme}`, async ({ page }) => {
     const stage = await openStory(
@@ -358,6 +374,24 @@ for (const colorScheme of SCHEMES) {
     await expect(stage.locator(".rc-embedded")).not.toContainText("hidden-id");
     await expect(stage).toHaveScreenshot(
       snapshot("embedded-record/annotated", colorScheme),
+    );
+  });
+
+  // Embedded albums previewed with their covers, a line high: the pictures
+  // waited for by their canvases, the glyphs by the loader going idle.
+  test(`embedded-record/thumbnails - ${colorScheme}`, async ({ page }) => {
+    const stage = await openStory(
+      page,
+      "embedded-record/thumbnails",
+      colorScheme,
+    );
+    // A square, a wide one twice, and the one placed right.
+    await expect(stage.locator(".rc-embedded canvas")).toHaveCount(4);
+    await page.evaluate(() => window.__thumbnails?.idle());
+    // A thumbnail has no words: only the titles read.
+    await expect(stage.locator(".rc-embedded").first()).toHaveText("Lemonade");
+    await expect(stage).toHaveScreenshot(
+      snapshot("embedded-record/thumbnails", colorScheme),
     );
   });
 

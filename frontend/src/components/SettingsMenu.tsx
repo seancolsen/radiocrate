@@ -28,7 +28,8 @@ const AUDIO_QUALITY_OPTIONS: {
 
 /** The Settings menu body: a Light/Dark/System theme picker, a Higher
  * quality/Lower bandwidth audio streaming picker, the Data structure, Keyboard
- * shortcuts, Logging and About entries, and the collection re-scan. */
+ * shortcuts and About entries, and the collection re-scan. The Logging page is
+ * reached from the About dialog instead, out of everyday sight. */
 export default function SettingsMenu(): JSX.Element {
   const theme = useApp((s) => s.theme);
   const audioQuality = useApp((s) => s.audioQuality);
@@ -72,11 +73,6 @@ export default function SettingsMenu(): JSX.Element {
         label="Keyboard shortcuts"
         command="shortcuts.configure"
         onClick={() => actions.openShortcutsTab()}
-      />
-      <MenuItem
-        icon={Icons.Log}
-        label="Logging"
-        onClick={() => actions.openLogTab()}
       />
       <MenuItem
         icon={Icons.About}

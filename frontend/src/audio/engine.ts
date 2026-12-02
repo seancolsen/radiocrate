@@ -148,7 +148,7 @@
 // merely once a Chrome stops targeting API 37. The target change was reverted
 // on Chromium's main branch (M158) two weeks after landing, for an unrelated
 // reason, and is bound to come back. To test the real thing: drop the
-// keep-alive, turn logging on (Settings → Logging), play from a locked phone
+// keep-alive, turn logging on (Settings → About RadioCrate → Logging), play from a locked phone
 // across a boundary, and read the log — or `adb logcat | grep
 // AudioHardening`, which logs "background playback muted" when it bites.
 
@@ -163,7 +163,7 @@ import {
 /** The audio-streaming quality preference: "higher" streams the source file
  * as-is; "lower" asks the backend to transcode lossless sources down to Opus
  * (lossy sources stream unchanged either way). Persisted by the app store,
- * defaulting to "higher". Defined here, beside its one consumer, so the engine
+ * defaulting to "lower". Defined here, beside its one consumer, so the engine
  * imports nothing from either frontend's store. */
 export type AudioQualityPref = "higher" | "lower";
 

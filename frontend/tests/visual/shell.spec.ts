@@ -378,13 +378,15 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
-  // The global search with every kind of result showing, and one kind alone
-  // with an artist's row slid aside. Shot through the dialog (it portals out
-  // of the stage).
+  // The global search with every kind of result showing, one kind alone with
+  // an artist's row slid aside, tracks searched with Querydown, and a search
+  // under way. Shot through the dialog (it portals out of the stage).
   for (const story of [
     "global-search/all",
     "global-search/artist-revealed",
     "global-search/track-revealed",
+    "global-search/querydown",
+    "global-search/loading",
   ]) {
     test(`${story} - ${colorScheme}`, async ({ page }) => {
       await openStory(page, story, colorScheme);
@@ -565,11 +567,14 @@ test.describe("a modal dialog", () => {
     // Focus starts on the dialog itself.
     await expect(dialog).toBeFocused();
     const close = dialog.getByRole("button", { name: "Close" });
+    const logging = dialog.getByRole("button", { name: "Logging" });
     const reload = dialog.getByRole("button", { name: "Reload fresh copy" });
     const check = dialog.getByRole("button", { name: "Check for updates" });
 
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(logging).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(reload).toBeFocused();
     await page.keyboard.press("Tab");

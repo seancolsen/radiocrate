@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { tabbable, type FocusableElement } from "tabbable";
+import { focusReleased } from "../../state/focusRelease";
 
 /** Keeps the keyboard inside a modal surface (`ref`) for as long as it's
  * mounted: Tab and Shift+Tab cycle through its focusable elements — in tab
@@ -10,7 +11,8 @@ import { tabbable, type FocusableElement } from "tabbable";
  * already taken it (a field that focuses itself in a layout effect): the
  * surface itself, which must be focusable (`tabIndex={-1}`). As it unmounts,
  * focus goes back to what held it before — when nothing else has taken it in
- * the meantime, as an action closing the surface may have.
+ * the meantime, as an action closing the surface may have, and when no action
+ * has let go of focus on purpose (`releaseFocus`).
  *
  * Focus that's somewhere else altogether is left alone: a menu raised from
  * inside the surface is portaled out of it and keeps its own trap, and a
@@ -52,6 +54,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>): void {
       const now = document.activeElement;
       if (
         (now === null || now === document.body || surface.contains(now)) &&
+        !focusReleased() &&
         previous instanceof HTMLElement &&
         previous.isConnected &&
         !surface.contains(previous)

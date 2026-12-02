@@ -34,6 +34,39 @@ opt-level = 3
 [profile.dev.package.fdeflate]
 opt-level = 3
 
+# Audio transcoding, likewise: a debug build decoding a FLAC, resampling it and encoding Opus
+# ("Lower bandwidth", the default streaming quality) took over 10 s to start a track, which
+# the E2E suite's playback tests (and a dev server's) wait on. libopus is C, built by `cc`
+# at Cargo's OPT_LEVEL, as DuckDB is.
+[profile.dev.package.audiopus_sys]
+opt-level = 3
+[profile.dev.package.symphonia-core]
+opt-level = 3
+[profile.dev.package.symphonia-bundle-flac]
+opt-level = 3
+[profile.dev.package.symphonia-codec-pcm]
+opt-level = 3
+[profile.dev.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.dev.package.symphonia-codec-aac]
+opt-level = 3
+[profile.dev.package.symphonia-codec-alac]
+opt-level = 3
+[profile.dev.package.symphonia-format-ogg]
+opt-level = 3
+[profile.dev.package.symphonia-format-riff]
+opt-level = 3
+[profile.dev.package.symphonia-format-mkv]
+opt-level = 3
+[profile.dev.package.symphonia-utils-xiph]
+opt-level = 3
+[profile.dev.package.rubato]
+opt-level = 3
+[profile.dev.package.realfft]
+opt-level = 3
+[profile.dev.package.rustfft]
+opt-level = 3
+
 # Used for the Raspberry Pi home-lab deployment build (see `cargo xtask
 # build-release-pi` and DEVELOPMENT.md). Separate from `release` so ordinary
 # x86 release builds stay on the fast/default settings; this profile trades

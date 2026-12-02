@@ -8,6 +8,7 @@ import {
 } from "../stores/react";
 import { clientBuildId } from "../stores/update";
 import { DEV_BUILD_ID, isClientStale } from "../state/updatePolicy";
+import { Icons } from "../icons";
 import { Modal } from "./ui/Modal";
 
 /** One label/value row of the version table. */
@@ -74,6 +75,9 @@ export function AboutDialog(props: {
   checking?: boolean;
   onCheck: () => void;
   onReloadFresh: () => void;
+  /** Opens the Logging page. It lives here rather than in the Settings menu
+   * because it's for people chasing a problem, not for everyday use. */
+  onOpenLog: () => void;
   onClose: () => void;
 }): JSX.Element {
   const [confirming, setConfirming] = useState(false);
@@ -105,6 +109,15 @@ export function AboutDialog(props: {
           </>
         ) : (
           <>
+            {/* For people chasing a problem: kept apart, at the far left. */}
+            <button
+              type="button"
+              className="control text-ink hover:bg-hover mr-auto inline-flex items-center gap-1.5 rounded-md"
+              onClick={() => props.onOpenLog()}
+            >
+              <Icons.Log className="size-4" aria-hidden />
+              Logging
+            </button>
             <button
               type="button"
               className="control text-ink hover:bg-hover rounded-md"
@@ -194,6 +207,10 @@ function AboutModalBody(): JSX.Element {
       checking={checking}
       onCheck={() => void check()}
       onReloadFresh={() => void updateActions.resetAppData()}
+      onOpenLog={() => {
+        appActions.closeAbout();
+        appActions.openLogTab();
+      }}
       onClose={() => appActions.closeAbout()}
     />
   );

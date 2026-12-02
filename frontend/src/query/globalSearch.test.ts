@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import init, { compile_sections } from "querydown-js";
 import { FIXTURE_SCHEMA_JSON } from "../dev/recordFixture";
+import { basicTextToQuerydown } from "./filterStrategy";
 import {
   SEARCH_KINDS,
   countFromRows,
@@ -9,9 +10,15 @@ import {
   hitsFromRows,
   isSearchScope,
   kindsIn,
+  NAME_COLUMNS,
+  offersQuerydown,
   searchFilter,
   searchPageSize,
   searchQuery,
+  searchTabFilter,
+  searchTabName,
+  searchesFor,
+  underSearchDefinitions,
 } from "./globalSearch";
 
 beforeAll(async () => {
@@ -34,7 +41,7 @@ describe("searchQuery", () => {
 
   it("compiles for every kind, searching the name alone, with no prelude", () => {
     for (const kind of SEARCH_KINDS) {
-      const q = searchQuery(kind, searchFilter("dark side"), 1, 10);
+      const q = searchQuery(kind, searchFilter(kind, "dark side"), 1, 10);
       expect(q.definitions).toBeUndefined();
       const { sql } = compile_sections(
         FIXTURE_SCHEMA_JSON,
@@ -71,10 +78,90 @@ describe("searchQuery", () => {
   });
 });
 
+/** The SQL `filter` on `base` compiles to, with `definitions`. */
+function compiled(base: string, filter: string, definitions = ""): string {
+  return compile_sections(
+    FIXTURE_SCHEMA_JSON,
+    "duckdb",
+    base,
+    definitions,
+    filter,
+    "",
+    "$id",
+  ).sql;
+}
+
+/** The SQL's WHERE clause, with the grouping parentheses that a default text
+ * search term wears and a named column's doesn't taken out. */
+function where(sql: string): string {
+  return sql
+    .slice(sql.indexOf("WHERE"))
+    .replaceAll("(COALESCE", "COALESCE")
+    .replaceAll("FALSE))", "FALSE)");
+}
+
 describe("searchFilter", () => {
-  it("reads the text as basic text", () => {
-    expect(searchFilter("  can't  stop ")).toBe(`"can't" stop`);
-    expect(searchFilter("   ")).toBe("");
+  it("looks for each word of basic text in the name", () => {
+    expect(searchFilter("track", "  can't  stop ")).toBe(
+      `title:"can't" title:"stop"`,
+    );
+    expect(searchFilter("artist", "air")).toBe(`name:"air"`);
+    expect(searchFilter("album", "   ")).toBe("");
+    expect(searchesFor("   ")).toBe(false);
+    expect(searchesFor(" a ")).toBe(true);
+  });
+
+  it("finds what a text search of the name alone would", () => {
+    // With no prelude, Querydown's default text search looks in the name, the
+    // one text column of each: the explicit conditions are the same SQL.
+    for (const kind of SEARCH_KINDS) {
+      const text = `dark it's ^e"x\\"y'`;
+      const bare = compiled(kind, basicTextToQuerydown(text));
+      expect(bare).toContain(
+        `strip_accents("${kind}"."${NAME_COLUMNS[kind]}")`,
+      );
+      expect(where(compiled(kind, searchFilter(kind, text)))).toBe(where(bare));
+    }
+  });
+
+  it("reads Querydown as it's written", () => {
+    expect(searchFilter("album", " year:>1990 ", "querydown")).toBe(
+      "year:>1990",
+    );
+  });
+
+  it("compiles Querydown under the prelude, and basic text under none", () => {
+    const q = searchQuery("album", "x", 0, 10);
+    expect(underSearchDefinitions(q, "querydown", "$a: 1").definitions).toBe(
+      "$a: 1",
+    );
+    expect(
+      underSearchDefinitions(q, "basic_text", "$a: 1").definitions,
+    ).toBeUndefined();
+  });
+
+  it("offers Querydown with one kind showing", () => {
+    expect(offersQuerydown("all")).toBe(false);
+    expect(offersQuerydown("track")).toBe(true);
+  });
+});
+
+describe("searchTabFilter", () => {
+  it("opens the search's own filter, with no presets, as Querydown", () => {
+    expect(searchTabFilter("track", "rain", "basic_text")).toEqual({
+      custom: `title:"rain"`,
+      presets: [],
+    });
+    expect(searchTabFilter("album", "year:>1990", "querydown")).toEqual({
+      custom: "year:>1990",
+      presets: [],
+    });
+  });
+
+  it("names the tab for the search", () => {
+    expect(searchTabName("track", "  purple   rain ")).toBe(
+      `Tracks matching "purple rain"`,
+    );
   });
 });
 

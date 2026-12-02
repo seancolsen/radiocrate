@@ -19,8 +19,8 @@ import { MenuItem, MenuSeparator } from "./ui/Menu";
  * {@link SourceOptions}). Rename edits the name in the tab handle.
  *
  * A playlist's menu leaves out everything that's only a query's (the Base
- * submenu, Revert, Convert), and offers View SQL and Export results data, then
- * the same shared options. */
+ * submenu, Revert, Convert), and offers Remove duplicate tracks, View SQL and
+ * Export results data, then the same shared options. */
 export default function PageActionsMenu(props: { tabId: string }): JSX.Element {
   const playlist = useApp(
     (s) => selectTab(s, props.tabId)?.kind === "playlist",
@@ -44,9 +44,16 @@ export default function PageActionsMenu(props: { tabId: string }): JSX.Element {
 
 /** The rows only a playlist's wrench menu has. */
 function PlaylistActions(props: { tabId: string }): JSX.Element {
-  const { openViewSql, openExportData } = useAppActions();
+  const { openViewSql, openExportData, removeDuplicateEntries } =
+    useAppActions();
   return (
     <>
+      <MenuItem
+        icon={Icons.RemoveDuplicates}
+        label="Remove duplicate tracks"
+        onClick={() => removeDuplicateEntries(props.tabId)}
+      />
+      <MenuSeparator />
       <MenuItem
         icon={Icons.ViewSql}
         label="View SQL"

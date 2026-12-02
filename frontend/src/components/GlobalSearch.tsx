@@ -10,11 +10,15 @@ import {
 import { createPortal } from "react-dom";
 import { chordMatchesEvent } from "../commands/chord";
 import { Icons, type IconComponent } from "../icons";
+import { pluralOrRaw } from "../query/entityNames";
+import { filterPlaceholder } from "../query/filterStrategy";
 import {
   KIND_HEADINGS,
   SEARCH_SCOPES,
   kindsIn,
+  offersQuerydown,
   searchPageSize,
+  searchesFor,
   type SearchHit,
   type SearchKind,
   type SearchScope,
@@ -24,11 +28,19 @@ import {
   searchActions,
   type RecordActionId,
 } from "../record/actions";
-import { listedSearchHits, type GlobalSearchSection } from "../stores/app";
+import {
+  listedSearchHits,
+  selectPreludeText,
+  type GlobalSearchSection,
+} from "../stores/app";
 import { selectBinding } from "../stores/commands";
 import { useApp, useAppActions, useCommands } from "../stores/react";
+import FilterStrategyToggle from "./builder/FilterStrategyToggle";
+import QuerydownEditor from "./builder/QuerydownEditor";
+import IconButton from "./ui/IconButton";
 import Pager from "./ui/Pager";
 import { cx } from "./ui/cx";
+import { useBackDismiss } from "./ui/useBackDismiss";
 import { useFocusTrap } from "./ui/useFocusTrap";
 
 // The global search: a dialog at the top of the viewport for finding an artist,
@@ -46,6 +58,12 @@ import { useFocusTrap } from "./ui/useFocusTrap";
 // them instead, as a swipe would, and focus moves onto them: Left and Right go
 // between them, Enter takes one, and Escape (or Up, Down, or typing) slides
 // the row back and returns to the search box.
+//
+// With one kind showing, the strategy toggle left of the box offers Querydown
+// in place of basic text, as a query page's filter does: the box becomes a
+// code editor, and the search compiles under the prelude (see
+// `query/globalSearch.ts`). Each kind's results can be opened as a query in a
+// tab of their own, finding the same records.
 
 /** The icon each kind of result wears. */
 const KIND_ICONS: Record<SearchKind, IconComponent> = {
@@ -58,9 +76,9 @@ const KIND_ICONS: Record<SearchKind, IconComponent> = {
 const ACTION_WIDTH = 112;
 
 /** The scope toggles under the search box: "All", "Artist", "Album",
- * "Track", one of them on, as a radio group. Arrow keys move between them, as
- * in any radio group. A click leaves the caret where it was, in the search
- * box. */
+ * "Track", one of them on, as a radio group, each kind wearing its results'
+ * icon. Arrow keys move between them, as in any radio group. A click leaves
+ * the caret where it was, in the search box. */
 export function SearchScopeToggles(props: {
   scope: SearchScope;
   onChange: (scope: SearchScope) => void;
@@ -89,6 +107,7 @@ export function SearchScopeToggles(props: {
     >
       {SEARCH_SCOPES.map(({ scope, label }, i) => {
         const on = scope === props.scope;
+        const Icon = scope === "all" ? null : KIND_ICONS[scope];
         return (
           <button
             key={scope}
@@ -99,14 +118,18 @@ export function SearchScopeToggles(props: {
             role="radio"
             aria-checked={on}
             tabIndex={on ? 0 : -1}
-            className={cx("rounded px-2.5 py-0.5 text-sm", {
-              "bg-split-active text-ink": on,
-              "text-ink-weak hover:text-ink": !on,
-            })}
+            className={cx(
+              "flex items-center gap-1.5 rounded px-2.5 py-0.5 text-sm",
+              {
+                "bg-split-active text-ink": on,
+                "text-ink-weak hover:text-ink": !on,
+              },
+            )}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => props.onChange(scope)}
             onKeyDown={(e) => onKeyDown(e, i)}
           >
+            {Icon && <Icon aria-hidden="true" className="size-4 shrink-0" />}
             {label}
           </button>
         );
@@ -262,6 +285,15 @@ function ResultSection(props: {
       onPage={(page) => actions.setGlobalSearchPage(kind, page)}
     />
   );
+  // The same search, as a query of its own: every result, on one page.
+  const openInTab = section.hits.length > 0 && (
+    <IconButton
+      icon={Icons.OpenInTab}
+      label={`Open ${pluralOrRaw(kind)} in new tab`}
+      size="sm"
+      onClick={() => actions.openGlobalSearchInTab(kind)}
+    />
+  );
   // With every kind showing, one with nothing to show steps aside.
   if (all && section.hits.length === 0 && section.error === null) return null;
   return (
@@ -272,6 +304,7 @@ function ResultSection(props: {
             {KIND_HEADINGS[kind]}
           </h3>
           {pager}
+          {openInTab}
         </div>
       )}
       {section.error !== null && (
@@ -292,7 +325,12 @@ function ResultSection(props: {
           />
         );
       })}
-      {!all && <div className="px-1 pt-1">{pager}</div>}
+      {!all && (
+        <div className="flex items-center justify-end gap-1 px-1 pt-1">
+          {pager}
+          {openInTab}
+        </div>
+      )}
     </div>
   );
 }
@@ -303,16 +341,26 @@ function GlobalSearchDialog(): JSX.Element {
   const actions = useAppActions();
   const search = useApp((s) => s.globalSearch);
   const scope = useApp((s) => s.globalSearchScope);
+  const prelude = useApp((s) => selectPreludeText(s));
   const openChord = useCommands((s) => selectBinding(s, "search.open"));
   const hits = useMemo(() => listedSearchHits(search, scope), [search, scope]);
   const idPrefix = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
+  /** The search box: the `<input>`, or with Querydown, the code editor's
+   * editable element. */
+  const inputRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
-
-  useLayoutEffect(() => inputRef.current?.focus(), []);
+  // Android's back swipe closes it, as it would leave a page.
+  useBackDismiss(actions.closeGlobalSearch);
 
   const text = search?.text ?? "";
+  const strategy = search?.strategy ?? "basic_text";
+  const querydown = strategy === "querydown";
+
+  // The box takes the caret as the dialog opens, and again as it turns into
+  // the other kind of box.
+  useLayoutEffect(() => inputRef.current?.focus(), [querydown]);
+
   const revealed = search?.revealed ?? null;
   const highlight =
     hits.length === 0 ? -1 : Math.min(search?.highlight ?? 0, hits.length - 1);
@@ -331,14 +379,20 @@ function GlobalSearchDialog(): JSX.Element {
     inputRef.current?.focus();
   };
 
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+  const clear = () => {
+    actions.setGlobalSearchText("");
+    inputRef.current?.focus();
+  };
+
+  /** The dialog's keys, from wherever in it they're pressed (`inBox`: in the
+   * search box). A key it acts on has its default prevented. */
+  const onKey = (e: KeyboardEvent, inBox: boolean) => {
     // The open shortcut closes it again.
-    if (openChord && chordMatchesEvent(openChord, e.nativeEvent)) {
+    if (openChord && chordMatchesEvent(openChord, e)) {
       e.preventDefault();
       actions.closeGlobalSearch();
       return;
     }
-    const inBox = e.target === inputRef.current;
     switch (e.key) {
       case "Escape":
         e.preventDefault();
@@ -367,15 +421,30 @@ function GlobalSearchDialog(): JSX.Element {
     }
   };
 
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Already taken: by the code editor (its completions, or `onKey` through
+    // the editor's own handler), or by a control of its own.
+    if (e.defaultPrevented) return;
+    // A menu raised in the dialog (the strategy toggle's) keeps its keys.
+    if (e.target instanceof Element && e.target.closest('[role="menu"]')) {
+      return;
+    }
+    onKey(e.nativeEvent, e.target === inputRef.current);
+  };
+
   const kinds = kindsIn(scope);
   const sections = search?.sections;
-  const searched = text.trim() !== "";
+  const searched = searchesFor(text);
   const settled =
     sections !== undefined &&
     kinds.every((k) => {
       const status = sections[k].status;
       return status === "ready" || status === "error";
     });
+  const loading =
+    searched &&
+    sections !== undefined &&
+    kinds.some((k) => sections[k].status === "loading");
   const nothing =
     searched &&
     settled &&
@@ -402,32 +471,90 @@ function GlobalSearchDialog(): JSX.Element {
         data-testid="global-search"
         className="bg-panel border-edge relative z-10 flex max-h-[calc(100dvh-2rem)] w-[560px] max-w-full flex-col rounded-lg border p-2 shadow-2xl outline-none sm:max-h-[calc(100dvh-6rem)]"
       >
-        <div className="relative">
-          <Icons.Search
-            aria-hidden="true"
-            className="text-ink-weak pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2"
-          />
-          <input
-            ref={inputRef}
-            type="text"
-            role="combobox"
-            aria-label="Search artists, albums and tracks"
-            aria-expanded={hits.length > 0}
-            aria-controls={`${idPrefix}-list`}
-            aria-activedescendant={
-              highlight >= 0 ? `${idPrefix}-${highlight}` : undefined
-            }
-            aria-autocomplete="list"
-            autoComplete="off"
-            spellCheck={false}
-            enterKeyHint="search"
-            placeholder="Artist, album or track"
-            className="control bg-panel border-edge text-ink placeholder:text-ink-weak focus:border-accent w-full rounded-md pl-8 outline-none"
-            value={text}
-            onChange={(e) => actions.setGlobalSearchText(e.currentTarget.value)}
+        <div className="flex items-center gap-1">
+          {offersQuerydown(scope) && (
+            <FilterStrategyToggle
+              strategy={strategy}
+              onChange={actions.setGlobalSearchStrategy}
+            />
+          )}
+          <div className="relative min-w-0 flex-1">
+            {querydown ? (
+              <QuerydownEditor
+                ref={(el) => {
+                  inputRef.current = el;
+                }}
+                singleLine
+                value={text}
+                onChange={actions.setGlobalSearchText}
+                context={{
+                  grammar: "conditions",
+                  baseTable: scope,
+                  definitions: prelude,
+                }}
+                label={`Search ${pluralOrRaw(scope)} with Querydown`}
+                placeholder={filterPlaceholder("querydown")}
+                trailingSpace="wide"
+                onKeyDown={(e) => onKey(e, true)}
+              />
+            ) : (
+              <>
+                <Icons.Search
+                  aria-hidden="true"
+                  className="text-ink-weak pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2"
+                />
+                <input
+                  ref={(el) => {
+                    inputRef.current = el;
+                  }}
+                  type="text"
+                  role="combobox"
+                  aria-label="Search artists, albums and tracks"
+                  aria-expanded={hits.length > 0}
+                  aria-controls={`${idPrefix}-list`}
+                  aria-activedescendant={
+                    highlight >= 0 ? `${idPrefix}-${highlight}` : undefined
+                  }
+                  aria-autocomplete="list"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  placeholder="Artist, album or track"
+                  className="control bg-panel border-edge text-ink placeholder:text-ink-weak focus:border-accent w-full rounded-md pr-12 pl-8 outline-none"
+                  value={text}
+                  onChange={(e) =>
+                    actions.setGlobalSearchText(e.currentTarget.value)
+                  }
+                />
+              </>
+            )}
+            <div className="absolute inset-y-0 right-1 flex items-center gap-0.5">
+              {loading && (
+                // Faded in only once a search has taken a moment, so a quick
+                // one doesn't flash it.
+                <Icons.Spinner
+                  aria-hidden="true"
+                  className="text-ink-weak size-4 transition-opacity delay-300 duration-150 starting:opacity-0"
+                />
+              )}
+              {text !== "" && (
+                <IconButton
+                  icon={Icons.Clear}
+                  label="Clear search"
+                  size="sm"
+                  tabIndex={-1}
+                  onClick={clear}
+                />
+              )}
+            </div>
+          </div>
+          <IconButton
+            icon={Icons.Close}
+            label="Close search"
+            onClick={() => actions.closeGlobalSearch()}
           />
         </div>
-        <div className="mt-2">
+        <div className="mt-2 flex justify-center">
           <SearchScopeToggles
             scope={scope}
             onChange={actions.setGlobalSearchScope}
@@ -437,6 +564,7 @@ function GlobalSearchDialog(): JSX.Element {
           id={`${idPrefix}-list`}
           role="listbox"
           aria-label="Results"
+          aria-busy={loading}
           className="mt-2 min-h-0 overflow-x-hidden overflow-y-auto"
         >
           {sections !== undefined &&
@@ -461,7 +589,9 @@ function GlobalSearchDialog(): JSX.Element {
         </div>
         {!searched && (
           <p className="text-ink-weak px-2.5 py-3 text-sm">
-            Find an artist, album or track by its name.
+            {querydown
+              ? `Find ${pluralOrRaw(scope)} by Querydown conditions.`
+              : "Find an artist, album or track by its name."}
           </p>
         )}
         {nothing && (

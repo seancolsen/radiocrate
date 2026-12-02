@@ -6,13 +6,14 @@ import {
   type PointerEvent,
 } from "react";
 import type { ColumnMetadata } from "../../query/columns";
-import { visibleCells } from "../../query/embedPreview";
+import { cellThumbnail, laidOutCells } from "../../query/embedPreview";
 import { computeFieldLayout } from "../../query/fieldLayout";
 import { displayText } from "../../query/format";
 import { COL_GAP } from "../../query/rowGeometry";
 import { cx } from "../ui/cx";
 import { useElementWidth } from "../ui/useElementWidth";
 import { useMinuteClock } from "../ui/useMinuteClock";
+import AttachmentThumbnail from "./AttachmentThumbnail";
 import ModifiedStar from "./ModifiedStar";
 
 // The embedded record: a preview of one row, inside the form.
@@ -28,6 +29,12 @@ import ModifiedStar from "./ModifiedStar";
 //
 // Which columns it shows is decided in `query/embeddedRecord.ts`; this component
 // only receives their values, and the annotations they came with.
+//
+// A column of attachments (one drawn as thumbnails, `cellThumbnail`) shows
+// each record's thumbnail, as a result row does, but a line high whatever size
+// its annotation asks for, so the widget keeps its height. One placed `left`
+// or `right` leads or ends the cells rather than taking a slot at the row's
+// edge (`laidOutCells`).
 
 /** Horizontal padding inside the widget. Wider than a result row's, so text
  * clears the rounded ends rather than running into them. */
@@ -42,6 +49,16 @@ const BORDER = 1;
  * half its border-box height. It stays fixed as content wraps, so a taller
  * widget keeps flat sides between the same two rounded ends. */
 const RADIUS = (LINE_H + PAD_Y * 2 + BORDER * 2) / 2;
+
+/** How far into a cell `width` wide a line-high thumbnail sits, placed as
+ * the column's text would be. */
+function thumbnailOffset(
+  align: "left" | "right" | "center",
+  width: number,
+): number {
+  const room = Math.max(0, width - LINE_H);
+  return align === "right" ? room : align === "center" ? room / 2 : 0;
+}
 
 /** A preview of one record: its cells laid out like a result row.
  *
@@ -83,13 +100,17 @@ export default function EmbeddedRecord(props: {
 
   const { cells, columns } = props;
   const shown = useMemo(
-    () => visibleCells({ cells, columns }),
+    () => laidOutCells({ cells, columns }),
     [cells, columns],
   );
   const layout = useMemo(
     () =>
       computeFieldLayout(
-        shown.map(({ meta }) => ({ min: meta.min_width, max: meta.max_width })),
+        shown.map(({ meta }) =>
+          cellThumbnail(meta)
+            ? { min: LINE_H, max: LINE_H }
+            : { min: meta.min_width, max: meta.max_width },
+        ),
         Math.max(0, width - PAD_X * 2),
         COL_GAP,
       ),
@@ -134,6 +155,28 @@ export default function EmbeddedRecord(props: {
       )}
       {shown.map(({ index, value, meta }, position) => {
         const placement = layout.placements[position];
+        const thumbnail = cellThumbnail(meta);
+        if (thumbnail) {
+          // A NULL draws nothing, its place kept.
+          if (value === null) return null;
+          const left =
+            PAD_X +
+            placement.x +
+            thumbnailOffset(meta.text_align, placement.width);
+          return (
+            <AttachmentThumbnail
+              key={index}
+              id={value}
+              size={LINE_H}
+              fit={thumbnail.fit}
+              className="absolute"
+              style={{
+                left: `${left}px`,
+                top: `${PAD_Y + placement.line * LINE_H}px`,
+              }}
+            />
+          );
+        }
         return (
           <span
             key={index}

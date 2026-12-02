@@ -3548,7 +3548,7 @@ describe("the query tree", () => {
     ).toBe(false);
   });
 
-  it("opens a new query unsaved, and saves it at the top of its folder", () => {
+  it("asks for a new query's name in its folder, then saves and opens it", () => {
     vi.mocked(queryAdd).mockClear();
     bundle.actions.newFolder(null);
     const folder = bundle.store.getState().folders.data[0].id;
@@ -3557,36 +3557,60 @@ describe("the query tree", () => {
       { kind: "into", folder },
     );
     bundle.actions.toggleFolderExpanded(folder); // collapse it
+    const tabsBefore = bundle.store.getState().tabs.length;
     bundle.actions.addQuery(folder);
-    const id = bundle.store.getState().activeTabId!;
-    // Nothing is written, and nothing shows in the tree, until it's saved.
-    expect(selectQueryTab(bundle.store.getState(), id)).toMatchObject({
-      name: "",
-      persisted: false,
-    });
-    expect(selectIsUnsaved(bundle.store.getState(), id)).toBe(true);
+    // Nothing exists yet: the folder opens on a name field for it.
+    let s = bundle.store.getState();
+    expect(s.newTreeQuery).toEqual({ folder });
+    expect(s.expandedFolders.has(folder)).toBe(true);
+    expect(s.tabs).toHaveLength(tabsBefore);
     expect(vi.mocked(queryAdd)).not.toHaveBeenCalled();
-    expect(bundle.store.getState().sources.data.map((q) => q.id)).toEqual([
-      "a",
-      "b",
-    ]);
 
-    bundle.actions.saveQuery(id);
-    const s = bundle.store.getState();
+    bundle.actions.commitNewTreeQuery("  Late Night  ");
+    s = bundle.store.getState();
+    expect(s.newTreeQuery).toBeNull();
+    const id = s.activeTabId!;
     const added = s.sources.data[0];
-    expect(added).toMatchObject({ id, parent: folder, position: -1 });
+    expect(added).toMatchObject({
+      id,
+      kind: "query",
+      name: "Late Night",
+      parent: folder,
+      position: -1,
+    });
     // The tab names the source; the query row it wraps has an id of its own.
-    expect(added.kind).toBe("query");
     expect(added.queryId).toMatch(/^[0-9a-f-]{36}$/);
     expect(added.queryId).not.toBe(id);
-    expect(added.name).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d$/);
     expect(vi.mocked(queryAdd)).toHaveBeenCalledWith(added);
     expect(selectQueryTab(s, id)).toMatchObject({
-      name: added.name,
+      name: "Late Night",
       persisted: true,
     });
     expect(selectIsUnsaved(s, id)).toBe(false);
-    expect(s.expandedFolders.has(folder)).toBe(true);
+  });
+
+  it("adds no query for a blank name, or when abandoned", () => {
+    vi.mocked(queryAdd).mockClear();
+    const tabsBefore = bundle.store.getState().tabs.length;
+    bundle.actions.addQuery(null);
+    bundle.actions.commitNewTreeQuery("   ");
+    expect(bundle.store.getState().newTreeQuery).toBeNull();
+    bundle.actions.addQuery(null);
+    bundle.actions.cancelNewTreeQuery();
+    expect(bundle.store.getState().newTreeQuery).toBeNull();
+    expect(bundle.store.getState().tabs).toHaveLength(tabsBefore);
+    expect(vi.mocked(queryAdd)).not.toHaveBeenCalled();
+  });
+
+  it("saves a new tab's query unnamed at the top of its folder", () => {
+    vi.mocked(queryAdd).mockClear();
+    bundle.actions.newQueryTab();
+    const id = bundle.store.getState().activeTabId!;
+    expect(selectIsUnsaved(bundle.store.getState(), id)).toBe(true);
+    bundle.actions.saveQuery(id);
+    const added = bundle.store.getState().sources.data[0];
+    expect(added).toMatchObject({ id, parent: null, position: -1 });
+    expect(added.name).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d$/);
   });
 
   it("puts a new query back to unsaved when the backend turns it down", async () => {
@@ -6417,6 +6441,7 @@ describe("exporting results data", () => {
   it("opens on all rows and every column, as displayed", () => {
     expect(exportData()).toEqual({
       tabId: "a",
+      displayPreset: null,
       rows: "all",
       excludedColumns: [],
       rawColumns: [],
@@ -6499,6 +6524,134 @@ describe("exporting results data", () => {
         "Write permission denied.",
       ),
     );
+  });
+});
+
+describe("remembering the columns an export leaves out", () => {
+  let env: ReturnType<typeof fakeEnv>;
+  let bundle: AppStoreBundle;
+  beforeEach(() => {
+    env = fakeEnv();
+    bundle = createAppStore(env);
+  });
+
+  const ROWS = [
+    ["x", "1", "a"],
+    ["y", "2", "b"],
+  ];
+
+  /** Opens a query tab `id` whose display is `display`, with a result of
+   * `columns` columns, and opens the export dialog on it. */
+  function openExport(
+    id: string,
+    display: object,
+    columns = 3,
+    extra: object = {},
+  ): void {
+    bundle.actions.openTab({
+      id,
+      name: id,
+      definition: JSON.stringify({ base: "track", display, ...extra }),
+    });
+    bundle.actions.setResults(
+      id,
+      buildResultFromStringRows(ROWS.map((row) => row.slice(0, columns))),
+    );
+    bundle.actions.openExportData(id);
+  }
+
+  const exportData = () => bundle.store.getState().exportData;
+
+  it("starts the next export with the same display preset with them left out", () => {
+    openExport("a", { preset: "p1" });
+    expect(exportData()?.displayPreset).toBe("p1");
+    bundle.actions.setExportColumnIncluded(1, false);
+    bundle.actions.copyExportData();
+    bundle.actions.closeExportData();
+
+    // Another query, over the same preset, in a store after a reload.
+    const after = createAppStore(env);
+    after.actions.openTab({
+      id: "b",
+      name: "b",
+      definition: JSON.stringify({ base: "track", display: { preset: "p1" } }),
+    });
+    after.actions.setResults("b", buildResultFromStringRows(ROWS));
+    after.actions.openExportData("b");
+    expect(after.store.getState().exportData?.excludedColumns).toEqual([1]);
+    after.dispose();
+  });
+
+  it("remembers them as the export starts, even when it's then cancelled", () => {
+    vi.mocked(env.saveTextFile).mockResolvedValueOnce(false);
+    openExport("a", { preset: "p1" });
+    bundle.actions.setExportColumnIncluded(0, false);
+    bundle.actions.downloadExportData();
+    bundle.actions.closeExportData();
+    bundle.actions.openExportData("a");
+    expect(exportData()?.excludedColumns).toEqual([0]);
+  });
+
+  it("doesn't carry them to another display preset", () => {
+    openExport("a", { preset: "p1" });
+    bundle.actions.setExportColumnIncluded(0, false);
+    bundle.actions.copyExportData();
+    openExport("b", { preset: "p2" });
+    expect(exportData()?.excludedColumns).toEqual([]);
+  });
+
+  it("forgets them when every column goes in again", () => {
+    openExport("a", { preset: "p1" });
+    bundle.actions.setExportColumnIncluded(0, false);
+    bundle.actions.copyExportData();
+    bundle.actions.openExportData("a");
+    bundle.actions.setExportAllColumnsIncluded(true);
+    bundle.actions.copyExportData();
+    expect(env.storage.getItem("exportColumns")).toBeNull();
+    bundle.actions.openExportData("a");
+    expect(exportData()?.excludedColumns).toEqual([]);
+  });
+
+  it("only remembers what's exported, not what's checked and closed", () => {
+    openExport("a", { preset: "p1" });
+    bundle.actions.setExportColumnIncluded(0, false);
+    bundle.actions.closeExportData();
+    bundle.actions.openExportData("a");
+    expect(exportData()?.excludedColumns).toEqual([]);
+  });
+
+  it("sets them aside when the preset lays out a different number of columns", () => {
+    openExport("a", { preset: "p1" });
+    bundle.actions.setExportColumnIncluded(2, false);
+    bundle.actions.copyExportData();
+    openExport("b", { preset: "p1" }, 2);
+    expect(exportData()?.excludedColumns).toEqual([]);
+  });
+
+  it("remembers nothing for custom display conditions or a full query", () => {
+    openExport("a", { custom: "title" });
+    expect(exportData()?.displayPreset).toBeNull();
+    bundle.actions.setExportColumnIncluded(0, false);
+    bundle.actions.copyExportData();
+    openExport("b", { preset: "p1" }, 3, { full: "#track" });
+    expect(exportData()?.displayPreset).toBeNull();
+    bundle.actions.setExportColumnIncluded(0, false);
+    bundle.actions.copyExportData();
+    expect(env.storage.getItem("exportColumns")).toBeNull();
+  });
+
+  it("gets by when storage refuses", () => {
+    vi.spyOn(env.storage, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    vi.spyOn(env.storage, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    openExport("a", { preset: "p1" });
+    expect(exportData()?.excludedColumns).toEqual([]);
+    bundle.actions.setExportColumnIncluded(0, false);
+    expect(() => bundle.actions.copyExportData()).not.toThrow();
+    expect(env.writeClipboardText).toHaveBeenCalledWith("1\ta\n2\tb");
   });
 });
 

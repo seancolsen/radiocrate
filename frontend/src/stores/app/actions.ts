@@ -134,9 +134,14 @@ import {
   countQuery,
   hitsFromRows,
   kindsIn,
+  offersQuerydown,
+  searchesFor,
   searchFilter,
   searchPageSize,
   searchQuery,
+  searchTabFilter,
+  searchTabName,
+  underSearchDefinitions,
   SEARCH_KINDS,
   type SearchHit,
   type SearchKind,
@@ -175,6 +180,7 @@ import {
   moveAfter,
   rearrangeMoves,
   removeEntriesWrites,
+  duplicateEntries,
   renumberMoves,
   rowEntry,
   rowRearrangement,
@@ -379,6 +385,10 @@ import {
   type DropTarget,
   type TreeItemRef,
 } from "../../query/explorerTree";
+import {
+  exportColumnsKey,
+  rememberedExclusions,
+} from "../../query/exportColumns";
 import type { AppEnv } from "../env";
 import { tableTopics } from "../liveUpdates";
 import { applyThemeToDocument, watchSystemTheme } from "./theme";
@@ -389,6 +399,7 @@ import {
   persistDeleteAudioFiles,
   persistDeleteChoices,
   persistDeleteFolders,
+  persistExportColumns,
   persistFindOptions,
   persistExpandedFolders,
   persistExplorerWidth,
@@ -401,6 +412,7 @@ import {
   storedDeleteAudioFiles,
   storedDeleteChoices,
   storedDeleteFolders,
+  storedExportColumns,
 } from "./persistence";
 import {
   selectEffectivePresets,
@@ -422,6 +434,7 @@ import {
   selectPageBase,
   selectPageTab,
   selectPrelude,
+  selectPreludeText,
   selectUserPrelude,
   selectNewRecordTable,
   selectQueryTab,
@@ -825,9 +838,16 @@ export interface AppActions extends TimelineActions {
   /** Create a folder at the top of folder `parent` (null: the top level of
    * the Sources tree), expanded being empty, and start renaming it. */
   newFolder: (parent: string | null) => void;
-  /** {@link newQueryTab}, to be saved at the top of folder `parent` (null:
-   * the top level of the tree). */
+  /** "Add query" in the explorer: asks for the new query's name in the tree,
+   * at the top of folder `parent` (null: the top level), where it will be
+   * saved ({@link AppActions.commitNewTreeQuery}). */
   addQuery: (parent: string | null) => void;
+  /** Names the query {@link AppActions.addQuery} asked for: saves it, named
+   * `name`, at the top of its folder, and opens it, as a new query opens. A
+   * blank name adds nothing. */
+  commitNewTreeQuery: (name: string) => void;
+  /** Abandons the query {@link AppActions.addQuery} asked for. */
+  cancelNewTreeQuery: () => void;
   /** Create an empty playlist, named for the current moment, at the top of
    * folder `parent` (null: the top level of the tree), and once it's saved (a
    * playlist is never unsaved) start renaming it in the explorer. It isn't
@@ -1175,6 +1195,10 @@ export interface AppActions extends TimelineActions {
    * screen are the filter's (`selectCanWriteFromRows`), and it matched
    * something. */
   removeMatching: (tabId: string) => void;
+  /** "Remove duplicate tracks": takes every entry of playlist page `tabId`
+   * that repeats a track an earlier one holds, keeping each track's first
+   * place. Undoable, as any write to the entries is; says how many it took. */
+  removeDuplicateEntries: (tabId: string) => void;
   /** "Keep only these tracks": {@link removeMatching} for every entry the
    * filter *doesn't* match. */
   keepMatching: (tabId: string) => void;
@@ -1199,6 +1223,10 @@ export interface AppActions extends TimelineActions {
   /** The dialog's pick: closes it, and adds its tracks to playlist source
    * `sourceId` ({@link AppActions.addTracksToPlaylist}). */
   confirmAddToPlaylist: (sourceId: string) => void;
+  /** The dialog's other pick, "New playlist": closes it, and saves a new
+   * playlist named `name` at the top level of the explorer, holding its
+   * tracks. A blank name adds nothing and leaves the dialog up. */
+  confirmAddToNewPlaylist: (name: string) => void;
   /** Dismiss the "Add to playlist…" dialog, adding nothing. */
   cancelAddToPlaylist: () => void;
   /** "Delete track…": raises the "Delete records" dialog on the records of
@@ -1549,8 +1577,16 @@ export interface AppActions extends TimelineActions {
   /** What's typed into the global search: searched for once typing settles,
    * from each kind's first page. */
   setGlobalSearchText: (text: string) => void;
-  /** Shows all three kinds of result, or one, and remembers the choice. */
+  /** Shows all three kinds of result, or one, and remembers the choice. All
+   * three read the text as basic text: Querydown is offered with one kind
+   * showing (`offersQuerydown`), and the text is kept as it's written. */
   setGlobalSearchScope: (scope: SearchScope) => void;
+  /** Switches how the global search's text is read, rewriting it to suit
+   * (`convertFilterText`), and searches again at once. */
+  setGlobalSearchStrategy: (strategy: FilterStrategy) => void;
+  /** Opens kind `kind`'s results for what's typed as a query in a new tab
+   * beside the active one (`searchTabFilter`), closing the search. */
+  openGlobalSearchInTab: (kind: SearchKind) => void;
   /** Turns kind `kind`'s results to page `page` (zero based). */
   setGlobalSearchPage: (kind: SearchKind, page: number) => void;
   /** Puts the highlight on result `index`, as listed. */
@@ -1716,6 +1752,22 @@ export function createAppActions(
           }
         });
       },
+    );
+  };
+
+  /** Remembers the columns the open export dialog leaves out, for the next
+   * export from a page with the same display preset — or forgets them, when
+   * it leaves none out. Called as the export starts, whether or not it's then
+   * completed: the choice of columns was made either way. */
+  const rememberExportColumns = (): void => {
+    const pending = get().exportData;
+    const result = pending && get().pages[pending.tabId]?.result;
+    if (!pending || pending.displayPreset === null || !result) return;
+    persistExportColumns(
+      env,
+      pending.displayPreset,
+      result.visible,
+      pending.excludedColumns,
     );
   };
 
@@ -3778,7 +3830,11 @@ export function createAppActions(
     const mine = ++searchRuns[kind];
     const search = get().globalSearch;
     if (!search) return;
-    const filter = searchFilter(search.text);
+    const { strategy } = search;
+    const filter = searchFilter(kind, search.text, strategy);
+    // Querydown reads as it would on a query page, under the prelude.
+    const under = (query: RecordQuery) =>
+      underSearchDefinitions(query, strategy, selectPreludeText(get()));
     const { page } = search.sections[kind];
     const size = searchPageSize(get().globalSearchScope);
     const { json, tables } = get().schema;
@@ -3799,9 +3855,11 @@ export function createAppActions(
     });
     try {
       const [rows, total] = await Promise.all([
-        runRecordQuery(searchQuery(kind, filter, page, size), json),
+        runRecordQuery(under(searchQuery(kind, filter, page, size)), json),
         withCount
-          ? runRecordQuery(countQuery(kind, filter), json).then(countFromRows)
+          ? runRecordQuery(under(countQuery(kind, filter)), json).then(
+              countFromRows,
+            )
           : undefined,
       ]);
       if (searchRuns[kind] !== mine) return;
@@ -3815,7 +3873,11 @@ export function createAppActions(
       });
     } catch (err) {
       if (searchRuns[kind] !== mine) return;
-      console.error(`global search of ${kind} failed`, err);
+      // Querydown the user is still typing fails as a matter of course; the
+      // section says why.
+      if (strategy !== "querydown") {
+        console.error(`global search of ${kind} failed`, err);
+      }
       set((s) => {
         const section = s.globalSearch?.sections[kind];
         if (!section) return;
@@ -3835,7 +3897,7 @@ export function createAppActions(
     cancelSearchTimer();
     const search = get().globalSearch;
     if (!search) return;
-    if (searchFilter(search.text) === "") {
+    if (!searchesFor(search.text)) {
       for (const kind of SEARCH_KINDS) searchRuns[kind]++;
       set((s) => {
         if (s.globalSearch) {
@@ -5971,7 +6033,33 @@ export function createAppActions(
         void actions.loadSources();
       });
     },
-    addQuery: (parent) => openNewQuery(parent),
+    addQuery: (parent) => {
+      if (parent !== null) expandFolder(parent);
+      set((s) => {
+        s.renamingTreeItem = null;
+        s.newTreeQuery = { folder: parent };
+      });
+    },
+    commitNewTreeQuery: (name) => {
+      const pending = get().newTreeQuery;
+      if (!pending) return;
+      set((s) => {
+        s.newTreeQuery = null;
+      });
+      const trimmed = name.trim();
+      if (trimmed === "") return;
+      const id = openUnsavedTab(definitionForBase("track", get().presets), {
+        folder: pending.folder,
+        pristine: true,
+        name: trimmed,
+      });
+      actions.saveQuery(id);
+      actions.focusBuilderSection(id, "filter");
+    },
+    cancelNewTreeQuery: () =>
+      set((s) => {
+        s.newTreeQuery = null;
+      }),
     addPlaylist: (parent) =>
       void (async () => {
         // Not opened: an empty playlist has nothing to show yet. It's filled
@@ -7201,6 +7289,27 @@ export function createAppActions(
       });
     },
     removeMatching: (tabId) => pruneByFilter(tabId, false),
+    removeDuplicateEntries: (tabId) => {
+      const t = selectPageTab(get(), tabId);
+      if (t?.kind !== "playlist") return;
+      const { playlistId } = t;
+      let found: number | undefined;
+      void writeStep(tabId, async () => {
+        // Read inside the queue, so entries added or removed ahead of this
+        // are counted.
+        const doomed = duplicateEntries(await fetchPlaylistEntries(playlistId));
+        found = doomed.length;
+        if (found === 0) return undefined;
+        return { writes: removeEntriesWrites(playlistId, doomed) };
+      }).then((wrote) => {
+        // Said either way: the rows may have shown no duplicates to begin
+        // with, and nothing on screen changes then.
+        if (found === 0) showToast("No duplicate tracks");
+        else if (wrote && found !== undefined) {
+          showToast(`Removed ${found} duplicate ${nounFor("track", found)}`);
+        }
+      });
+    },
     keepMatching: (tabId) => pruneByFilter(tabId, true),
     commitSort: (tabId) => {
       const s = get();
@@ -7242,6 +7351,30 @@ export function createAppActions(
         s.pendingAddToPlaylist = null;
       });
       void actions.addTracksToPlaylist(sourceId, pending.trackIds);
+    },
+    confirmAddToNewPlaylist: (name) => {
+      const pending = get().pendingAddToPlaylist;
+      const trimmed = name.trim();
+      if (!pending || trimmed === "") return;
+      set((s) => {
+        s.pendingAddToPlaylist = null;
+      });
+      const positions = sequentialPositions(pending.trackIds.length);
+      // Not opened, as adding to an existing playlist opens nothing: the
+      // explorer lists it, and the toast says where the tracks went.
+      void createPlaylist(
+        {
+          name: trimmed,
+          folder: null,
+          definition: newPlaylistDefinition(get().presets),
+        },
+        pending.trackIds.map((track, i) => ({ track, position: positions[i] })),
+        false,
+      ).then((source) => {
+        if (!source) return;
+        const n = pending.trackIds.length;
+        showToast(`Added ${n} ${nounFor("track", n)} to “${source.name}”`);
+      });
     },
     cancelAddToPlaylist: () =>
       set((s) => {
@@ -8072,15 +8205,27 @@ export function createAppActions(
         s.viewSql = null;
       }),
     openExportData: (tabId) => {
-      if (!selectPageTab(get(), tabId)) return;
+      const tab = selectPageTab(get(), tabId);
+      if (!tab) return;
       // One selected row is more likely the row the menu happened to be opened
       // beside than a choice of what to export; several are a choice.
       const selected = selectRowSelection(get(), tabId).size;
+      // The columns the last export with the same display preset left out.
+      const displayPreset = exportColumnsKey(tab.live);
+      const result = get().pages[tabId]?.result;
+      const excludedColumns =
+        displayPreset !== null && result
+          ? rememberedExclusions(
+              storedExportColumns(env, displayPreset),
+              result.visible,
+            )
+          : [];
       set((s) => {
         s.exportData = {
           tabId,
+          displayPreset,
           rows: selected > 1 ? "selected" : "all",
-          excludedColumns: [],
+          excludedColumns,
           rawColumns: [],
           error: null,
         };
@@ -8122,11 +8267,13 @@ export function createAppActions(
     copyExportData: () => {
       const text = selectExportText(get());
       if (text === undefined) return;
+      rememberExportColumns();
       finishExport(env.writeClipboardText(text).then(() => true));
     },
     downloadExportData: () => {
       const text = selectExportText(get());
       if (text === undefined) return;
+      rememberExportColumns();
       finishExport(
         env.saveTextFile(EXPORT_FILE_NAME, text, "text/csv;charset=utf-8"),
       );
@@ -8148,6 +8295,7 @@ export function createAppActions(
       set((s) => {
         s.globalSearch = {
           text: "",
+          strategy: "basic_text",
           sections: castDraft(emptySearchSections()),
           highlight: 0,
           revealed: null,
@@ -8172,17 +8320,58 @@ export function createAppActions(
       cancelSearchTimer();
       // Clearing the box clears the results at once; there's nothing to wait
       // for.
-      if (searchFilter(text) === "") runGlobalSearch();
+      if (!searchesFor(text)) runGlobalSearch();
       else searchTimer = setTimeout(runGlobalSearch, SEARCH_DEBOUNCE_MS);
     },
     setGlobalSearchScope: (scope) => {
       if (get().globalSearchScope === scope) return;
       set((s) => {
         s.globalSearchScope = scope;
-        if (s.globalSearch) resetSearchPlace(s.globalSearch);
+        if (!s.globalSearch) return;
+        resetSearchPlace(s.globalSearch);
+        // All three kinds can't share a filter written for one table.
+        if (!offersQuerydown(scope)) {
+          s.globalSearch.text = convertFilterText(
+            s.globalSearch.text,
+            s.globalSearch.strategy,
+            "basic_text",
+          );
+          s.globalSearch.strategy = "basic_text";
+        }
       });
       persistSearchScope(env, scope);
       runGlobalSearch();
+    },
+    setGlobalSearchStrategy: (strategy) => {
+      const search = get().globalSearch;
+      if (!search || search.strategy === strategy) return;
+      if (strategy === "querydown" && !offersQuerydown(get().globalSearchScope))
+        return;
+      set((s) => {
+        if (!s.globalSearch) return;
+        s.globalSearch.text = convertFilterText(
+          s.globalSearch.text,
+          s.globalSearch.strategy,
+          strategy,
+        );
+        s.globalSearch.strategy = strategy;
+        resetSearchPlace(s.globalSearch);
+      });
+      runGlobalSearch();
+    },
+    openGlobalSearchInTab: (kind) => {
+      const search = get().globalSearch;
+      if (!search || !searchesFor(search.text)) return;
+      const def = definitionForBase(kind, get().presets);
+      def.filter = searchTabFilter(kind, search.text, search.strategy);
+      // Beside the tab in front, as a result's own new tab goes.
+      const beside = get().tabs.findIndex((t) => t.id === get().activeTabId);
+      const name = searchTabName(kind, search.text);
+      actions.closeGlobalSearch();
+      openUnsavedTab(def, {
+        index: beside === -1 ? undefined : beside + 1,
+        name,
+      });
     },
     setGlobalSearchPage: (kind, page) => {
       const search = get().globalSearch;

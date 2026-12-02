@@ -1094,6 +1094,30 @@ test("Tab moves between labels, passing over the values between them", async ({
   ).toEqual([length, length]);
 });
 
+test("Focus results, run from the palette, hands the arrow keys back to the rows", async ({
+  page,
+}) => {
+  await openGrid(page);
+  await openEditor(page);
+  const editor = editorPanel(page);
+  await formItem(editor, "r:title").click();
+  await expect(formItem(editor, "r:title")).toBeFocused();
+  const before = await selection(page);
+
+  await page.keyboard.press("Control+Shift+P");
+  await page.keyboard.type("focus results");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("command-palette")).toBeHidden();
+
+  // The palette closing doesn't hand focus back to the label it came from.
+  await expect(formItem(editor, "r:title")).not.toBeFocused();
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => selection(page)).toEqual([before[0] + 1]);
+});
+
 test("right-clicking a value raises the field's menu without editing it", async ({
   page,
 }) => {
@@ -1919,6 +1943,51 @@ test("the picker's sorting and display are the table's, for the next picker on i
   await formItem(editor, "r:album").dblclick();
   await picker(page).getByRole("button", { name: "Display" }).click();
   await expect(display).toHaveText("$title $year");
+});
+
+test("Restore default puts the picker's display back, and the table's goes", async ({
+  page,
+}) => {
+  const writes: unknown[] = [];
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/rpc")) return;
+    const body = request.postDataJSON() as { method: string; params: unknown };
+    if (body.method === "metadata.table.set_querydown")
+      writes.push(body.params);
+  });
+  await openGrid(page);
+  await openEditor(page);
+  const editor = editorPanel(page);
+
+  await formItem(editor, "r:album").dblclick();
+  await picker(page).getByRole("button", { name: "Display" }).click();
+  const display = picker(page).getByPlaceholder("Display", { exact: true });
+  const options = picker(page).getByRole("button", { name: "Input options" });
+  const restore = page.getByRole("menuitem", { name: "Restore default" });
+  const original = (await display.textContent()) ?? "";
+
+  // On its default, there's nothing to restore.
+  await options.click();
+  await expect(page.getByRole("menuitem", { name: "Clear" })).toBeVisible();
+  await expect(restore).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Clear" }).click();
+
+  // Emptied, it isn't its default: the ⋮ stays, to restore it, though
+  // there's nothing left to clear.
+  await options.click();
+  await expect(restore).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Clear" })).toHaveCount(0);
+  await restore.click();
+  await expect(display).toHaveText(original);
+  // The table keeps nothing of the user's any more.
+  await expect
+    .poll(() => writes.at(-1))
+    .toEqual({
+      schemaName: "main",
+      tableName: "album",
+      setting: "recordPickerDisplay",
+      text: null,
+    });
 });
 
 test("double-clicking a linked field's label opens the picker, filled or not", async ({

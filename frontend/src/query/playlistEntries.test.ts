@@ -5,6 +5,7 @@ import {
   createPlaylistWrites,
   deletePlaylistWrites,
   dropPositions,
+  duplicateEntries,
   moveAfter,
   rearrangeMoves,
   removeEntriesWrites,
@@ -436,5 +437,43 @@ describe("rowEntry", () => {
     expect(rowEntry(result, 1)).toBeUndefined();
     expect(rowEntry(result, 2)).toBeUndefined();
     expect(rowEntry(result, 3)).toBeUndefined();
+  });
+});
+
+describe("duplicateEntries", () => {
+  const entry = (id: string, track: string, position: number) => ({
+    id,
+    track,
+    position,
+  });
+
+  it("keeps each track's first place and returns the rest", () => {
+    const entries = [
+      entry("e3", "b", 3),
+      entry("e1", "a", 1),
+      entry("e4", "a", 4),
+      entry("e2", "b", 2),
+      entry("e5", "c", 5),
+      entry("e6", "a", 6),
+    ];
+    expect(duplicateEntries(entries).map((e) => e.id)).toEqual([
+      "e3",
+      "e4",
+      "e6",
+    ]);
+  });
+
+  it("breaks a tie in position by id", () => {
+    expect(
+      duplicateEntries([entry("y", "a", 1), entry("x", "a", 1)]).map(
+        (e) => e.id,
+      ),
+    ).toEqual(["y"]);
+  });
+
+  it("finds nothing in a playlist without repeats", () => {
+    expect(
+      duplicateEntries([entry("e1", "a", 1), entry("e2", "b", 2)]),
+    ).toEqual([]);
   });
 });

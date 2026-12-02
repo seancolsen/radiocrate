@@ -5,13 +5,17 @@ import {
   selectFieldOf,
   type RecordFormModel,
 } from "../../stores/recordForm";
-import { selectPreludeText, selectTableSettings } from "../../stores/app";
+import {
+  selectPreludeText,
+  selectTableQuerydownOverride,
+} from "../../stores/app";
 import {
   useApp,
   useAppActions,
   useFormState,
   useStores,
 } from "../../stores/react";
+import { recordPickerSections } from "../../query/embeddedRecord";
 import { runDisplayQuery } from "../../query/recordData";
 import type { ScalarLinkField } from "../../query/recordForm";
 
@@ -22,7 +26,8 @@ import type { ScalarLinkField } from "../../query/recordForm";
  * user's, or the app's (`builtIns/tables.ts`), or with neither, what the
  * field's embedded record shows, so what's picked already reads as one — and wires its callbacks back into the
  * form model. What the user changes the sorting or display to is the table's
- * from then on, for every picker on it (`setTableQuerydown`). */
+ * from then on, for every picker on it (`setTableQuerydown`), and "Restore
+ * default" sets it aside for the app's or the field's again. */
 export default function FieldRecordPicker(props: {
   model: RecordFormModel;
   schemaJson: string;
@@ -67,15 +72,21 @@ function PickerAdapter(props: {
   // rebuilds it otherwise), so its subject is read once.
   const [itemId] = useState(() => fieldItemId(recordId, field.key));
   const stores = useStores();
-  const [initial] = useState(() => {
+  const [sections] = useState(() => {
     const spec = model.fieldSpec(recordId, field);
-    const settings = selectTableSettings(
-      stores.app.store.getState(),
-      field.table,
-    );
+    const defaults = recordPickerSections(field.table, {
+      sort: spec.sort,
+      display: spec.display.join(" "),
+    });
+    const state = stores.app.store.getState();
+    const own = (setting: "recordPickerSorting" | "recordPickerDisplay") =>
+      selectTableQuerydownOverride(state, field.table, setting);
     return {
-      sort: settings.recordPickerSorting ?? spec.sort,
-      display: settings.recordPickerDisplay ?? spec.display.join(" "),
+      defaults,
+      initial: {
+        sort: own("recordPickerSorting") ?? defaults.sort,
+        display: own("recordPickerDisplay") ?? defaults.display,
+      },
     };
   });
   const prelude = useApp(selectPreludeText);
@@ -99,8 +110,10 @@ function PickerAdapter(props: {
     <RecordPicker
       table={field.table}
       keyColumn={field.keyColumn}
-      initialSort={initial.sort}
-      initialDisplay={initial.display}
+      initialSort={sections.initial.sort}
+      initialDisplay={sections.initial.display}
+      defaultSort={sections.defaults.sort}
+      defaultDisplay={sections.defaults.display}
       onSortChange={(text) =>
         setTableQuerydown(field.table, "recordPickerSorting", text)
       }

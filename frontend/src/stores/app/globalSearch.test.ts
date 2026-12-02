@@ -8,7 +8,12 @@ import type { RecordQuery } from "../../query/recordForm";
 vi.mock("../../query/recordData", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../query/recordData")>();
-  return { ...actual, runRecordQuery: vi.fn() };
+  return {
+    ...actual,
+    runRecordQuery: vi.fn(),
+    // The compiler isn't loaded here, to tell its errors from others.
+    compileErrorReason: vi.fn(() => undefined),
+  };
 });
 vi.mock("../../api/track", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/track")>();
@@ -35,6 +40,11 @@ import type { AppEnv } from "../env";
 const asked = () =>
   vi.mocked(runRecordQuery).mock.calls.map(([q]) => q as RecordQuery);
 
+/** What a query searched for: its filter, with basic text's conditions on the
+ * name (`name:"air"`) read back as the words they were typed as. */
+const searched = (q: RecordQuery) =>
+  q.filter.replace(/\b(?:name|title):"([^"]*)"/g, "$1");
+
 /** Answers a search query with one row per page slot named after what was
  * searched, kind and offset ("air artist 0"), and a count with 25. */
 function answerAll() {
@@ -43,7 +53,7 @@ function answerAll() {
     if (q.limit === undefined) return Promise.resolve([]);
     const rows = Array.from({ length: 2 }, (_, i) => {
       const at = (q.offset ?? 0) + i;
-      return [`${q.base}-${at}`, `${q.filter} ${q.base} ${at}`, null, null];
+      return [`${q.base}-${at}`, `${searched(q)} ${q.base} ${at}`, null, null];
     });
     return Promise.resolve(rows);
   });
@@ -105,7 +115,14 @@ describe("the global search", () => {
     await vi.runAllTimersAsync();
     // One search and one count of each kind, for what was typed last.
     expect(asked()).toHaveLength(6);
-    expect(asked().every((q) => q.filter === "air")).toBe(true);
+    // Each in its records' names, under no prelude.
+    expect(asked().map((q) => [q.base, q.filter])).toEqual(
+      expect.arrayContaining([
+        ["artist", 'name:"air"'],
+        ["album", 'title:"air"'],
+        ["track", 'title:"air"'],
+      ]),
+    );
     expect(asked().every((q) => q.definitions === undefined)).toBe(true);
     const search = state().globalSearch!;
     for (const kind of ["artist", "album", "track"] as const) {
@@ -173,6 +190,96 @@ describe("the global search", () => {
     expect(make().store.getState().globalSearchScope).toBe("album");
     bundle.actions.setGlobalSearchScope("all");
     expect(make().store.getState().globalSearchScope).toBe("all");
+  });
+
+  it("reads the text as Querydown with one kind showing, under the prelude", async () => {
+    bundle.store.setState((s) => {
+      s.settingOverrides = { querydown_prelude: "$fave: rating:>1" };
+    });
+    bundle.actions.setGlobalSearchScope("album");
+    await type("dark side");
+    // Not offered with every kind showing.
+    expect(state().globalSearch!.strategy).toBe("basic_text");
+    vi.mocked(runRecordQuery).mockClear();
+    bundle.actions.setGlobalSearchStrategy("querydown");
+    // Basic text becomes the Querydown it stood for, searched for at once.
+    expect(state().globalSearch).toMatchObject({
+      strategy: "querydown",
+      text: "dark side",
+    });
+    await vi.runAllTimersAsync();
+    expect(asked().map((q) => [q.base, q.filter])).toEqual([
+      ["album", "dark side"],
+      ["album", "dark side"],
+    ]);
+    expect(asked().every((q) => q.definitions?.includes("$fave"))).toBe(true);
+
+    // A Querydown mistake is the section's to show, not a logged failure.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(runRecordQuery).mockRejectedValue(new Error("no such column"));
+    await type("year:>");
+    expect(state().globalSearch!.sections.album).toMatchObject({
+      status: "error",
+      error: "no such column",
+    });
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
+    answerAll();
+
+    // Every kind showing reads it as basic text again, as it's written.
+    vi.mocked(runRecordQuery).mockClear();
+    bundle.actions.setGlobalSearchScope("all");
+    expect(state().globalSearch).toMatchObject({
+      strategy: "basic_text",
+      text: "year:>",
+    });
+    await vi.runAllTimersAsync();
+    expect(asked().every((q) => q.definitions === undefined)).toBe(true);
+  });
+
+  it("starts each open on basic text", () => {
+    bundle.actions.setGlobalSearchScope("track");
+    bundle.actions.setGlobalSearchStrategy("querydown");
+    expect(state().globalSearch!.strategy).toBe("querydown");
+    bundle.actions.toggleGlobalSearch();
+    bundle.actions.toggleGlobalSearch();
+    expect(state().globalSearch!.strategy).toBe("basic_text");
+    // Nor with every kind showing.
+    bundle.actions.setGlobalSearchScope("all");
+    bundle.actions.setGlobalSearchStrategy("querydown");
+    expect(state().globalSearch!.strategy).toBe("basic_text");
+  });
+
+  it("opens a kind's results in a new tab beside the one in front", async () => {
+    bundle.actions.newQueryTab();
+    const first = state().activeTabId!;
+    bundle.actions.newQueryTab();
+    bundle.actions.selectTab(first);
+    // (Open since `beforeEach`.)
+    await type("purple rain");
+    bundle.actions.openGlobalSearchInTab("track");
+    expect(state().globalSearch).toBeNull();
+    const at = state().tabs.findIndex((t) => t.id === state().activeTabId);
+    expect(state().tabs[at - 1].id).toBe(first);
+    const tab = selectQueryTab(state(), state().activeTabId!)!;
+    expect(tab.name).toBe('Tracks matching "purple rain"');
+    expect(tab.live.base).toBe("track");
+    // The search's own filter, which names the column it looked in, so the
+    // tab's prelude (and its text search) can't widen it.
+    expect(tab.live.filter).toEqual({
+      custom: 'title:"purple" title:"rain"',
+      presets: [],
+    });
+
+    // Querydown opens as it's written.
+    bundle.actions.toggleGlobalSearch();
+    bundle.actions.setGlobalSearchScope("album");
+    bundle.actions.setGlobalSearchStrategy("querydown");
+    await type("year:>1990");
+    bundle.actions.openGlobalSearchInTab("album");
+    const albums = selectQueryTab(state(), state().activeTabId!)!;
+    expect(albums.live.base).toBe("album");
+    expect(albums.live.filter).toEqual({ custom: "year:>1990", presets: [] });
   });
 
   it("turns one kind's page, keeping its count", async () => {

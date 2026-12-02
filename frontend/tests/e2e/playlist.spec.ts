@@ -172,3 +172,75 @@ test("an entry removed from the row menu is gone from the playlist, not the libr
     await look(page, "tracks");
   });
 });
+
+test("the Add to playlist dialog makes a new playlist of the tracks", async ({
+  app,
+  page,
+}) => {
+  await test.step("select two tracks in Tracks", async () => {
+    await app.openSource("Tracks");
+    await (await app.grid.row("Dreams")).click();
+    await (await app.grid.row("The Chain")).click({ modifiers: ["Control"] });
+  });
+
+  await test.step("name a new playlist in the dialog", async () => {
+    await (await app.grid.row("The Chain")).openMenu();
+    await page.getByRole("menuitem", { name: "Add to playlist…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add to playlist" });
+    await dialog.getByRole("button", { name: "New playlist" }).click();
+    const field = dialog.getByRole("textbox", { name: "New playlist name" });
+    await expect(field).toBeFocused();
+    await field.fill("Fresh");
+    await look(page, "naming");
+    const created = rpcAnswered(page, "dml");
+    await field.press("Enter");
+    await created;
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("toast")).toHaveText(
+      "Added 2 tracks to “Fresh”",
+    );
+  });
+
+  await test.step("the playlist holds them, after a reload too", async () => {
+    await app.reload();
+    await app.openSource("Fresh");
+    await expect
+      .poll(() => titles(app, ["Dreams", "The Chain"]))
+      .toEqual(["Dreams", "The Chain"]);
+    await look(page, "playlist");
+  });
+});
+
+test("Remove duplicate tracks keeps each track's first place", async ({
+  page,
+  api,
+  db,
+}) => {
+  const held = ["Dreams", "The Chain", "Dreams", "Songbird", "The Chain"];
+  await arrangePlaylist(api, db, "Road Trip", held);
+  const app = new App(page);
+  await app.load();
+  await app.openSource("Road Trip");
+  await expect.poll(() => titles(app, held)).toEqual(held);
+
+  const kept = ["Dreams", "The Chain", "Songbird"];
+  await test.step("the playlist's actions menu takes the repeats out", async () => {
+    await page.getByRole("button", { name: "Playlist actions" }).click();
+    const removed = rpcAnswered(page, "dml");
+    await page
+      .getByRole("menuitem", { name: "Remove duplicate tracks" })
+      .click();
+    await removed;
+    await expect(page.getByTestId("toast")).toHaveText(
+      "Removed 2 duplicate tracks",
+    );
+    await expect.poll(() => titles(app, held)).toEqual(kept);
+    await look(page, "deduplicated");
+  });
+
+  await test.step("and they stay out after a reload", async () => {
+    await app.reload();
+    await app.openSource("Road Trip");
+    await expect.poll(() => titles(app, held)).toEqual(kept);
+  });
+});

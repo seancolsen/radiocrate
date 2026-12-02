@@ -4,12 +4,14 @@ import type { JSX, ReactNode } from "react";
 import { Icons } from "../../icons";
 import { cx } from "./cx";
 import IconButton from "./IconButton";
+import { useBackDismiss } from "./useBackDismiss";
 import { useFocusTrap } from "./useFocusTrap";
 
 /** A centered modal dialog over a dimming scrim: a title row, with the ×
  * that closes it at its far right, over `children`, over the `footer`. Closes
  * on the ×, on a scrim click, and on an Escape nothing inside it has already
- * used (as a Querydown editor does, closing its completion popup). Tab is kept
+ * used (as a Querydown editor does, closing its completion popup), and on the
+ * system "Back" (`useBackDismiss`), Android's back swipe. Tab is kept
  * within it (`useFocusTrap`). Rendered through a portal so it escapes the
  * toolbar's stacking/overflow context.
  *
@@ -40,6 +42,7 @@ export function Modal(props: {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
+  useBackDismiss(onClose);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

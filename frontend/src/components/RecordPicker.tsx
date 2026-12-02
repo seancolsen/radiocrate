@@ -8,8 +8,9 @@ import { Icons } from "../icons";
 import { chordMatchesEvent, chordOf, chordToAria } from "../commands/chord";
 import { Kbd } from "./ui/Kbd";
 import { CanvasGrid } from "../grid/canvasGrid";
+import { thumbnailLoader } from "../grid/thumbnails";
 import type { EmbedPreview } from "../query/embedPreview";
-import { recordPickerQuery } from "../query/embeddedRecord";
+import { differsFromDefault, recordPickerQuery } from "../query/embeddedRecord";
 import { nounFor } from "../query/entityNames";
 import { underDefinitions, type RecordQuery } from "../query/recordForm";
 import type { ColumnMetadata } from "../query/columns";
@@ -36,7 +37,10 @@ import {
 // points-based generator picked for it (see `query/embeddedRecord.ts`), so the
 // results read as the embedded records they are about to become. What the user
 // changes them to is handed back as they type (`onSortChange` /
-// `onDisplayChange`), for the caller to keep.
+// `onDisplayChange`), for the caller to keep. While either differs from its
+// default (`defaultSort` / `defaultDisplay`), its input's ⋮ menu offers
+// "Restore default", which puts the default back and tells the caller so with
+// `null`, for it to drop what it kept.
 //
 // What it does *not* do is behave like the query page's search: the query runs
 // as the user types rather than on a keystroke, the search box holds one line,
@@ -64,10 +68,15 @@ interface RecordPickerProps {
   /** Querydown the sort / display builders open pre-filled with. */
   initialSort: string;
   initialDisplay: string;
+  /** What "Restore default" puts back in the sort / display builders: what
+   * they'd open with had the user written none. Absent, it isn't offered. */
+  defaultSort?: string;
+  defaultDisplay?: string;
   /** The user changed the sorting or the display: the record editor keeps it
-   * for the table, for the next picker opened on it. */
-  onSortChange?: (text: string) => void;
-  onDisplayChange?: (text: string) => void;
+   * for the table, for the next picker opened on it. `null` is "Restore
+   * default": the caller keeps nothing of its own any more. */
+  onSortChange?: (text: string | null) => void;
+  onDisplayChange?: (text: string | null) => void;
   /** Runs one picker query. The picker builds the query (it knows its own
    * column order); the caller decides how it reaches a database. */
   runQuery: (query: RecordQuery) => Promise<RecordResult>;
@@ -252,6 +261,9 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
     const el = canvasRef.current;
     if (!el) return;
     const grid = new CanvasGrid(el);
+    // A column of attachments draws thumbnails, from the loader the query
+    // page's grids share.
+    grid.setThumbnailLoader(thumbnailLoader());
     gridRef.current = grid;
     const pickAt = (i: number) => {
       const row = latest.current.results[i];
@@ -307,6 +319,23 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
     setDisplay(text);
     props.onDisplayChange?.(text);
   };
+  const { defaultSort, defaultDisplay } = props;
+  /** "Restore default" for the sort, while it differs from its default. */
+  const restoreSort =
+    defaultSort !== undefined && differsFromDefault(sort, defaultSort)
+      ? () => {
+          setSort(defaultSort);
+          props.onSortChange?.(null);
+        }
+      : undefined;
+  /** "Restore default" for the display, likewise. */
+  const restoreDisplay =
+    defaultDisplay !== undefined && differsFromDefault(display, defaultDisplay)
+      ? () => {
+          setDisplay(defaultDisplay);
+          props.onDisplayChange?.(null);
+        }
+      : undefined;
 
   const changeStrategy = (next: FilterStrategy) => {
     setFilter((text) => convertFilterText(text, strategy, next));
@@ -394,6 +423,7 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
             hint="Sort"
             onInput={changeSort}
             onClear={() => changeSort("")}
+            onRestoreDefault={restoreSort}
           />
         </div>
       )}
@@ -409,6 +439,7 @@ export default function RecordPicker(props: RecordPickerProps): JSX.Element {
             hint="Display"
             onInput={changeDisplay}
             onClear={() => changeDisplay("")}
+            onRestoreDefault={restoreDisplay}
           />
         </div>
       )}

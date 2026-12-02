@@ -204,6 +204,26 @@ export function thumbnailLoader(): ThumbnailLoader {
   return shared;
 }
 
+/** Where a `width` × `height` picture goes in a `size`-wide square box, from
+ * the box's top left: scaled to fit inside it, centred (`contain`), or to
+ * cover it, overflowing it evenly for the box to crop (`cover`). `undefined`
+ * for a picture with no area. */
+export function fitPicture(
+  width: number,
+  height: number,
+  size: number,
+  fit: "contain" | "cover",
+): { x: number; y: number; w: number; h: number } | undefined {
+  if (width <= 0 || height <= 0) return undefined;
+  const scale =
+    fit === "cover"
+      ? Math.max(size / width, size / height)
+      : Math.min(size / width, size / height);
+  const w = width * scale;
+  const h = height * scale;
+  return { x: (size - w) / 2, y: (size - h) / 2, w, h };
+}
+
 // ── Glyphs ───────────────────────────────────────────────────────────────────
 //
 // Drawn in a thumbnail's box when there's no picture to draw: the record
@@ -224,6 +244,14 @@ const GLYPH_PATHS = {
 
 /** Which glyph stands for a thumbnail with no picture. */
 export type GlyphName = keyof typeof GLYPH_PATHS;
+
+/** A glyph's side, as a share of its box's, and at most. */
+const GLYPH_SHARE = 0.6;
+const GLYPH_MAX = 24;
+
+/** The side of the glyph drawn in a `size`-wide thumbnail's box. */
+export const glyphSide = (size: number): number =>
+  Math.min(GLYPH_MAX, size * GLYPH_SHARE);
 
 const glyphs = new Map<GlyphName, Path2D>();
 

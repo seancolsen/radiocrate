@@ -130,6 +130,10 @@ export type ExportRows = "all" | "selected";
 export interface ExportData {
   /** The page whose results it exports. */
   tabId: string;
+  /** The saved display preset the page's columns are laid out by, which the
+   * columns left out are remembered by (`query/exportColumns.ts`); `null` when
+   * its display isn't one, and nothing is remembered. */
+  displayPreset: string | null;
   rows: ExportRows;
   /** Visible columns left out, by `ResultColumn.index`. */
   excludedColumns: readonly number[];
@@ -270,6 +274,9 @@ export interface GlobalSearchSection {
 /** The global search dialog: what's typed into it and what that found. */
 export interface GlobalSearch {
   text: string;
+  /** How `text` is read: basic text, or, with one kind showing, Querydown
+   * (`offersQuerydown`). Basic text on each open: it isn't remembered. */
+  strategy: FilterStrategy;
   sections: Readonly<Record<SearchKind, GlobalSearchSection>>;
   /** The result the arrow keys have reached, and Enter chooses: an index into
    * the results as listed, every kind's in turn. */
@@ -776,6 +783,10 @@ export interface AppState {
   /** The explorer item (folder or saved source) whose name is being edited in
    * place, if any. */
   renamingTreeItem: TreeItemRef | null;
+  /** A query being added from the explorer ("Add query"), not yet named: the
+   * folder it goes at the top of (`null`: the top level), where the explorer
+   * shows a name field for it. Nothing exists until it's named. */
+  newTreeQuery: { folder: string | null } | null;
   /** Each page tab's page state, keyed by tab id. An entry is created by the
    * first write for its tab and dropped whole when the tab closes. */
   pages: Record<string, QueryPageState>;
@@ -1091,6 +1102,7 @@ export function initialState(env: AppEnv): AppState {
     tabSwitcher: null,
     expandedFolders: storedExpandedFolders(env),
     renamingTreeItem: null,
+    newTreeQuery: null,
     pages: {},
     presetsStatus: "loading",
     presets: [],

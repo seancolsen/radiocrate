@@ -9,6 +9,7 @@ import {
   mimeLabel,
 } from "../../query/attachments";
 import IconButton from "../ui/IconButton";
+import { useBackDismiss } from "../ui/useBackDismiss";
 import { useFocusTrap } from "../ui/useFocusTrap";
 import IconLink from "../ui/IconLink";
 
@@ -34,6 +35,7 @@ export default function AttachmentLightbox(props: {
   const { attachment, onClose } = props;
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
+  useBackDismiss(onClose);
   // For the viewport the lightbox opened on.
   const [pictures] = useState(() =>
     lightboxPictures(

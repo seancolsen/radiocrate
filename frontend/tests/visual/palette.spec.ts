@@ -362,3 +362,35 @@ test("the shortcuts editor rebinds a command", async ({ page }) => {
   await page.keyboard.press("Control+Alt+J");
   await expect(sidebar).toBeVisible();
 });
+
+test("Back closes the palette, and a palette closed otherwise leaves no entry behind", async ({
+  page,
+}) => {
+  await mockRpc(page);
+  await page.goto("/?tabs=Lemonade");
+  const url = page.url();
+  const ours = () =>
+    page.evaluate(
+      () =>
+        (window.history.state as { radiocrateModal?: boolean } | null)
+          ?.radiocrateModal === true,
+    );
+
+  // The system Back (Android's back swipe) closes it, and stays on the page.
+  await page.keyboard.press("Control+Shift+P");
+  await expect(palette(page)).toBeVisible();
+  await expect.poll(ours).toBe(true);
+  // (`page.goBack()` waits for a load a same-document traversal never fires.)
+  await page.evaluate(() => window.history.back());
+  await expect(palette(page)).toBeHidden();
+  expect(page.url()).toBe(url);
+  expect(await ours()).toBe(false);
+
+  // Closed with Escape, it takes its history entry with it.
+  await page.keyboard.press("Control+Shift+P");
+  await expect(palette(page)).toBeVisible();
+  await expect.poll(ours).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+  await expect.poll(ours).toBe(false);
+});

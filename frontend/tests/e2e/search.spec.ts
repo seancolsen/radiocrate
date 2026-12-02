@@ -157,3 +157,48 @@ test("plays a track on its own, stopping when it ends", async ({
   await expect(bar).toBeHidden();
   await look(page, "ended");
 });
+
+test("searches one kind with Querydown, and opens the results in a tab", async ({
+  app,
+  page,
+}) => {
+  await test.step("Track, then Querydown, under the prelude", async () => {
+    await search(page, "");
+    await dialog(page).getByRole("radio", { name: "Track" }).click();
+    await dialog(page).getByRole("button", { name: "Filter strategy" }).click();
+    await page.getByRole("menuitemradio", { name: "Querydown" }).click();
+    const editor = dialog(page).getByRole("textbox", {
+      name: "Search tracks with Querydown",
+    });
+    await expect(editor).toBeFocused();
+    // A computed column, which only the prelude defines.
+    await page.keyboard.type("title:rain play_count:>0");
+    await expect(results(page)).toMatchAriaSnapshot(`
+      - listbox "Results":
+        - group "Tracks":
+          - option /Purple Rain Prince · Purple Rain/
+          - option /Brain Damage Pink Floyd · The Dark Side of the Moon/
+    `);
+    await look(page, "querydown");
+  });
+
+  await test.step("the tracks open in a tab of their own, the same ones", async () => {
+    await dialog(page)
+      .getByRole("button", { name: "Open tracks in new tab" })
+      .click();
+    await expect(dialog(page)).toBeHidden();
+    await expect
+      .poll(() => app.activeTabName())
+      .toBe('Tracks matching "title:rain play_count:>0"');
+    await expect.poll(() => app.grid.rowCount()).toBe(2);
+    await look(page, "tab");
+  });
+
+  await test.step("it opens on basic text again", async () => {
+    await search(page, "rain");
+    await expect(
+      dialog(page).getByRole("radio", { name: "Track" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(box(page)).toHaveValue("rain");
+  });
+});

@@ -18,10 +18,24 @@ vi.mock("../api/query", async (importOriginal) => {
 });
 // Initialized below, from the file rather than a Vite asset URL.
 vi.mock("./querydown", () => ({ querydownReady: () => Promise.resolve() }));
+// The lineage WASM's answer is the test's to give.
+vi.mock("./lineage", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./lineage")>();
+  return {
+    ...actual,
+    analyzeColumnSources: vi.fn(() => Promise.resolve(undefined)),
+  };
+});
 
 import { runSql } from "../api/query";
-import { FIXTURE_APP_SCHEMA_JSON } from "../dev/recordFixture";
-import { recordRowsOf, runRecordQuery } from "./recordData";
+import {
+  ATTACHMENT_IDS,
+  FIXTURE_APP_SCHEMA_JSON,
+  FIXTURE_ATTACHMENT_SCHEMA_JSON,
+} from "../dev/recordFixture";
+import { DEFAULT_THUMBNAIL } from "./format";
+import { analyzeColumnSources } from "./lineage";
+import { recordRowsOf, runDisplayQuery, runRecordQuery } from "./recordData";
 import { buildResultFromArrow } from "./result";
 
 beforeAll(async () => {
@@ -82,5 +96,37 @@ describe("runRecordQuery", () => {
     const sql = vi.mocked(runSql).mock.calls[0][0];
     expect(sql).toMatch(/"?app"?\."?playlist"?/);
     expect(sql).toMatch(/"?app"?\."?source"?/);
+  });
+});
+
+describe("runDisplayQuery", () => {
+  it("shows a column of attachments as thumbnails, as the query page does", async () => {
+    vi.mocked(runSql).mockResolvedValueOnce(
+      new arrow.Table({
+        title: arrow.vectorFromArray(["Lemonade"]),
+        cover: arrow.vectorFromArray([ATTACHMENT_IDS.cover]),
+      }),
+    );
+    vi.mocked(analyzeColumnSources).mockResolvedValueOnce([
+      [{ table: "album", column: "title" }],
+      [{ table: "album", column: "cover" }],
+    ]);
+    const { rows, columns } = await runDisplayQuery(
+      { base: "album", filter: "", sort: "", display: "$title $cover" },
+      FIXTURE_ATTACHMENT_SCHEMA_JSON,
+    );
+    // The cells stay the ids, for whoever draws them.
+    expect(rows).toEqual([["Lemonade", ATTACHMENT_IDS.cover]]);
+    expect(columns[0]?.formatter).toBeUndefined();
+    expect(columns[1]?.formatter).toEqual(DEFAULT_THUMBNAIL);
+  });
+
+  it("analyzes nothing under a schema with no attachment fields", async () => {
+    vi.mocked(analyzeColumnSources).mockClear();
+    await runDisplayQuery(
+      { base: "album", filter: "", sort: "", display: "$title" },
+      FIXTURE_APP_SCHEMA_JSON,
+    );
+    expect(analyzeColumnSources).not.toHaveBeenCalled();
   });
 });

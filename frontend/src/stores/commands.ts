@@ -47,6 +47,7 @@ import {
 } from "./forms";
 import type { MenusStoreBundle } from "./menus";
 import { selectAnyMenuOpen } from "./menus";
+import { releaseFocus } from "../state/focusRelease";
 
 // The command system: the keymap (persisted user overrides over the built-in
 // defaults), the global keyboard-shortcut pass, and the single dispatch point
@@ -406,12 +407,10 @@ export function createCommandsStore(
    * is no element to focus: the global key pass reaches them once nothing else
    * claims the keys. */
   const focusResults = (form: ReturnType<typeof selectFocusedForm>) => {
-    if (
-      typeof document !== "undefined" &&
-      document.activeElement instanceof HTMLElement
-    ) {
-      document.activeElement.blur();
-    }
+    // Released rather than just blurred: run from the palette, the palette's
+    // focus trap would otherwise hand focus back to the field it came from as
+    // it closes.
+    releaseFocus();
     form?.noteBlur();
   };
 
