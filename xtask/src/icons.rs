@@ -13,6 +13,7 @@
 
 use resvg::tiny_skia::{self, Pixmap, PixmapMut};
 use resvg::usvg;
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// The ground under every opaque icon. The artwork is drawn to sit on the
@@ -219,14 +220,16 @@ fn write_launch_links(index: &Path) -> Result<(), String> {
     for &(w, h, dppx) in LAUNCH_SIZES {
         for (theme, scheme) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
             let file = launch_file_name(w, h, dppx, theme);
-            block.push_str(&format!(
+            let _ = write!(
+                block,
                 "\n{indent}<link rel=\"apple-touch-startup-image\" href=\"/icons/{file}\"\n\
                  {indent}      media=\"(device-width: {w}px) and (device-height: {h}px) \
                  and (-webkit-device-pixel-ratio: {dppx}) and (prefers-color-scheme: {scheme})\" />"
-            ));
+            );
         }
     }
-    block.push_str(&format!("\n{indent}"));
+    block.push('\n');
+    block.push_str(indent);
 
     let updated = format!("{}{}{}", &html[..begin], block, &html[end..]);
     std::fs::write(index, updated).map_err(|e| format!("writing {}: {e}", index.display()))?;
