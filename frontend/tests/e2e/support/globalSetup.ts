@@ -73,8 +73,8 @@ function checkBinary(): void {
   if (source.mtime > built) {
     throw new Error(
       `The server binary is older than the backend sources ` +
-      `(${path.relative(REPO_ROOT, source.file)} changed since it was built), ` +
-      `so the suite would test the old code. ${fix}`,
+        `(${path.relative(REPO_ROOT, source.file)} changed since it was built), ` +
+        `so the suite would test the old code. ${fix}`,
     );
   }
 }
@@ -100,14 +100,14 @@ function checkPixelBudget(): void {
   const dir = path.join(FRONTEND, "tests/e2e/__screenshots__");
   const count = fs.existsSync(dir)
     ? fs
-      .readdirSync(dir, { recursive: true, encoding: "utf8" })
-      .filter((f) => f.endsWith(".png")).length
+        .readdirSync(dir, { recursive: true, encoding: "utf8" })
+        .filter((f) => f.endsWith(".png")).length
     : 0;
   if (count > PIXEL_BUDGET) {
     throw new Error(
       `tests/e2e/__screenshots__ holds ${count} pixel baselines, over the budget ` +
-      `of ${PIXEL_BUDGET}. Replace an existing one, or raise PIXEL_BUDGET in ` +
-      `tests/e2e/support/globalSetup.ts in the same change.`,
+        `of ${PIXEL_BUDGET}. Replace an existing one, or raise PIXEL_BUDGET in ` +
+        `tests/e2e/support/globalSetup.ts in the same change.`,
     );
   }
 }
@@ -138,7 +138,7 @@ async function locked<T>(f: () => T): Promise<T> {
   fs.mkdirSync(E2E_DIR, { recursive: true });
   const lock = path.join(E2E_DIR, "setup.lock");
   const deadline = Date.now() + 10 * 60_000;
-  for (; ;) {
+  for (;;) {
     try {
       fs.mkdirSync(lock);
       break;
