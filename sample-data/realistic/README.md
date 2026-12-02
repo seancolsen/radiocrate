@@ -17,8 +17,27 @@ artist credits, genres and years, taken from MusicBrainz:
 
 **The audio is silent.** Each file runs for exactly as long as the real
 recording, but contains nothing — which keeps the collection free of anyone
-else's copyright and small enough to commit: all 4h18m of it is under 3 MiB,
+else's copyright and small enough to commit: all 4h18m of it is about 2.5 MiB,
 because FLAC stores a long run of identical samples in almost no space at all.
+
+**So is the cover art.** Each album has a cover, but it's original abstract
+artwork — shapes and gradients with the title and artist in plain text — not
+the real one. The albums keep their covers in the different places a real
+library does, so that importing covers has every case to deal with:
+
+| Album | In the album's directory | Embedded in each track |
+| --- | --- | --- |
+| *Sgt. Pepper's Lonely Hearts Club Band* | `cover.jpg`, 600×600 | — |
+| *The Velvet Underground & Nico* | `folder.jpg`, 600×600 | — |
+| *The Dark Side of the Moon* | — | JPEG, 600×600 |
+| *Rumours* | — | JPEG, 600×600 |
+| *Thriller* | `Front.jpg`, 600×600 | JPEG, 600×600 (the same image) |
+| *Purple Rain* | `cover.png`, **200×200** | PNG, 600×600 |
+
+*Purple Rain*'s folder image is deliberately too small to use as a cover, so a
+scanner that wants at least 300px has to fall through to the embedded one. An
+embedded cover is a FLAC PICTURE block of type 3 (front cover), the only one in
+the file. With the covers the collection's files come to about 3.4 MiB.
 
 ## Layout
 
@@ -26,7 +45,10 @@ because FLAC stores a long run of identical samples in almost no space at all.
   duration and tag lives here, along with the user-specific data (a rating and a
   play log per track) that belongs in the database rather than in a file's tags.
   Its header comments explain each field.
-- `generator/generate_collection.py` — turns the definition into FLAC files.
+- `generator/generate_collection.py` — turns the definition into FLAC files,
+  and puts each album's cover in its directory, its tracks, or both.
+- `generator/make_covers.py` — draws the album covers into `generator/covers/`.
+- `generator/covers/` — the album covers. Committed, like the collection.
 - `generator/generate_database.py` — scans those files with RadioCrate's own
   scanner, then imports the ratings and play logs.
 - `generator/generate_all.py` — both of the above, in order.
@@ -38,7 +60,7 @@ because FLAC stores a long run of identical samples in almost no space at all.
 
 ## Regenerating
 
-All three scripts are [uv](https://docs.astral.sh/uv/) single-file scripts: each
+All four scripts are [uv](https://docs.astral.sh/uv/) single-file scripts: each
 declares its own dependencies and Python version inline, and uv fetches both on
 first run. With [uv installed](https://docs.astral.sh/uv/getting-started/installation/)
 — the dev container has it — nothing else needs setting up. Run one directly, or
@@ -55,10 +77,30 @@ equivalently as `uv run <script>`:
 ```
 
 The files are checked in, so this is only needed after editing `collection.yaml`
-— adding a track, fixing a duration, correcting a tag. It rebuilds `collection/`
-from scratch, so a track dropped or renamed in the definition leaves no stale
-file behind, and it takes well under a minute. Commit the result alongside the
-change to `collection.yaml`.
+— adding a track, fixing a duration, correcting a tag, moving a cover — or a
+cover image. It rebuilds `collection/` from scratch, so a track dropped or
+renamed in the definition leaves no stale file behind, and it takes well under a
+minute. Commit the result alongside the change to `collection.yaml`.
+
+Rebuilding from scratch includes the gitignored database in
+`collection/.radiocrate/`, which goes too: regenerate it afterwards (below).
+
+The output is deterministic, so a rebuild with nothing changed leaves `git
+status` clean, and a change to one album's cover touches only that album's
+files.
+
+### Just the covers
+
+```sh
+./sample-data/realistic/generator/make_covers.py
+```
+
+Draws every album's `cover.file` from `collection.yaml` into `covers/`, each
+from its own design in the script, seeded so that it's drawn the same way every
+time. The covers are checked in too, so this is only needed after changing a
+design or adding an album; run `generate_collection.py` afterwards to carry the
+new images into the collection. A cover's entry in `collection.yaml` says where
+it goes — see the header comments there.
 
 Ratings and play logs are deliberately *not* written into the files. They aren't
 file metadata; they're the user's own data, and only the database holds them.
