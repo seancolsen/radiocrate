@@ -8,7 +8,7 @@ fn usage() {
     eprintln!(
         "cargo xtask <command>\n\n\
          Commands:\n  \
-           build-release      Build the frontend with Bun/Vite and the production binary\n  \
+           build-release      Build the frontend with Bun/Vite and the production binary into dist/\n  \
            build-release-pi   Cross-compile the production binary for the Raspberry Pi 4 (armv7)\n  \
            e2e-build          Build the debug `radiocrate` binary the E2E suite runs\n  \
            vendor-querydown   Build the pinned Querydown's JS packages into frontend/vendor/\n  \
@@ -275,9 +275,37 @@ fn build_release() -> Result<(), String> {
         .args(["build", "--release", "-p", "radiocrate"])
         .current_dir(&root))?;
 
-    let bin = root.join("target/release/radiocrate");
+    let built = root.join("target/release/radiocrate");
+    let bin = copy_to_dist(&root, &built)?;
     println!("\nBuilt: {}", bin.display());
     Ok(())
+}
+
+/// Copies the release binary to `dist/` at the workspace root (git-ignored),
+/// so the build's one deliverable sits somewhere stable, apart from `target/`.
+/// The old copy is removed first rather than overwritten: writing over an
+/// executable that's running fails with "text file busy", while unlinking it
+/// leaves the running process its inode.
+fn copy_to_dist(root: &Path, built: &Path) -> Result<PathBuf, String> {
+    let dir = root.join("dist");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't create {}: {e}", dir.display()))?;
+    let name = built
+        .file_name()
+        .ok_or_else(|| format!("{} has no file name", built.display()))?;
+    let dest = dir.join(name);
+    match std::fs::remove_file(&dest) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("couldn't remove {}: {e}", dest.display())),
+    }
+    std::fs::copy(built, &dest).map_err(|e| {
+        format!(
+            "couldn't copy {} to {}: {e}",
+            built.display(),
+            dest.display()
+        )
+    })?;
+    Ok(dest)
 }
 
 /// Cross-compiles the production binary for the Raspberry Pi 4 (32-bit

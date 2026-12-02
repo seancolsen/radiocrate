@@ -80,13 +80,14 @@ This runs:
 1. `cargo xtask vendor-querydown` (below) — builds Querydown's JS packages, which the frontend depends on, into `frontend/vendor/`.
 2. `bun install --frozen-lockfile` then `bun run build` in [frontend/](frontend) — installs exactly what `bun.lock` records (if it no longer matches `package.json`, the build stops: run `bun install` in `frontend/` and commit `bun.lock`), then builds the React app with Vite and emits `frontend/dist/` (including a Workbox-generated `sw.js`; precache revisioning is handled by `vite-plugin-pwa`, so there is no separate stamping step).
 3. `cargo build --release -p radiocrate` — builds the production binary, embedding `frontend/dist/` via `rust-embed`.
+4. Copies the binary to `dist/radiocrate` (git-ignored). It's self-contained, so that one file is the whole app.
 
-The resulting binary is at `target/release/radiocrate`.
+The resulting binary is at `dist/radiocrate`.
 
 ### Run
 
 ```sh
-./target/release/radiocrate serve /path/to/music
+./dist/radiocrate serve /path/to/music
 ```
 
 Subcommands and options match the dev API server (`serve` / `scan`, `--port`,
@@ -130,7 +131,7 @@ characters long.
 
 ```sh
 export RADIOCRATE_DUCKDB_TOKEN='a-long-random-string'
-./target/release/radiocrate serve /path/to/music --duckdb-server
+./dist/radiocrate serve /path/to/music --duckdb-server
 ```
 
 The dev server takes the same flag: `cargo run -p backend -- serve

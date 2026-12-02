@@ -68,7 +68,7 @@ To run the server in the container and use the app in a browser on your host:
 
 ```sh
 # Inside the container
-./target/release/radiocrate serve sample-data/realistic/collection
+./dist/radiocrate serve sample-data/realistic/collection
 ```
 
 then open `http://localhost:3000` on the host. The container's port 3000 is
