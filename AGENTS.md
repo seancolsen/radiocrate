@@ -486,3 +486,23 @@ Write your final response first, then use it in the commit message, formatted li
 - The response in the commit should be the same text you show me at the end of the turn.
 - Pass the message with `git commit -F <file>` (write the file to your scratchpad), so markdown, backticks and quotes survive the shell.
 - If your work includes refactoring or unrelated bug fixes, try to separate that work out into separate commits that can stand on their own. Only do this if it's easy though.
+
+## Your summaries
+
+When writing your final message at the end of your work:
+
+Don't:
+
+- Don't summarize the aspects of your work that would align with my prompt. Any information that I already expect is superfluous.
+- Don't summarize manual QA work that is left to do, unless it requires specific or unconventional steps that you think I might not intuitively discover.
+- If you're only part-way through the implementation of a multi-step spec that is already documented, then you don't need to mention the remainder of the work.
+- Don't summarize your validation checks.
+- Don't tell me about _how_ you implemented your work.
+
+Do:
+
+- Tell me about things I might _not_ expect.
+- If you ended up addressing other issues along the way, mention them in an "Extras" section.
+- If you improvised decisions on your own, summarize them succinctly within an "Improvised decisions" section.
+- Call attention to any ways in which your work deviated from my prompt in a "Deviations" section.
+- If you uncovered problems that you did not address (and do not see any further means of tracking), then call attention to them in an "Uncovered issues" section.
