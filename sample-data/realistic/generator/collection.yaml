@@ -20,17 +20,20 @@
 #   genres        Default GENRE tags, likewise overridable per track.
 #   musicbrainz   Provenance, not tags: the release group, and the exact release
 #                 whose tracklist and durations were transcribed here.
-#   cover         The album's cover art, if any. The image is original abstract
-#                 artwork (drawn by `make_covers.py`), not the real cover.
-#       file          The image, relative to this directory (`covers/…`).
+#   cover         The album's cover art, if any. The generator scales `file`
+#                 down to 600px square and re-encodes it, wherever it goes.
+#       file          The real cover at full size, relative to this directory
+#                     (`covers/originals/…`).
+#       format        What the cover is written as, in the folder and in the
+#                     tracks: `jpeg` or `png`. Absent: `jpeg`.
 #       folder        Write a copy into the album's directory under this name.
 #                     Absent: no image in the directory. The extension has to
-#                     match `file`'s format.
+#                     match `format`.
 #       folder_size   Scale the folder copy down to this many pixels square
-#                     (re-encoded), so it's too small to use as a cover.
-#                     Absent: the folder copy is `file`, byte for byte.
-#       embedded      Embed `file` in every track, as a FLAC PICTURE block of
-#                     type 3 (front cover), at full size.
+#                     instead, so it's too small to use as a cover.
+#                     Absent: 600, the same image as the embedded one.
+#       embedded      Embed the cover in every track, as a FLAC PICTURE block of
+#                     type 3 (front cover), at 600px.
 #
 #                 Between them the albums cover every case a scanner looking for
 #                 covers meets: in the folder only, embedded only, both, and
@@ -91,7 +94,7 @@ albums:
       release_group: 9f7a4c28-8fa2-3113-929c-c47a9f7982c3
       release: 19acb2fa-1813-4fc5-9ddf-3fa33f72690e
     cover:  # folder only
-      file: covers/sgt-pepper.jpg
+      file: "covers/originals/Sgt. Pepper’s Lonely Hearts Club Band.jpg"
       folder: cover.jpg
       embedded: false
     tracks:
@@ -262,7 +265,7 @@ albums:
       release_group: 5cbd9d7b-597a-3c5e-bfd1-c2b364215560
       release: 21117289-def5-3149-8346-56eb317a1087
     cover:  # folder only
-      file: covers/velvet-underground.jpg
+      file: "covers/originals/The Velvet Underground & Nico.jpg"
       folder: folder.jpg
       embedded: false
     tracks:
@@ -405,7 +408,7 @@ albums:
       release_group: f5093c06-23e3-404f-aeaa-40f72885ee3a
       release: 1c04f98c-6c5e-4e4f-ab40-4ea5a3f09c86
     cover:  # embedded only
-      file: covers/dark-side.jpg
+      file: "covers/originals/The Dark Side of the Moon.jpg"
       embedded: true
     tracks:
       - number: 1
@@ -550,7 +553,7 @@ albums:
       release_group: 416bb5e5-c7d1-3977-8fd7-7c9daf6c2be6
       release: 326b1486-e1f3-369a-a6da-d468091389ef
     cover:  # embedded only
-      file: covers/rumours.jpg
+      file: covers/originals/Rumours.jpg
       embedded: true
     tracks:
       - number: 1
@@ -717,7 +720,7 @@ albums:
       release_group: f32fab67-77dd-3937-addc-9062e28e4c37
       release: 6bc658fc-c2ad-38ec-a829-0cf8ffef53d8
     cover:  # both, full size in the folder
-      file: covers/thriller.jpg
+      file: covers/originals/Thriller.jpg
       folder: Front.jpg
       embedded: true
     tracks:
@@ -861,7 +864,8 @@ albums:
       release_group: b93a7c47-a6d4-33f2-9034-53fdd991f4ba
       release: 45c7c7b7-5f62-4f30-84b5-a0dc31f3a278
     cover:  # both; the folder copy is too small, so the embedded one should win
-      file: covers/purple-rain.png
+      file: covers/originals/Purple Rain.jpg
+      format: png
       folder: cover.png
       folder_size: 200
       embedded: true

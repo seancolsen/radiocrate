@@ -19,9 +19,12 @@ a full-length album costs the repository a few dozen kilobytes. FLAC stores a
 run of identical samples as a constant subframe, which is why silence collapses
 to roughly a tenth of a kilobyte per second.
 
-An album with a `cover` also gets its cover art: copied into the album's
+An album with a `cover` also gets its cover art: written into the album's
 directory, embedded in every track as a FLAC PICTURE block, or both, as its
-entry says. The images come from `covers/`, drawn by `make_covers.py`.
+entry says. Each cover starts from the real one, committed at full size in
+`covers/originals/`, and is scaled down to `COVER_SIZE` square and re-encoded
+in the format its entry names, so that the collection doesn't carry several
+copies of a megabyte-sized scan.
 
 Only what belongs in a file's tags is written here. The ratings and play logs
 that `collection.yaml` also carries are the user's own data rather than the
@@ -37,7 +40,7 @@ import numpy as np
 import soundfile as sf
 import yaml
 from mutagen.flac import FLAC, Picture
-from PIL import Image
+from PIL import Image, ImageCms
 
 from layout import relative_path
 
@@ -45,14 +48,22 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 DEFINITION = SCRIPT_DIR / "collection.yaml"
 COLLECTION_DIR = SCRIPT_DIR.parent / "collection"
 
-# What Pillow calls each cover format, by the extension a cover file may have.
-IMAGE_FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG"}
+# The size, in pixels square, every cover is written at, unless a folder copy
+# asks to be smaller.
+COVER_SIZE = 600
+# What Pillow calls each cover format, by the name a cover entry gives it, and
+# by the extension a folder copy may have.
+FORMATS = {"jpeg": "JPEG", "png": "PNG"}
+EXTENSIONS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG"}
 MIME_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png"}
 # Bits per pixel, as the PICTURE block records it, by Pillow image mode.
 DEPTHS = {"L": 8, "P": 8, "RGB": 24, "RGBA": 32}
 # The ID3v2 APIC picture type that FLAC borrows: 3 is "Cover (front)".
 FRONT_COVER = 3
 JPEG_QUALITY = 80
+# A PNG cover is reduced to this many colors: a photograph in full color would
+# weigh half a megabyte at 600px, in every one of its album's tracks.
+PNG_COLORS = 256
 
 # Silence is written a chunk at a time so that an eight-minute track never has
 # to exist in memory as a whole array of samples.
@@ -92,21 +103,59 @@ def write_silence(path: Path, seconds: int, audio: dict) -> None:
             remaining -= len(chunk)
 
 
-def image_format(path: Path) -> str:
-    """The Pillow format a cover file's extension names."""
+def cover_format(cover: dict) -> str:
+    """The Pillow format an album's cover is written in: JPEG unless it says."""
+    name = cover.get("format", "jpeg")
     try:
-        return IMAGE_FORMATS[path.suffix.lower()]
+        return FORMATS[name]
     except KeyError:
-        sys.exit(f"Error: unsupported cover image {path.name!r}")
+        sys.exit(f"Error: unsupported cover format {name!r}")
 
 
-def cover_picture(cover: dict) -> Picture:
-    """Build the FLAC PICTURE block that embeds an album's cover at full size."""
+def open_original(cover: dict) -> Image.Image:
+    """The album's real cover, as committed, in plain sRGB.
+
+    An original may carry a color profile, which a re-encoded copy doesn't, so
+    its pixels are converted to sRGB first; an original without one is taken
+    to be sRGB already. The originals' extensions aren't to be trusted (one
+    `.jpg` is a WebP), so Pillow goes by the content.
+    """
     path = SCRIPT_DIR / cover["file"]
-    data = path.read_bytes()
+    if not path.exists():
+        sys.exit(f"Error: no cover image at {path}")
+    with Image.open(path) as image:
+        image.load()
+        profile = image.info.get("icc_profile")
+        if profile:
+            return ImageCms.profileToProfile(
+                image,
+                ImageCms.ImageCmsProfile(io.BytesIO(profile)),
+                ImageCms.createProfile("sRGB"),
+                outputMode="RGB",
+            )
+        return image.convert("RGB")
+
+
+def encode_cover(original: Image.Image, size: int, image_format: str) -> bytes:
+    """The cover scaled to `size` pixels square, encoded as `image_format`.
+
+    Nothing time- or machine-dependent goes into the bytes, so the same
+    original makes the same file every time (for a given Pillow), and a
+    rebuild leaves the collection unchanged.
+    """
+    image = original.resize((size, size), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    if image_format == "JPEG":
+        image.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    else:
+        image = image.quantize(PNG_COLORS, method=Image.Quantize.MEDIANCUT)
+        image.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def cover_picture(data: bytes) -> Picture:
+    """Build the FLAC PICTURE block that embeds an encoded cover."""
     with Image.open(io.BytesIO(data)) as image:
-        if image.format != image_format(path):
-            sys.exit(f"Error: {path.name} is {image.format}, not what its name says")
         picture = Picture()
         picture.type = FRONT_COVER
         picture.mime = MIME_TYPES[image.format]
@@ -118,28 +167,20 @@ def cover_picture(cover: dict) -> Picture:
     return picture
 
 
-def write_folder_cover(album_dir: Path, cover: dict) -> Path:
+def write_folder_cover(
+    album_dir: Path, cover: dict, original: Image.Image, image_format: str
+) -> Path:
     """Put the album's cover in its directory, under the name its entry gives.
 
-    The copy is the cover file byte for byte, unless `folder_size` asks for it
-    scaled down, in which case it's re-encoded in the same format. Either way
-    the name's extension has to match the format, so that a scanner going by
-    extension isn't misled.
+    It's written at `COVER_SIZE`, unless `folder_size` asks for it smaller. The
+    name's extension has to match the cover's format, so that a scanner going
+    by extension isn't misled.
     """
-    source = SCRIPT_DIR / cover["file"]
     target = album_dir / cover["folder"]
-    if image_format(target) != image_format(source):
-        sys.exit(f"Error: {target.name} can't hold {source.name}: the formats differ")
-    size = cover.get("folder_size")
-    if size is None:
-        shutil.copyfile(source, target)
-        return target
-    with Image.open(source) as image:
-        small = image.resize((size, size), Image.Resampling.LANCZOS)
-    if image_format(target) == "JPEG":
-        small.save(target, "JPEG", quality=JPEG_QUALITY, optimize=True)
-    else:
-        small.save(target, "PNG", optimize=True)
+    if EXTENSIONS.get(target.suffix.lower()) != image_format:
+        sys.exit(f"Error: {target.name} can't hold a {image_format} cover")
+    size = cover.get("folder_size", COVER_SIZE)
+    target.write_bytes(encode_cover(original, size, image_format))
     return target
 
 
@@ -193,7 +234,11 @@ def generate_collection() -> None:
         print(f"\n{album['album_artist']} — {album['title']} ({album['year']})")
         track_total = len(album["tracks"])
         cover = album.get("cover")
-        picture = cover_picture(cover) if cover and cover.get("embedded") else None
+        original = open_original(cover) if cover else None
+        image_format = cover_format(cover) if cover else None
+        picture = None
+        if cover and cover.get("embedded"):
+            picture = cover_picture(encode_cover(original, COVER_SIZE, image_format))
         album_dirs = set()
         for track in album["tracks"]:
             path = track_path(template, album, track)
@@ -209,7 +254,7 @@ def generate_collection() -> None:
             )
         if cover and "folder" in cover:
             (album_dir,) = album_dirs
-            target = write_folder_cover(album_dir, cover)
+            target = write_folder_cover(album_dir, cover, original, image_format)
             print(f"  ✓ {target.relative_to(COLLECTION_DIR)}  (cover)")
 
     size = sum(f.stat().st_size for f in COLLECTION_DIR.rglob("*.flac"))
