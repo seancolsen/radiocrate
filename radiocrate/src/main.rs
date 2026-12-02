@@ -159,20 +159,17 @@ fn cache_control(path: &str) -> &'static str {
 /// date over a problem the user can't act on — and the warning puts the real
 /// fault where whoever built the binary will see it.
 fn embedded_build_id() -> String {
-    match Assets::get("build-id.txt")
+    Assets::get("build-id.txt")
         .and_then(|file| String::from_utf8(file.data.to_vec()).ok())
         .map(|id| id.trim().to_string())
         .filter(|id| !id.is_empty())
-    {
-        Some(id) => id,
-        None => {
+        .unwrap_or_else(|| {
             warn!(
                 "no build-id.txt in the embedded frontend; client update \
                  detection is disabled. Rebuild with `cargo xtask build-release`."
             );
             backend::DEV_BUILD_ID.to_string()
-        }
-    }
+        })
 }
 
 async fn static_handler(uri: Uri) -> Response {
