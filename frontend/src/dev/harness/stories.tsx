@@ -19,9 +19,11 @@ import {
   type FieldMetadata,
 } from "../../query/fieldMetadata";
 import type {
+  AppCollection,
   ComputedColumnRow,
   CustomComparisonRow,
   FieldRef,
+  ScanProgress,
 } from "api-client";
 import {
   FILTER_DEF,
@@ -158,6 +160,7 @@ import { Modal } from "../../components/ui/Modal";
 import ScrollArea from "../../components/ui/ScrollArea";
 import SidebarLeft from "../../components/ui/SidebarLeft";
 import NoTabsPage from "../../components/NoTabsPage";
+import { OnboardingPage } from "../../components/Onboarding";
 
 // The visual-test harness's catalogue: one entry per snapshot, each putting a
 // single component on screen with the state or props that snapshot is about —
@@ -1436,6 +1439,24 @@ function planItem(
 const TRACKS = "referencing:track.album>album";
 const CREDITS = "referencing:credit.track>track";
 
+/** The collection the onboarding stories are about. */
+const ONBOARDING_COLLECTION: AppCollection = {
+  path: "/home/sam/Music",
+  dbDir: "/home/sam/Music/.radiocrate",
+  scanned: false,
+};
+
+/** The onboarding page's state: the version known, and the first scan at
+ * `progress` (null before it starts). */
+function onboarding(stores: Stores, progress: ScanProgress | null): void {
+  stores.update.store.setState({ version: STUB_VERSION });
+  stores.app.store.setState((s) => {
+    s.collection = ONBOARDING_COLLECTION;
+    s.onboarding = "onboarding";
+    s.firstScan = { starting: false, progress, error: null };
+  });
+}
+
 export const STORIES: Record<string, Story> = {
   // ── The app's left sidebar, as a general-purpose panel ────────────────────
   // Both stories are about `SidebarLeft`'s two layouts and nothing else, so
@@ -1611,6 +1632,79 @@ export const STORIES: Record<string, Story> = {
     height: 400,
     frame: "flex flex-col",
     render: () => <NoTabsPage />,
+  },
+
+  // ── Onboarding: a collection never scanned ───────────────────────────────
+  // Before the scan: where the collection and its library live, the covers
+  // choice and the button.
+  "onboarding/welcome": {
+    width: 560,
+    height: 860,
+    frame: "flex flex-col",
+    setup: (stores) => onboarding(stores, null),
+    render: () => <OnboardingPage collection={ONBOARDING_COLLECTION} />,
+  },
+  // A phone's width: the paths wrap, and the theme picker sits under its label.
+  "onboarding/welcome-narrow": {
+    width: 360,
+    height: 960,
+    frame: "flex flex-col",
+    setup: (stores) => onboarding(stores, null),
+    render: () => <OnboardingPage collection={ONBOARDING_COLLECTION} />,
+  },
+  // Most of the way through reading the files, with time left to estimate.
+  "onboarding/scanning": {
+    width: 560,
+    height: 720,
+    frame: "flex flex-col",
+    setup: (stores) =>
+      onboarding(stores, {
+        state: "running",
+        phase: "reading",
+        done: 7654,
+        total: 12345,
+        covers: true,
+        elapsedMs: 48_000,
+        phaseElapsedMs: 45_000,
+        files: 12345,
+        newTracks: null,
+        newAlbums: null,
+        error: null,
+      }),
+    render: () => <OnboardingPage collection={ONBOARDING_COLLECTION} />,
+  },
+  "onboarding/done": {
+    width: 560,
+    height: 640,
+    frame: "flex flex-col",
+    setup: (stores) =>
+      onboarding(stores, {
+        state: "done",
+        phase: "saving",
+        done: 0,
+        total: null,
+        covers: true,
+        elapsedMs: 118_000,
+        phaseElapsedMs: 0,
+        files: 12345,
+        newTracks: 12345,
+        newAlbums: 1104,
+        error: null,
+      }),
+    render: () => <OnboardingPage collection={ONBOARDING_COLLECTION} />,
+  },
+  "onboarding/failed": {
+    width: 560,
+    height: 680,
+    frame: "flex flex-col",
+    setup: (stores) => {
+      onboarding(stores, null);
+      stores.app.store.setState((s) => {
+        s.firstScan.error =
+          'IO Error: Could not write file "/home/sam/Music/.radiocrate/radiocrate.db.wal": No space left on device';
+      });
+    },
+    render: () => <OnboardingPage collection={ONBOARDING_COLLECTION} />,
   },
 
   // ── Settings ─────────────────────────────────────────────────────────────

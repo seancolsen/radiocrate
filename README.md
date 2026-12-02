@@ -24,7 +24,6 @@ cargo run -p backend -- serve /path/to/music
 Options:
 
 - `--port <PORT>` (default `3000`)
-- `--no-scan` — skip the full collection scan on startup
 - `--db-dir <DIR>` — the directory holding the database, `radiocrate.db`
   (default `.radiocrate` in the collection root). It is created if it doesn't
   exist yet.
@@ -32,6 +31,10 @@ Options:
   database while the server runs. See [Connecting DuckDB
   clients](#connecting-duckdb-clients).
 - `--duckdb-server-port <PORT>` (default `9494`) — the port for `--duckdb-server`
+
+The server doesn't scan the collection as it starts. A collection that has
+never been scanned opens the web UI to an onboarding page, which runs the first
+scan and shows its progress; after that, re-scan from the Settings menu.
 
 To scan a collection into its database without serving anything, use `scan` in
 place of `serve`. It takes the collection path and `--db-dir`, and exits when
@@ -91,7 +94,7 @@ The resulting binary is at `dist/radiocrate`.
 ```
 
 Subcommands and options match the dev API server (`serve` / `scan`, `--port`,
-`--no-scan`, `--db-dir`, `--duckdb-server`). The web UI is served at `http://localhost:<port>/`; the API at `http://localhost:<port>/api/*`.
+`--db-dir`, `--duckdb-server`). The web UI is served at `http://localhost:<port>/`; the API at `http://localhost:<port>/api/*`.
 
 ### Build Querydown's JS packages
 

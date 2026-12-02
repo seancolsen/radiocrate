@@ -14,13 +14,20 @@ use rayon::prelude::*;
 use tracing::{info, warn};
 
 use super::classify::stored_path_on_disk;
+use super::progress::ScanProgress;
 use super::types::{StagingAttachment, StagingData};
 use crate::attachments::AttachmentStore;
 use crate::covers::{self, Channels, Source};
 
 /// Finds and stores a cover for each of `data`'s albums, setting their `cover` and adding the
-/// attachments' records to `data`. `root` is the collection's canonical root.
-pub fn find_covers(root: &Path, store: &AttachmentStore, data: &mut StagingData) {
+/// attachments' records to `data`. `root` is the collection's canonical root. Each album looked
+/// at advances `progress`.
+pub fn find_covers(
+    root: &Path,
+    store: &AttachmentStore,
+    data: &mut StagingData,
+    progress: &ScanProgress,
+) {
     if data.albums.is_empty() {
         return;
     }
@@ -30,6 +37,7 @@ pub fn find_covers(root: &Path, store: &AttachmentStore, data: &mut StagingData)
         .par_iter()
         .enumerate()
         .filter_map(|(i, album)| {
+            let _advance = Advance(progress);
             let folder = is_album_folder(&album.folder)
                 .then(|| stored_path_on_disk(&album.folder.to_string_lossy(), root));
             let tracks: Vec<PathBuf> = album
@@ -71,6 +79,15 @@ pub fn find_covers(root: &Path, store: &AttachmentStore, data: &mut StagingData)
     for (i, attachment, _) in found {
         data.albums[i].cover = Some(attachment.id.clone());
         data.attachments.push(attachment);
+    }
+}
+
+/// Advances the progress when dropped, so an album counts however its search ends.
+struct Advance<'a>(&'a ScanProgress);
+
+impl Drop for Advance<'_> {
+    fn drop(&mut self) {
+        self.0.advance();
     }
 }
 

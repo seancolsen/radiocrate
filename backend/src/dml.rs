@@ -210,6 +210,8 @@ const TABLE_TOPICS: &[(&str, &str, Option<Topic>)] = &[
     ("app", "playlist_track", None),
     // Attachments are data, not setup: an upload announces nothing either.
     ("app", "attachment", None),
+    // Read once, as the server starts; nothing on screen shows it.
+    ("app", "last_scan", None),
     (
         "metadata",
         "contextual_query",

@@ -40,6 +40,9 @@ test("an unsaved query can be named on its tab, in plain text", async ({
 }) => {
   await mockRpc(page);
   await page.goto("/?tabs=Lemonade");
+  // The seeded tab opens once the sources load: until then the page with no
+  // tab open offers a "New query" of its own.
+  await expect(handles(page)).toHaveCount(1);
   await page.getByRole("button", { name: "New query" }).click();
   const fresh = handles(page).nth(1);
   await expect(fresh.getByText("new")).not.toHaveClass(/italic/);
@@ -64,6 +67,7 @@ test("a middle-click closes a tab", async ({ page }) => {
 test("closing a tab activates the one used before it", async ({ page }) => {
   await mockRpc(page);
   await page.goto("/?tabs=Lemonade,Deep%20Cuts");
+  await expect(handles(page)).toHaveCount(2);
   await page.getByRole("button", { name: "New query" }).click();
   // Stack, top first: new, Deep Cuts, Lemonade — until Lemonade is visited.
   await handle(page, "Lemonade").click();
@@ -105,6 +109,9 @@ test("Ctrl+Tab switches in most-recently-used order while Ctrl is held", async (
 test("a tab keeps its focus and caret while it's away", async ({ page }) => {
   await mockRpc(page);
   await page.goto("/?tabs=Lemonade");
+  // The seeded tab opens once the sources load: until then the page with no
+  // tab open offers a "New query" of its own.
+  await expect(handles(page)).toHaveCount(1);
   await page.getByRole("button", { name: "New query" }).click();
   // The new query's filter takes the caret.
   const editor = page.locator(".cm-content").first();

@@ -6,6 +6,7 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
+import { ScanProgressPanel, ThemePicker } from "../../components/Onboarding";
 import { Icons } from "../../icons";
 import type { TimelineTrack as FileTrack } from "../../audio/timeline";
 import { TimelineView } from "../../audio/timelineView";
@@ -934,6 +935,39 @@ function FindCoverParts(): JSX.Element {
   );
 }
 
+/** The onboarding page's colored parts: the first scan's progress, part-way
+ * through reading the files, and the theme picker. */
+function OnboardingParts(): JSX.Element {
+  return (
+    <Section title="Onboarding">
+      <Row>
+        <Specimen caption="first scan">
+          <div className="bg-sheet border-edge w-[400px] rounded-lg border">
+            <ScanProgressPanel
+              progress={{
+                state: "running",
+                phase: "reading",
+                done: 7654,
+                total: 12345,
+                covers: true,
+                elapsedMs: 48_000,
+                phaseElapsedMs: 45_000,
+                files: 12345,
+                newTracks: null,
+                newAlbums: null,
+                error: null,
+              }}
+            />
+          </div>
+        </Specimen>
+        <Specimen caption="theme picker">
+          <ThemePicker theme="system" onChange={() => {}} />
+        </Specimen>
+      </Row>
+    </Section>
+  );
+}
+
 /** The tracks the timeline specimen marks out on its file: one before the
  * selected one, the selected one, and a stretch after it that no track
  * covers. */
@@ -1236,6 +1270,7 @@ export default function KitchenSink(props: { theme: Theme }): JSX.Element {
       <FindAndReplace />
       <NowPlayingParts />
       <FindCoverParts />
+      <OnboardingParts />
       <TimelineParts />
       <GlobalSearchParts />
       <StructureChangeParts />

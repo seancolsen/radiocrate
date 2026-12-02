@@ -94,6 +94,7 @@ pub const LOCKED_TABLES: &[LockedTable] = &[
         &["id", "mime", "size", "width", "height", "added"],
     ),
     locked("app", "built_in_preset_default", &["id", "is_default"]),
+    locked("app", "last_scan", &["last_scan"]),
     locked("app", "playlist", &["id", "definition"]),
     locked(
         "app",

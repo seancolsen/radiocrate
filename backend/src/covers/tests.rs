@@ -272,7 +272,13 @@ mod find_for_album {
         fs::copy(fixture("picture.flac"), album.join("01.flac")).unwrap();
         let db_dir = collection.0.join(".radiocrate");
         let conn = crate::db::get_db(&db_dir, &crate::clock::ClockArgs::default()).unwrap();
-        crate::scanner::scan(&collection.0, &db_dir, &conn).unwrap();
+        crate::scanner::scan(
+            &collection.0,
+            &db_dir,
+            &conn,
+            &crate::scanner::ScanProgress::default(),
+        )
+        .unwrap();
         let state = crate::server::app_state(
             conn,
             collection.0.clone(),

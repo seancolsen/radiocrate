@@ -224,6 +224,85 @@ pub struct AppVersion {
     pub server_version: String,
 }
 
+/// The collection the server was started against, as reported by
+/// `app.collection`. Neither path can change while the server runs: a
+/// different collection or database directory takes a restart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AppCollection {
+    /// The collection's folder, as an absolute path on the server.
+    pub path: String,
+    /// The database directory, as an absolute path on the server: `.radiocrate`
+    /// in the collection unless `--db-dir` named another.
+    pub db_dir: String,
+    /// Whether the collection has ever been scanned (`app.last_scan` has its
+    /// row). A library that hasn't is *new*: its client shows the onboarding
+    /// page, which runs the first scan, instead of the app. Read once at
+    /// startup, and set when a scan completes.
+    pub scanned: bool,
+}
+
+/// What a scan is doing, in the order it does it. See `scanner::progress`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ScanPhase {
+    /// Walking the collection's folders for audio files. `done` counts the
+    /// files found so far; there's no `total`.
+    Finding,
+    /// Matching each file to the library, and reading a new file's tags.
+    /// `done` of `total` files.
+    Reading,
+    /// Looking for each new album's cover. `done` of `total` albums.
+    Covers,
+    /// Writing what was found to the database. No count.
+    Saving,
+}
+
+/// Where the server's scan stands, from `collection.scan_progress`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ScanState {
+    /// No scan has run since the server started.
+    Idle,
+    Running,
+    Done,
+    Failed,
+}
+
+/// The latest scan's progress, from `collection.scan_progress`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanProgress {
+    pub state: ScanState,
+    /// The phase it's in, while it runs; the last one it was in, after.
+    pub phase: Option<ScanPhase>,
+    /// How much of the phase is done: files found, files read, or albums
+    /// looked at (see [`ScanPhase`]).
+    #[ts(type = "number")]
+    pub done: u64,
+    /// How much the phase has to do, when it's known.
+    #[ts(type = "number | null")]
+    pub total: Option<u64>,
+    /// Whether the scan looks for new albums' covers, so has a `covers` phase.
+    pub covers: bool,
+    /// Milliseconds since the scan started, or that it took, once it's over.
+    #[ts(type = "number")]
+    pub elapsed_ms: u64,
+    /// Milliseconds since the phase started.
+    #[ts(type = "number")]
+    pub phase_elapsed_ms: u64,
+    /// The audio files the scan found, once it's found them all.
+    #[ts(type = "number | null")]
+    pub files: Option<u64>,
+    /// The tracks and albums it added, once it's done.
+    #[ts(type = "number | null")]
+    pub new_tracks: Option<u64>,
+    #[ts(type = "number | null")]
+    pub new_albums: Option<u64>,
+    /// Why it failed, when it did.
+    pub error: Option<String>,
+}
+
 /// Params for `query.delete`. The `id` is the query's *source* id: the source
 /// row goes, then the query it wraps.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -1309,6 +1388,18 @@ pub const METHODS: &[Method] = &[
         result: "null",
     },
     Method {
+        wire: "collection.scan",
+        func: "collectionScan",
+        params: None,
+        result: "null",
+    },
+    Method {
+        wire: "collection.scan_progress",
+        func: "collectionScanProgress",
+        params: None,
+        result: "ScanProgress",
+    },
+    Method {
         wire: "collection.leftover_folders",
         func: "collectionLeftoverFolders",
         params: Some("CollectionLeftoverFoldersParams"),
@@ -1338,6 +1429,12 @@ pub const METHODS: &[Method] = &[
         params: None,
         result: "AppVersion",
     },
+    Method {
+        wire: "app.collection",
+        func: "appCollection",
+        params: None,
+        result: "AppCollection",
+    },
 ];
 
 /// The `export type … = …;` declaration for every `ts-rs`-modeled wire type, in
@@ -1362,6 +1459,10 @@ pub fn type_decls() -> Vec<String> {
         format!("export {}", Keybinding::decl(&cfg)),
         format!("export {}", Setting::decl(&cfg)),
         format!("export {}", AppVersion::decl(&cfg)),
+        format!("export {}", AppCollection::decl(&cfg)),
+        format!("export {}", ScanPhase::decl(&cfg)),
+        format!("export {}", ScanState::decl(&cfg)),
+        format!("export {}", ScanProgress::decl(&cfg)),
         format!("export {}", QueryDeleteParams::decl(&cfg)),
         format!("export {}", SourceRecordPlayParams::decl(&cfg)),
         format!("export {}", SourceRenameParams::decl(&cfg)),

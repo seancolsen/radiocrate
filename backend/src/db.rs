@@ -150,6 +150,10 @@ const MIGRATIONS: &[Migration] = &[
         version: 29,
         sql: include_str!("migrations/0029.sql"),
     },
+    Migration {
+        version: 30,
+        sql: include_str!("migrations/0030.sql"),
+    },
 ];
 
 fn init_db_version_metadata(conn: &Connection) -> Result<(), duckdb::Error> {
@@ -256,14 +260,21 @@ pub fn get_db(db_dir: &Path, clock: &ClockArgs) -> Result<Connection, Box<dyn st
 
     // Flush the migrated schema and data out of the WAL into the main file, as
     // every other write does (see `AppState::write`). Without this the WAL
-    // lingers until something else checkpoints — the startup scan, which
-    // `--no-scan` skips, or a clean shutdown.
+    // lingers until something else checkpoints — a scan, or a clean shutdown.
     if !pending_migrations.is_empty() {
         conn.execute_batch("CHECKPOINT;")?;
         info!("checkpointed after migrations");
     }
 
     Ok(conn)
+}
+
+/// Whether the library's collection has ever been scanned: a scan that completes stamps
+/// `app.last_scan` (migration 0030).
+pub fn has_been_scanned(conn: &Connection) -> Result<bool, duckdb::Error> {
+    conn.query_row("SELECT count(*) > 0 FROM app.last_scan", [], |row| {
+        row.get(0)
+    })
 }
 
 /// Applies every migration up to and including `version` to `conn`, each in its
@@ -412,6 +423,30 @@ mod tests {
             "SELECT track_number FROM track WHERE title = 'Unnumbered'",
         );
         assert!((half - 12.1).abs() < f64::EPSILON);
+    }
+
+    /// Migration 0030: a library from before it, with files, was scanned at
+    /// every start, so it has been scanned; one with none hasn't.
+    #[test]
+    fn migration_0030_counts_a_library_with_files_as_scanned() {
+        let mut empty = Connection::open_in_memory().unwrap();
+        migrate_through(&mut empty, 30);
+        assert!(!has_been_scanned(&empty).unwrap());
+
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_through(&mut conn, 29);
+        conn.execute_batch(
+            "INSERT INTO file (id, path, hash, size, format, duration, mtime, added)
+             VALUES (uuid(), './a.flac', '', 1, 'flac', INTERVAL 1 second, 0,
+                     TIMESTAMP '2025-03-01 10:00:00'),
+                    (uuid(), './b.flac', '', 1, 'flac', INTERVAL 1 second, 0,
+                     TIMESTAMP '2025-04-01 10:00:00');",
+        )
+        .unwrap();
+        migrate_through(&mut conn, 30);
+        assert!(has_been_scanned(&conn).unwrap());
+        let last: String = value(&conn, "SELECT last_scan::text FROM app.last_scan");
+        assert_eq!(last, "2025-04-01 10:00:00");
     }
 
     #[test]

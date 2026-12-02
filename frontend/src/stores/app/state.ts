@@ -1,4 +1,5 @@
 import type {
+  AppCollection,
   AttachmentRow,
   ComputedColumnRow,
   CoverSource,
@@ -7,6 +8,7 @@ import type {
   DmlOperation,
   DmlResult,
   LeftoverFolder,
+  ScanProgress,
   Preset,
   Source,
   SourceFolder,
@@ -442,6 +444,16 @@ export const IDLE_PLAYBACK: PlaybackState = {
   buffered: [],
   error: null,
 };
+
+/** The collection's first scan, which the onboarding page starts and follows. */
+export interface FirstScan {
+  /** Whether the scan has been asked for, and its progress isn't in yet. */
+  starting: boolean;
+  /** Its progress as the server last reported it, or null before it starts. */
+  progress: ScanProgress | null;
+  /** Why it couldn't start, failed, or couldn't be followed. */
+  error: string | null;
+}
 
 /** The timeline manager, open on the audio file the playing track plays from:
  * the tracks on that file, each a stretch of it, as the user is marking them
@@ -903,6 +915,15 @@ export interface AppState {
    * edited, and not yet saved (null when there's no such edit). Dropped when
    * the Data structure tab, which holds the editor, closes. */
   preludeDraft: string | null;
+  /** The collection the server serves, as `app.collection` answered it at
+   * boot: null until it has, or when it couldn't. */
+  collection: AppCollection | null;
+  /** Whether the app shows itself or the onboarding page, which a collection
+   * that has never been scanned gets instead (see `./onboarding.ts`).
+   * `"unknown"` until `app.collection` answers, when neither shows. */
+  onboarding: "unknown" | "onboarding" | "none";
+  /** The onboarding page's scan (see {@link FirstScan}). */
+  firstScan: FirstScan;
   /** Whether a `collection.rescan` call is in flight. One at a time, and only
    * from the Settings menu's "Re-scan collection" — which stays open, with the
    * row disabled and spinning, for as long as this is true. */
@@ -1161,6 +1182,9 @@ export function initialState(env: AppEnv): AppState {
     logging: log.logging,
     logEntries: log.entries,
     preludeDraft: null,
+    collection: null,
+    onboarding: "unknown",
+    firstScan: { starting: false, progress: null, error: null },
     rescanning: false,
     rpcError: null,
     toast: null,

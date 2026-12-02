@@ -174,6 +174,7 @@ import {
 } from "../../state/undoHistory";
 import { dequeue, enqueue, type QueuePlace } from "../../state/playQueue";
 import { createTimelineActions, type TimelineActions } from "./timeline";
+import { createOnboardingActions, type OnboardingActions } from "./onboarding";
 import {
   addEntriesWrites,
   createPlaylistWrites,
@@ -580,11 +581,17 @@ const AUTOSAVE_IDLE_MS = 5000;
  * that's briefly unreachable shouldn't raise a bar. `ddl` is refused for
  * reasons the user can act on, which the dialog that asked for the change shows
  * beside what they'd change (`runDdl`). `album.find_cover` fails for one album
- * at a time, which the "Find cover art" dialog shows beside the album. */
+ * at a time, which the "Find cover art" dialog shows beside the album. The
+ * onboarding page's calls say what went wrong on the page itself, which has no
+ * error bar: `app.collection` falls back to the app, and the scan's start and
+ * progress show their failure where the progress would be. */
 const UNREPORTED_METHODS: ReadonlySet<string> = new Set([
   "app.version",
   "ddl",
   "album.find_cover",
+  "app.collection",
+  "collection.scan",
+  "collection.scan_progress",
 ]);
 
 /** Every write method the app store exposes. Reads live in `selectors.ts`
@@ -603,7 +610,7 @@ export interface PreparedStep {
   landed?: () => void;
 }
 
-export interface AppActions extends TimelineActions {
+export interface AppActions extends TimelineActions, OnboardingActions {
   // Boot loads. `createStores()` runs these once; unit tests call them
   // directly.
   loadSources: () => Promise<void>;
@@ -3488,6 +3495,13 @@ export function createAppActions(
     showToast,
     newId: newUuid,
   });
+  // Whether the app or the onboarding page shows, and the collection's first
+  // scan (see `./onboarding.ts`). Of what the app loads at boot, only the
+  // tracks' stretches of their files are of the collection's music.
+  const onboarding = createOnboardingActions({
+    store,
+    reloadScanned: () => void timeline.actions.loadTrackRegions(),
+  });
   const engine = (): Player =>
     (audio ??= env.createPlayer(
       {
@@ -5356,6 +5370,7 @@ export function createAppActions(
 
   const actions: AppActions = {
     ...timeline.actions,
+    ...onboarding.actions,
     loadSources: async () => {
       // Sources and folders load together: the explorer builds one tree of
       // both, which one list without the other would scramble.
@@ -8626,6 +8641,7 @@ export function createAppActions(
     clearTimeout(toastTimer);
     clearTimeout(logSaveTimer);
     saves.dispose();
+    onboarding.dispose();
   };
 
   /** Whether the state write under way is another device's change (see

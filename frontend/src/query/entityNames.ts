@@ -26,6 +26,7 @@ export const ENTITY_NAMES: Readonly<Record<string, readonly [string, string]>> =
     deletion: ["deletion", "deletions"],
     file: ["file", "files"],
     ignored_album: ["ignored album", "ignored albums"],
+    "/app/last_scan": ["last scan", "last scans"],
     play: ["play", "plays"],
     "/app/playlist": ["playlist", "playlists"],
     "/app/playlist_track": ["playlist track", "playlist tracks"],

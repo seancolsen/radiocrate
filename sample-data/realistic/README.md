@@ -137,11 +137,10 @@ match what the definition asked for, it says so and exits non-zero.
 
 ## Using the collection
 
-Once the database exists, point the server at the collection and skip the
-startup scan:
+Once the database exists, point the server at the collection:
 
 ```sh
-cargo run -p backend -- serve sample-data/realistic/collection --no-scan
+cargo run -p backend -- serve sample-data/realistic/collection
 ```
 
 Without `--db-dir`, the server uses `collection/.radiocrate/` — exactly where

@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
 use api_schema::Topic;
@@ -42,6 +43,15 @@ pub struct AppState {
     pub build_id: String,
     /// This binary's version string, for display only.
     pub server_version: String,
+    /// Whether the collection has ever been scanned: read from `app.last_scan` as the server
+    /// starts, and set when a scan completes. A collection that hasn't is *new*, and its client
+    /// shows the onboarding page (`app.collection`). Nothing can make a scanned one new again
+    /// short of a restart against another database, so it's never read again.
+    scanned: AtomicBool,
+    /// The latest scan's progress, for `collection.scan_progress`.
+    pub scan: crate::scanner::ScanProgress,
+    /// This state's own `Arc`, for the work it starts on a thread of its own (a scan).
+    this: Weak<AppState>,
 }
 
 impl AppState {
@@ -104,6 +114,46 @@ impl AppState {
         Ok(value)
     }
 
+    /// Whether the collection has ever been scanned. See [`AppState::scanned`].
+    pub fn scanned(&self) -> bool {
+        self.scanned.load(Ordering::Relaxed)
+    }
+
+    /// Scans the collection under the connection lock, as a write, reporting to
+    /// [`AppState::scan`]. The scan announces no topic: what's on screen is
+    /// refreshed by hand after one.
+    pub fn scan_collection(&self, origin: Option<&str>) -> Result<(), String> {
+        self.write(origin, &[], |conn| {
+            crate::scanner::scan(&self.collection_path, &self.db_dir, conn, &self.scan)
+                .map_err(|e| e.to_string())
+        })?;
+        self.scanned.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Starts scanning the collection on a thread of its own, unless a scan is already
+    /// running, and answers at once: the client follows it through
+    /// `collection.scan_progress`. `false` if one was running.
+    pub fn start_scan(&self) -> bool {
+        // Claimed here rather than by the scan, which marks itself running only once it has
+        // the lock: two requests in quick succession would otherwise start two.
+        static STARTING: Mutex<()> = Mutex::new(());
+        let _starting = STARTING.lock().unwrap();
+        if self.scan.running() {
+            return false;
+        }
+        let Some(state) = self.this.upgrade() else {
+            return false;
+        };
+        self.scan.queue();
+        std::thread::spawn(move || {
+            if let Err(error) = state.scan_collection(None) {
+                error!(error, "scan failed");
+            }
+        });
+        true
+    }
+
     /// Takes the outside-writer check's first fingerprint. `false` if it was
     /// already started.
     pub(crate) fn start_watching_outside_writes(&self) -> bool {
@@ -137,7 +187,15 @@ pub fn app_state(
 ) -> Arc<AppState> {
     let collection_path = std::fs::canonicalize(&collection_path).unwrap_or(collection_path);
     let db_dir = std::fs::canonicalize(&db_dir).unwrap_or(db_dir);
-    Arc::new(AppState {
+    let scanned = crate::db::has_been_scanned(&conn).unwrap_or_else(|e| {
+        warn!("couldn't read when the collection was last scanned: {e}");
+        true
+    });
+    info!(scanned, "read the collection's last scan");
+    Arc::new_cyclic(|this| AppState {
+        scanned: AtomicBool::new(scanned),
+        scan: crate::scanner::ScanProgress::default(),
+        this: this.clone(),
         db: Mutex::new(conn),
         changes: Changes::new(),
         outside_writes: OnceLock::new(),

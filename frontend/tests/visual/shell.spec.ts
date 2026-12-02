@@ -107,6 +107,23 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
+  // The page a collection that's never been scanned opens to, before, during
+  // and after its first scan.
+  for (const story of [
+    "onboarding/welcome",
+    "onboarding/welcome-narrow",
+    "onboarding/scanning",
+    "onboarding/done",
+    "onboarding/failed",
+  ]) {
+    test(`${story} - ${colorScheme}`, async ({ page }) => {
+      const stage = await openStory(page, story, colorScheme);
+      // The logo is an image of its own, which loads after the page.
+      await expect(stage.locator("img")).toHaveJSProperty("complete", true);
+      await expect(stage).toHaveScreenshot(snapshot(story, colorScheme));
+    });
+  }
+
   // The new query dragged over Road Trip's left half: its handle stays where
   // it is, dimmed, and the drop line stands between Lemonade and Road Trip.
   test(`tab-bar/drop-line - ${colorScheme}`, async ({ page }) => {

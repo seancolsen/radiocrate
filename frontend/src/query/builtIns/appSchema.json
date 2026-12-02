@@ -640,6 +640,20 @@
       "columns": [
         {
           "default": null,
+          "name": "last_scan",
+          "nullable": false,
+          "type": "TIMESTAMP"
+        }
+      ],
+      "name": "last_scan",
+      "primary_key": [],
+      "schema": ["app"],
+      "unique_constraints": []
+    },
+    {
+      "columns": [
+        {
+          "default": null,
           "name": "id",
           "nullable": false,
           "type": "UUID"

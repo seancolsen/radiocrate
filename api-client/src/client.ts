@@ -2,7 +2,7 @@
 // Source of truth: the `api-schema` Rust crate. Re-run the command after
 // changing it, and commit the result.
 
-import type { AlbumFindCoverParams, AppVersion, BuiltInPresetDefault, CollectionLeftoverFoldersParams, ComputedColumnRow, CustomComparisonRow, DdlParams, DmlRequest, DmlResult, FieldMetadataRow, FolderDeleteParams, FolderRenameParams, FoundCover, Keybinding, KeybindingDeleteParams, LeftoverFolder, MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams, MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams, MetadataFieldResetOrderParams, MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams, MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams, MetadataTableSetVisibleParams, Preset, PresetBuiltInDefaultSetParams, PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams, Source, SourceArrangeParams, SourceFolder, SourceRecordPlayParams, SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableSummary } from "./types";
+import type { AlbumFindCoverParams, AppCollection, AppVersion, BuiltInPresetDefault, CollectionLeftoverFoldersParams, ComputedColumnRow, CustomComparisonRow, DdlParams, DmlRequest, DmlResult, FieldMetadataRow, FolderDeleteParams, FolderRenameParams, FoundCover, Keybinding, KeybindingDeleteParams, LeftoverFolder, MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams, MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams, MetadataFieldResetOrderParams, MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams, MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams, MetadataTableSetVisibleParams, Preset, PresetBuiltInDefaultSetParams, PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, ScanProgress, Setting, SettingDeleteParams, Source, SourceArrangeParams, SourceFolder, SourceRecordPlayParams, SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableSummary } from "./types";
 import { handleAuthRedirect, httpError, rpcCall, trackRequest } from "./rpc";
 
 export async function sourceList(): Promise<Source[]> {
@@ -181,6 +181,14 @@ export async function collectionRescan(): Promise<null> {
   return (await rpcCall("collection.rescan", null)) as null;
 }
 
+export async function collectionScan(): Promise<null> {
+  return (await rpcCall("collection.scan", null)) as null;
+}
+
+export async function collectionScanProgress(): Promise<ScanProgress> {
+  return (await rpcCall("collection.scan_progress", null)) as ScanProgress;
+}
+
 export async function collectionLeftoverFolders(params: CollectionLeftoverFoldersParams): Promise<LeftoverFolder[]> {
   return (await rpcCall("collection.leftover_folders", params)) as LeftoverFolder[];
 }
@@ -199,6 +207,10 @@ export async function ddl(params: DdlParams): Promise<null> {
 
 export async function appVersion(): Promise<AppVersion> {
   return (await rpcCall("app.version", null)) as AppVersion;
+}
+
+export async function appCollection(): Promise<AppCollection> {
+  return (await rpcCall("app.collection", null)) as AppCollection;
 }
 
 // --- Non-RPC transports -----------------------------------------------------

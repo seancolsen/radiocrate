@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use api_schema::{
-    AlbumFindCoverParams, AppVersion, BuiltInPresetDefault, CLIENT_ID_HEADER,
+    AlbumFindCoverParams, AppCollection, AppVersion, BuiltInPresetDefault, CLIENT_ID_HEADER,
     CollectionLeftoverFoldersParams, ColumnSummary, ComputedColumnRow, CustomComparisonRow,
     FieldMetadataRow, FieldOrder, FieldRef, FilterStrategy, FolderDeleteParams, FolderRenameParams,
     Keybinding, KeybindingDeleteParams, MetadataComputedColumnDeleteParams,
@@ -185,6 +185,15 @@ fn dispatch_legacy(
         "app.version" => serde_json::to_value(AppVersion {
             build_id: state.build_id.clone(),
             server_version: state.server_version.clone(),
+        })
+        .map_err(|e| e.to_string()),
+        // Answers from memory too: the paths the server was started with, and
+        // whether the collection had been scanned when it started (or has been
+        // since), which decides whether the client shows onboarding.
+        "app.collection" => serde_json::to_value(AppCollection {
+            path: state.collection_path.to_string_lossy().into_owned(),
+            db_dir: state.db_dir.to_string_lossy().into_owned(),
+            scanned: state.scanned(),
         })
         .map_err(|e| e.to_string()),
         "source.list" => state.read(|conn| -> Result<Value, String> {
@@ -495,19 +504,27 @@ fn dispatch_legacy(
             serde_json::to_value(tables).map_err(|e| e.to_string())
         }),
         // Re-scans the collection the server was started against — the same
-        // pass `radiocrate-server scan` runs, and the one `serve` runs at boot
-        // unless `--no-scan` is given. It takes no params: which directory to
-        // scan is the server's to know, not the client's.
+        // pass `radiocrate scan` runs, and the one the onboarding page starts.
+        // It takes no params: which directory to scan is the server's to know,
+        // not the client's.
         //
         // The scan runs under the connection lock (like every other write), so
         // a large collection blocks the other API methods for as long as it
         // takes. Acceptable while this is a deliberate, one-at-a-time action a
         // person takes from the Settings menu and waits on.
-        "collection.rescan" => state.write(origin, &[], |conn| {
-            crate::scanner::scan(&state.collection_path, &state.db_dir, conn)
-                .map_err(|e| e.to_string())?;
+        "collection.rescan" => state.scan_collection(origin).map(|()| Value::Null),
+        // Starts a scan in the background and answers at once, for the
+        // onboarding page, which follows it through `collection.scan_progress`:
+        // a new collection's first scan can take minutes, longer than a proxy
+        // will hold a request open. A scan already running is left to finish.
+        "collection.scan" => {
+            state.start_scan();
             Ok(Value::Null)
-        }),
+        }
+        // Reads no database, so it answers while the scan holds the lock.
+        "collection.scan_progress" => {
+            serde_json::to_value(state.scan.snapshot()).map_err(|e| e.to_string())
+        }
         // "Find cover art", for one album: the folder and files are looked through outside the
         // lock, and the album's cover set under it, if one was found.
         "album.find_cover" => {
@@ -3611,6 +3628,41 @@ mod tests {
         )
     }
 
+    /// A new library's collection hasn't been scanned, so its client onboards
+    /// it. The scan `collection.scan` starts in the background completes,
+    /// reports its progress, and from then on the collection has been scanned.
+    #[test]
+    fn a_new_library_is_unscanned_until_its_first_scan_completes() {
+        let state = test_state();
+        let collection = |state: &AppState| -> AppCollection {
+            serde_json::from_value(dispatch(state, None, "app.collection", Value::Null).unwrap())
+                .unwrap()
+        };
+        let progress = |state: &AppState| -> api_schema::ScanProgress {
+            serde_json::from_value(
+                dispatch(state, None, "collection.scan_progress", Value::Null).unwrap(),
+            )
+            .unwrap()
+        };
+        assert!(!collection(&state).scanned);
+        assert_eq!(progress(&state).state, api_schema::ScanState::Idle);
+
+        dispatch(&state, None, "collection.scan", Value::Null).unwrap();
+        let started = std::time::Instant::now();
+        while progress(&state).state == api_schema::ScanState::Running {
+            assert!(started.elapsed().as_secs() < 30, "the scan never finished");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let done = progress(&state);
+        assert_eq!(done.state, api_schema::ScanState::Done);
+        assert_eq!((done.files, done.new_tracks), (Some(0), Some(0)));
+        assert!(collection(&state).scanned);
+        let stamped: i64 = state
+            .read(|conn| conn.query_row("SELECT count(*) FROM app.last_scan", [], |r| r.get(0)))
+            .unwrap();
+        assert_eq!(stamped, 1);
+    }
+
     /// Every RPC method, run through `dispatch` in an order that has each one's
     /// prerequisites in place, announces exactly the topics the spec gives it,
     /// with the caller as their origin. The cases must cover `METHODS`, so a
@@ -3627,6 +3679,8 @@ mod tests {
         let field = json!({ "columnName": "title" });
         let cases: Vec<(&str, Value, Vec<Topic>)> = vec![
             ("app.version", Value::Null, vec![]),
+            ("app.collection", Value::Null, vec![]),
+            ("collection.scan_progress", Value::Null, vec![]),
             ("source.list", Value::Null, vec![]),
             ("folder.list", Value::Null, vec![]),
             ("preset.list", Value::Null, vec![]),
@@ -3793,6 +3847,7 @@ mod tests {
                 vec![Settings],
             ),
             ("collection.rescan", Value::Null, vec![]),
+            ("collection.scan", Value::Null, vec![]),
             (
                 "album.find_cover",
                 json!({ "albumId": ALBUM, "folder": true, "trackMetadata": true }),

@@ -201,7 +201,7 @@ A test-scoped Playwright fixture, automatic for every test:
 
 1. Copy `target/e2e/template/radiocrate.db` into the test's run directory.
 2. Spawn the server:
-   `radiocrate serve target/e2e/collection --db-dir <run dir> --no-scan --port <4300 + parallelIndex> --fixed-now <instant>`,
+   `radiocrate serve target/e2e/collection --db-dir <run dir> --port <4300 + parallelIndex> --fixed-now <instant>`,
    with `TZ=UTC`.
 3. Wait for its `listening` log line, with a timeout that prints the captured
    stderr.

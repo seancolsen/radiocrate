@@ -55,9 +55,9 @@ Compile and run the standalone API server (the `backend` crate's
 never rebuild it while working on the UI — leave it running.
 
 ```sh
-# From the repo root. Point it at any collection of audio files.
-# --no-scan skips the startup collection scan for a faster boot.
-cargo run -p backend -- serve /path/to/your/collection --no-scan
+# From the repo root. Point it at any collection of audio files. A collection
+# never scanned opens the UI to the onboarding page, which scans it.
+cargo run -p backend -- serve /path/to/your/collection
 # → 2026-09-11T09:12:33.481-04:00 INFO  backend::server: listening addr="0.0.0.0:3000"
 ```
 
@@ -69,7 +69,7 @@ Use a release build if you want realistic query performance (debug DuckDB is
 
 ```sh
 cargo build --release -p backend
-./target/release/radiocrate-server serve /path/to/your/collection --no-scan
+./target/release/radiocrate-server serve /path/to/your/collection
 ```
 
 ### 2. Start the Vite dev server (terminal 2)

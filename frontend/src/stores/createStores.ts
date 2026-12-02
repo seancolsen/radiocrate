@@ -123,6 +123,10 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     : null;
   if (live && document.visibilityState === "visible") live.show();
 
+  // Whether to show the app or the onboarding page: at once, without waiting
+  // for the change stream, since nothing shows until it's answered.
+  void app.actions.loadCollection();
+
   // Boot loads.
   const boot = () => {
     void app.actions.loadSources();

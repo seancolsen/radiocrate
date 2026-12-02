@@ -69,10 +69,6 @@ struct ServeArgs {
     #[command(flatten)]
     collection: CollectionArgs,
 
-    /// Start without running a full collection scan
-    #[arg(long)]
-    no_scan: bool,
-
     /// Port to listen on
     #[arg(short, long, default_value_t = 3000)]
     port: u16,
@@ -220,12 +216,10 @@ async fn static_handler(uri: Uri) -> Response {
 /// Serves the API and the embedded frontend for a collection.
 async fn serve(args: ServeArgs) -> Result<(), Box<dyn std::error::Error>> {
     let (collection_path, db_dir, conn) = open_collection(&args.collection)?;
-    // Before the scan, which can take a while: a server that can't start fails
-    // the launch at once, and clients can read during it.
+    // The server doesn't scan as it starts: a new collection's first scan is
+    // started from the onboarding page, and later ones from the Settings menu
+    // (or `radiocrate scan`).
     args.duckdb_server.start_if_enabled(&conn)?;
-    if !args.no_scan {
-        scanner::scan(collection_path, &db_dir, &conn)?;
-    }
     let state = server::app_state(
         conn,
         collection_path.to_path_buf(),
@@ -260,7 +254,12 @@ async fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     match command {
         Command::Scan(args) => {
             let (collection_path, db_dir, conn) = open_collection(&args.collection)?;
-            scanner::scan(collection_path, &db_dir, &conn)?;
+            scanner::scan(
+                collection_path,
+                &db_dir,
+                &conn,
+                &scanner::ScanProgress::default(),
+            )?;
         }
         Command::Serve(args) => serve(args).await?,
     }

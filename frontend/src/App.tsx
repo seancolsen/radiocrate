@@ -35,6 +35,7 @@ import DeleteConfirmModal from "./components/DeleteConfirmModal";
 import RecordDeleteModal from "./components/RecordDeleteModal";
 import ExportDataModal from "./components/ExportDataModal";
 import TimelineManager from "./components/TimelineManager";
+import Onboarding from "./components/Onboarding";
 
 /** One tab's page: the one its kind calls for. The one place tab kinds fan out
  * into pages — every other tab surface (the bar, the explorer's "Opened" list,
@@ -232,7 +233,24 @@ function Main(props: { nowPlaying: boolean }): JSX.Element {
   );
 }
 
+/** The app, or the onboarding page while the server's collection has never
+ * been scanned (`stores/app/onboarding.ts`). Nothing shows until the server
+ * has said which. */
 export default function App(): JSX.Element {
+  const onboarding = useApp((s) => s.onboarding);
+  const collection = useApp((s) => s.collection);
+  if (onboarding === "unknown") {
+    return <div className="bg-panel fixed inset-0" />;
+  }
+  if (onboarding === "onboarding" && collection) {
+    return <Onboarding collection={collection} />;
+  }
+  return <AppShell />;
+}
+
+/** The app itself: the explorer, the tabs, the now-playing bar and the
+ * overlays they raise. */
+function AppShell(): JSX.Element {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const explorerWidth = useApp((s) => s.explorerWidth);
   const noTabs = useApp((s) => s.tabs.length === 0);

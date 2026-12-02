@@ -112,7 +112,6 @@ async function spawnServer(
       collection,
       "--db-dir",
       dbDir,
-      "--no-scan",
       "--port",
       String(port),
       "--fixed-now",

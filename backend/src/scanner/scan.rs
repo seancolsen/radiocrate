@@ -6,26 +6,66 @@ use duckdb::Connection;
 use crate::attachments::AttachmentStore;
 use tracing::info;
 
+use api_schema::ScanPhase;
+
 use super::album_covers;
 use super::classify;
 use super::prepare;
+use super::progress::{ScanProgress, ScanSummary};
 use super::staging;
+
+/// The setting (`settings.settings`) that turns off looking for new albums' covers when it's
+/// [`SKIP_ALBUM_COVERS`]: the onboarding page's "Find album covers", unchecked, writes it. Its
+/// default, with no row, is to look. The frontend's catalogue of settings has it too
+/// (`frontend/src/state/settings.ts`).
+pub const SCAN_ALBUM_COVERS_KEY: &str = "scan_album_covers";
+pub const SKIP_ALBUM_COVERS: &str = "skip";
+
+/// Whether a scan looks for new albums' covers, by [`SCAN_ALBUM_COVERS_KEY`].
+fn finds_covers(conn: &Connection) -> Result<bool, duckdb::Error> {
+    let skipped: bool = conn.query_row(
+        "SELECT count(*) > 0 FROM settings.settings WHERE \"key\" = ? AND \"value\" = ?",
+        [SCAN_ALBUM_COVERS_KEY, SKIP_ALBUM_COVERS],
+        |row| row.get(0),
+    )?;
+    Ok(!skipped)
+}
 
 /// Scans the collection at `collection_path` into `conn`'s database, which is kept in `db_dir`.
 /// Nothing in `db_dir` is scanned, when it's within the collection (as `.radiocrate` is). New
-/// albums' covers are stored with the database's attachments, in `db_dir`.
+/// albums' covers are stored with the database's attachments, in `db_dir`, unless the user has
+/// turned that off ([`SCAN_ALBUM_COVERS_KEY`]). A completed scan stamps `app.last_scan`.
+///
+/// Reports how far along it is to `progress`, from start to finish (see [`ScanProgress`]).
 pub fn scan(
     collection_path: &Path,
     db_dir: &Path,
     conn: &Connection,
-) -> Result<(), Box<dyn std::error::Error>> {
+    progress: &ScanProgress,
+) -> Result<ScanSummary, Box<dyn std::error::Error>> {
+    let outcome = scan_reporting(collection_path, db_dir, conn, progress);
+    progress.finish(match &outcome {
+        Ok(summary) => Ok(*summary),
+        Err(e) => Err(e.to_string()),
+    });
+    outcome
+}
+
+fn scan_reporting(
+    collection_path: &Path,
+    db_dir: &Path,
+    conn: &Connection,
+    progress: &ScanProgress,
+) -> Result<ScanSummary, Box<dyn std::error::Error>> {
     let started = Instant::now();
-    info!(collection = %collection_path.display(), "scan started");
+    let covers = finds_covers(conn)?;
+    progress.start(covers);
+    info!(collection = %collection_path.display(), covers, "scan started");
 
     let existing_artists = staging::load_existing_artists(conn)?;
     let existing_files = staging::load_existing_files(conn)?;
 
-    let mut results = classify::classify_all(collection_path, db_dir, &existing_files);
+    let mut results = classify::classify_all(collection_path, db_dir, &existing_files, progress);
 
     info!(
         skipped = results.skipped.len(),
@@ -38,20 +78,37 @@ pub fn scan(
     classify::resolve_conflicts(&mut results);
 
     let mut staging_data = prepare::prepare_staging_data(&results, &existing_artists);
-    let canonical_root =
-        std::fs::canonicalize(collection_path).unwrap_or_else(|_| collection_path.to_path_buf());
-    // Only `put`, which doesn't care about the upload limit.
-    let attachments = AttachmentStore::new(db_dir, 0);
-    album_covers::find_covers(&canonical_root, &attachments, &mut staging_data);
+    if covers {
+        progress.phase(ScanPhase::Covers, Some(staging_data.albums.len() as u64));
+        let canonical_root = std::fs::canonicalize(collection_path)
+            .unwrap_or_else(|_| collection_path.to_path_buf());
+        // Only `put`, which doesn't care about the upload limit.
+        let attachments = AttachmentStore::new(db_dir, 0);
+        album_covers::find_covers(&canonical_root, &attachments, &mut staging_data, progress);
+    }
 
+    progress.phase(ScanPhase::Saving, None);
     staging::create_staging_tables(conn)?;
     staging::insert_staging_data(conn, &staging_data)?;
     staging::execute_batch(conn)?;
     staging::drop_staging_tables(conn)?;
     conn.execute_batch("CHECKPOINT;")?;
 
-    info!(elapsed_ms = started.elapsed().as_millis(), "scan complete");
-    Ok(())
+    let summary = ScanSummary {
+        files: (results.skipped.len()
+            + results.moved.len()
+            + results.modified.len()
+            + results.new_files.len()) as u64,
+        new_tracks: staging_data.tracks.len() as u64,
+        new_albums: staging_data.albums.len() as u64,
+    };
+    info!(
+        elapsed_ms = started.elapsed().as_millis(),
+        new_tracks = summary.new_tracks,
+        new_albums = summary.new_albums,
+        "scan complete"
+    );
+    Ok(summary)
 }
 
 #[cfg(test)]
@@ -62,6 +119,7 @@ mod tests {
     use image::{DynamicImage, RgbImage};
 
     use super::scan;
+    use crate::scanner::ScanProgress;
 
     /// A collection and its database directory, removed when dropped.
     struct Library {
@@ -162,7 +220,13 @@ mod tests {
         let clock = crate::clock::ClockArgs::default();
         let conn = crate::db::get_db(&library.db_dir, &clock).unwrap();
 
-        scan(&library.collection, &library.db_dir, &conn).unwrap();
+        scan(
+            &library.collection,
+            &library.db_dir,
+            &conn,
+            &ScanProgress::default(),
+        )
+        .unwrap();
 
         let png = || "image/png".to_string();
         assert_eq!(
@@ -196,7 +260,13 @@ mod tests {
         }
 
         // A rescan makes no albums, so it finds no covers.
-        scan(&library.collection, &library.db_dir, &conn).unwrap();
+        scan(
+            &library.collection,
+            &library.db_dir,
+            &conn,
+            &ScanProgress::default(),
+        )
+        .unwrap();
         assert_eq!(covers(&conn).len(), 5);
     }
 
@@ -208,7 +278,13 @@ mod tests {
         let clock = crate::clock::ClockArgs::default();
         let conn = crate::db::get_db(&library.db_dir, &clock).unwrap();
 
-        scan(&library.collection, &library.db_dir, &conn).unwrap();
+        scan(
+            &library.collection,
+            &library.db_dir,
+            &conn,
+            &ScanProgress::default(),
+        )
+        .unwrap();
 
         let (albums, covers, attachments): (i64, i64, i64) = conn
             .query_row(
@@ -220,5 +296,30 @@ mod tests {
             )
             .unwrap();
         assert_eq!((albums, covers, attachments), (2, 1, 1));
+    }
+
+    #[test]
+    fn a_scan_finds_no_covers_when_the_user_has_turned_that_off() {
+        let library = Library::new();
+        library.track("picture.flac", "Folder/01.flac");
+        library.picture("Folder/cover.jpg", 400);
+        let clock = crate::clock::ClockArgs::default();
+        let conn = crate::db::get_db(&library.db_dir, &clock).unwrap();
+        conn.execute(
+            "INSERT INTO settings.settings VALUES (?, ?)",
+            [super::SCAN_ALBUM_COVERS_KEY, super::SKIP_ALBUM_COVERS],
+        )
+        .unwrap();
+        assert!(!crate::db::has_been_scanned(&conn).unwrap());
+
+        let progress = ScanProgress::default();
+        let summary = scan(&library.collection, &library.db_dir, &conn, &progress).unwrap();
+
+        assert_eq!((summary.new_tracks, summary.new_albums), (1, 1));
+        assert_eq!(covers(&conn), vec![("Folder".to_string(), None)]);
+        let reported = progress.snapshot();
+        assert!(!reported.covers);
+        assert_eq!(reported.phase, Some(api_schema::ScanPhase::Saving));
+        assert!(crate::db::has_been_scanned(&conn).unwrap());
     }
 }

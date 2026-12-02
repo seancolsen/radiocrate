@@ -26,8 +26,10 @@ function filterInput(page: Page) {
 }
 
 /** Scans the shared collection into the empty library, then logs one play of
- * each track at the given civil times. */
+ * each track at the given civil times. The page, which opened on the
+ * onboarding page of a library not yet scanned, is reloaded into the app. */
 async function arrangePlays(
+  app: App,
   api: Api,
   db: Db,
   plays: Record<string, string>,
@@ -48,6 +50,7 @@ async function arrangePlays(
       values: { track: row.id, timestamp: plays[String(row.title)] },
     })),
   });
+  await app.reload();
 }
 
 /** Types `filter` into the active page's Filter input. */
@@ -94,7 +97,7 @@ for (const c of CASES) {
       api,
       db,
     }) => {
-      await arrangePlays(api, db, {
+      await arrangePlays(app, api, db, {
         Dreams: HALF_HOUR_AGO,
         Money: THREE_HOURS_AGO,
       });
@@ -142,7 +145,7 @@ test.describe("a browser in America/New_York, a server in UTC", () => {
     db,
   }) => {
     // The re-scan stamps `file.added` with the server's `now()`: 12:00 UTC.
-    await arrangePlays(api, db, { Dreams: HALF_HOUR_AGO });
+    await arrangePlays(app, api, db, { Dreams: HALF_HOUR_AGO });
     expect(
       await db.value(
         "select strftime(min(added), '%Y-%m-%d %H:%M:%S') from file",

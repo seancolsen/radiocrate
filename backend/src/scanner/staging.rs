@@ -246,6 +246,9 @@ FROM staging_moved sm WHERE file.id = sm.id;
 UPDATE file SET hash = sm.hash, size = sm.size, duration = to_seconds(sm.duration), mtime = sm.mtime
 FROM staging_modified sm WHERE file.id = sm.id;
 
+DELETE FROM app.last_scan;
+INSERT INTO app.last_scan (last_scan) VALUES (CAST(now() AS TIMESTAMP));
+
 COMMIT;
 ";
 

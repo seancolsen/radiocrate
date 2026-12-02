@@ -88,6 +88,10 @@ function rpcResult(method: string, params: unknown): unknown {
     // this checkout happens to be would rewrite its baseline on every commit.
     case "app.version":
       return STUB_VERSION;
+    // A collection that has been scanned, so the app shows rather than the
+    // onboarding page. The onboarding stories set their state themselves.
+    case "app.collection":
+      return { path: "/music", dbDir: "/music/.radiocrate", scanned: true };
     case "dml": {
       if (dmlError !== null) throw new Error(dmlError);
       return echoDml((params as { operations: DmlOp[] }).operations);

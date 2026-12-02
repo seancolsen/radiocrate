@@ -7,6 +7,7 @@ use rayon::prelude::*;
 use uuid::Uuid;
 
 use super::metadata::{extension_to_format, get_duration, get_track_metadata};
+use super::progress::ScanProgress;
 use super::types::{
     ExistingFiles, FileClassification, ModifiedEntry, MovedEntry, NewFileData, ScanResults,
 };
@@ -25,8 +26,14 @@ pub(crate) fn is_audio_file(path: &Path) -> bool {
 /// database directory, when it's inside the collection. That holds the
 /// attachments the user uploaded (an uploaded FLAC isn't part of the
 /// collection) and the database's extensions, none of them the collection's.
-pub fn get_audio_files(dir: &Path, skip: &Path) -> Vec<PathBuf> {
+/// Each file found advances `progress`.
+pub fn get_audio_files(dir: &Path, skip: &Path, progress: &ScanProgress) -> Vec<PathBuf> {
     let mut files = Vec::new();
+    collect_audio_files(dir, skip, progress, &mut files);
+    files
+}
+
+fn collect_audio_files(dir: &Path, skip: &Path, progress: &ScanProgress, files: &mut Vec<PathBuf>) {
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -34,13 +41,13 @@ pub fn get_audio_files(dir: &Path, skip: &Path) -> Vec<PathBuf> {
                 continue;
             }
             if path.is_dir() {
-                files.extend(get_audio_files(&path, skip));
+                collect_audio_files(&path, skip, progress, files);
             } else if path.is_file() && is_audio_file(&path) {
+                progress.advance();
                 files.push(path);
             }
         }
     }
-    files
 }
 
 /// Returns a normalized path string relative to `collection_root`, prefixed with `./`.
@@ -223,21 +230,32 @@ pub fn resolve_conflicts(results: &mut ScanResults) {
 }
 
 /// Discover audio files and classify them in parallel against existing DB state. Nothing under
-/// `db_dir`, the database directory, is taken for the collection's.
+/// `db_dir`, the database directory, is taken for the collection's. Reports the finding and the
+/// reading to `progress`.
 pub fn classify_all(
     collection_path: &Path,
     db_dir: &Path,
     existing: &ExistingFiles,
+    progress: &ScanProgress,
 ) -> ScanResults {
     let canonical_root =
         fs::canonicalize(collection_path).unwrap_or_else(|_| collection_path.to_path_buf());
     let canonical_db_dir = fs::canonicalize(db_dir).unwrap_or_else(|_| db_dir.to_path_buf());
     // Walked from the canonical root, so that its paths compare with the database directory's.
-    let audio_files = get_audio_files(&canonical_root, &canonical_db_dir);
+    let audio_files = get_audio_files(&canonical_root, &canonical_db_dir, progress);
+    progress.found(audio_files.len() as u64);
 
+    progress.phase(
+        api_schema::ScanPhase::Reading,
+        Some(audio_files.len() as u64),
+    );
     let classifications: Vec<FileClassification> = audio_files
         .par_iter()
-        .filter_map(|path| classify_file(path, existing, &canonical_root))
+        .filter_map(|path| {
+            let classified = classify_file(path, existing, &canonical_root);
+            progress.advance();
+            classified
+        })
         .collect();
 
     aggregate(classifications)
@@ -329,7 +347,12 @@ mod tests {
         )
         .unwrap();
 
-        let results = classify_all(&collection.0, &collection.path(".radiocrate"), &existing);
+        let results = classify_all(
+            &collection.0,
+            &collection.path(".radiocrate"),
+            &existing,
+            &ScanProgress::default(),
+        );
 
         assert!(results.moved.is_empty(), "the copy was taken for a move");
         assert_eq!(results.skipped, vec!["./Album/01.wav".to_string()]);
@@ -350,6 +373,7 @@ mod tests {
             &collection.0,
             &collection.path(".radiocrate"),
             &ExistingFiles::default(),
+            &ScanProgress::default(),
         );
 
         let new: Vec<&str> = results.new_files.iter().map(|f| f.path.as_str()).collect();
@@ -369,7 +393,12 @@ mod tests {
         )
         .unwrap();
 
-        let results = classify_all(&collection.0, &collection.path(".radiocrate"), &existing);
+        let results = classify_all(
+            &collection.0,
+            &collection.path(".radiocrate"),
+            &existing,
+            &ScanProgress::default(),
+        );
 
         assert!(results.new_files.is_empty());
         let moved: Vec<(Uuid, &str)> = results

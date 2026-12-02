@@ -78,6 +78,67 @@ export type Setting = { key: string, value: string, };
 
 export type AppVersion = { buildId: string, serverVersion: string, };
 
+export type AppCollection = { 
+/**
+ * The collection's folder, as an absolute path on the server.
+ */
+path: string, 
+/**
+ * The database directory, as an absolute path on the server: `.radiocrate`
+ * in the collection unless `--db-dir` named another.
+ */
+dbDir: string, 
+/**
+ * Whether the collection has ever been scanned (`app.last_scan` has its
+ * row). A library that hasn't is *new*: its client shows the onboarding
+ * page, which runs the first scan, instead of the app. Read once at
+ * startup, and set when a scan completes.
+ */
+scanned: boolean, };
+
+export type ScanPhase = "finding" | "reading" | "covers" | "saving";
+
+export type ScanState = "idle" | "running" | "done" | "failed";
+
+export type ScanProgress = { state: ScanState, 
+/**
+ * The phase it's in, while it runs; the last one it was in, after.
+ */
+phase: ScanPhase | null, 
+/**
+ * How much of the phase is done: files found, files read, or albums
+ * looked at (see [`ScanPhase`]).
+ */
+done: number, 
+/**
+ * How much the phase has to do, when it's known.
+ */
+total: number | null, 
+/**
+ * Whether the scan looks for new albums' covers, so has a `covers` phase.
+ */
+covers: boolean, 
+/**
+ * Milliseconds since the scan started, or that it took, once it's over.
+ */
+elapsedMs: number, 
+/**
+ * Milliseconds since the phase started.
+ */
+phaseElapsedMs: number, 
+/**
+ * The audio files the scan found, once it's found them all.
+ */
+files: number | null, 
+/**
+ * The tracks and albums it added, once it's done.
+ */
+newTracks: number | null, newAlbums: number | null, 
+/**
+ * Why it failed, when it did.
+ */
+error: string | null, };
+
 export type QueryDeleteParams = { id: string, };
 
 export type SourceRecordPlayParams = { id: string, lastPlay: number, };
