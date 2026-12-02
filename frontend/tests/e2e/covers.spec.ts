@@ -142,7 +142,7 @@ test("Find cover art puts back covers from a folder and from tracks", async ({
     });
   });
 
-  await test.step("choose three albums and search both channels", async () => {
+  await test.step("choose three albums: the one with a cover is left out", async () => {
     await openAlbums(app);
     await (await app.grid.row(titles[0])).click();
     for (const title of titles.slice(1)) {
@@ -152,15 +152,39 @@ test("Find cover art puts back covers from a folder and from tracks", async ({
     await page.getByRole("menuitem", { name: "Find cover art…" }).click();
     await expect(dialog(page).getByText("3 albums")).toBeVisible();
     await expect(
+      dialog(page).getByRole("checkbox", { name: "Re-fetch covers" }),
+    ).not.toBeChecked();
+    await expect(
       dialog(page).getByRole("checkbox", { name: "Folder" }),
     ).toBeChecked();
     await expect(
       dialog(page).getByRole("checkbox", { name: "Track metadata" }),
     ).toBeChecked();
+    const albums = dialog(page).getByRole("list", { name: "Albums" });
+    await expect(albums.getByRole("listitem")).toHaveCount(2);
+    await expect(albums).not.toContainText("Thriller");
     await look(page, "choosing");
+  });
+
+  await test.step("re-fetching lists it too, with the cover it has", async () => {
+    await dialog(page).getByText("Re-fetch covers", { exact: true }).click();
+    const albums = dialog(page).getByRole("list", { name: "Albums" });
+    await expect(albums.getByRole("listitem")).toHaveCount(3);
+    const thriller = albums
+      .getByRole("listitem")
+      .filter({ hasText: "Thriller" });
+    await expect(thriller.locator("img")).toHaveAttribute(
+      "src",
+      /\/api\/attachments\/\w+\/thumbnail/,
+    );
+    await dialog(page).getByText("Re-fetch covers", { exact: true }).click();
+    await expect(albums.getByRole("listitem")).toHaveCount(2);
+  });
+
+  await test.step("search both channels", async () => {
     await dialog(page).getByRole("button", { name: "Search" }).click();
     await expect(dialog(page).getByRole("status")).toHaveText(
-      "Found 3 of 3 covers",
+      "Found 2 of 2 covers",
     );
     const albums = dialog(page).getByRole("list", { name: "Albums" });
     const status = (title: string) =>
@@ -169,7 +193,6 @@ test("Find cover art puts back covers from a folder and from tracks", async ({
     await expect(status("The Velvet Underground & Nico")).toContainText(
       "Found in folder",
     );
-    await expect(status("Thriller")).toContainText("Already its cover");
     await look(page, "done");
   });
 
@@ -179,20 +202,76 @@ test("Find cover art puts back covers from a folder and from tracks", async ({
     await expect(dialog(page)).toBeHidden();
   });
 
-  await test.step("the folder alone has nothing for an album whose cover is in its tracks", async () => {
+  await test.step("an album that has a cover has nothing to search, unless it's re-fetched", async () => {
     await (await app.grid.row("Rumours")).click();
     await (await app.grid.row("Rumours")).openMenu();
     await page.getByRole("menuitem", { name: "Find cover art…" }).click();
-    await dialog(page).getByText("Track metadata", { exact: true }).click();
     await expect(
-      dialog(page).getByRole("checkbox", { name: "Track metadata" }),
-    ).not.toBeChecked();
-    await dialog(page).getByRole("button", { name: "Search" }).click();
+      dialog(page).getByText("The album already has cover art."),
+    ).toBeVisible();
+    const search = dialog(page).getByRole("button", { name: "Search" });
+    await expect(search).toBeDisabled();
+    await dialog(page).getByText("Re-fetch covers", { exact: true }).click();
+    await expect(search).toBeEnabled();
+    // The folder alone has nothing for an album whose cover is in its tracks.
+    await dialog(page).getByText("Track metadata", { exact: true }).click();
+    await search.click();
     await expect(dialog(page).getByRole("status")).toHaveText(
       "Found 0 of 1 cover",
     );
     await expect(dialog(page).getByText("Not found")).toBeVisible();
     // The album keeps the cover it has.
     expect(await covers(db)).toEqual(scanned);
+    await page.keyboard.press("Escape");
+  });
+});
+
+test("an album's cover field finds its cover, and the editor shows it", async ({
+  app,
+  page,
+  api,
+  db,
+}) => {
+  await test.step("arrange: Rumours without its cover", async () => {
+    const id = String(
+      await db.value(`SELECT id::VARCHAR FROM album WHERE title = 'Rumours'`),
+    );
+    await api.rpc("dml", {
+      operations: [
+        {
+          operation: "update",
+          id: "clear",
+          table: "album",
+          where: { id },
+          values: { cover: null },
+        },
+      ],
+    });
+  });
+
+  const editor = page.getByRole("complementary", { name: /^Edit / });
+  const cover = editor.locator("[data-field-row]").filter({ hasText: "cover" });
+
+  await test.step("open Rumours in the record editor", async () => {
+    await openAlbums(app);
+    await (await app.grid.row("Rumours")).openMenu();
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    await expect(editor.getByRole("heading")).toHaveText("Edit album");
+    await expect(cover.getByText("No attachment")).toBeVisible();
+  });
+
+  await test.step("find it from the field, and the editor reads it again", async () => {
+    await cover.getByRole("button", { name: "Find cover art…" }).click();
+    await expect(dialog(page).getByText("1 album")).toBeVisible();
+    await dialog(page).getByRole("button", { name: "Search" }).click();
+    await expect(dialog(page).getByRole("status")).toHaveText(
+      "Found 1 of 1 cover",
+    );
+    // Read again while the dialog still says how it went.
+    await expect(cover.getByText("JPEG image", { exact: true })).toBeVisible();
+    await look(page, "found");
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeHidden();
+    await expect(editor.getByRole("button", { name: "Save" })).toBeHidden();
   });
 });

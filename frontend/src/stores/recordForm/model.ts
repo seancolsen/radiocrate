@@ -333,6 +333,11 @@ export interface RecordFormActions {
    * changes keeps them, and what it shows, and marks itself changed
    * (`changedElsewhere`): its Refresh, or its next save, brings it up to date.
    * So does a change from another device, whatever the form holds. */
+  /** Tells the form that records of `tables` were written from outside it
+   * ("Find cover art" giving albums covers). A form showing a record of one,
+   * with nothing unsaved in it, reads its records again, as its Refresh does;
+   * one with unsaved changes is left as it is. */
+  refreshTables: (tables: ReadonlySet<string>) => void;
   syncSchema: (
     tables: readonly SchemaTable[],
     schemaJson: string,
@@ -2796,6 +2801,15 @@ export function createRecordForm(opts: RecordFormOptions): RecordFormModel {
         computedRefresh = undefined;
         reloadComputed();
       }, EMBED_REFRESH_DEBOUNCE_MS);
+    },
+    refreshTables: (tables) => {
+      if (!started) return;
+      const state = get();
+      if (state.saving || selectFormModified(state)) return;
+      const shows = Object.values(state.records).some(
+        (node) => !node.isNew && tables.has(node.table),
+      );
+      if (shows) model.reset();
     },
     syncSchema: (tables, schemaJson, change) => {
       if (schemaJson === schema.json) return;

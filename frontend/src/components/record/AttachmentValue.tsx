@@ -4,6 +4,7 @@ import {
   type DragEvent,
   type JSX,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import type { AttachmentRow } from "api-client";
 import { Icons, type IconComponent } from "../../icons";
@@ -100,6 +101,10 @@ export default function AttachmentValue(props: {
   /** How many different attachments the records hold, while `VARIED`. */
   distinct: number;
   onContextMenu: (e: MouseEvent<HTMLElement>) => void;
+  /** The triggers of the record actions the field offers (`FieldActions`):
+   * among the held attachment's own buttons, or after an empty field's
+   * "Upload…". */
+  actions?: ReactNode;
 }): JSX.Element | null {
   const { model, recordId, field, value } = props;
   const itemId = fieldItemId(recordId, field.key);
@@ -161,9 +166,12 @@ export default function AttachmentValue(props: {
     );
   } else if (value === VARIED) {
     body = (
-      <span className="control text-ink-weak cursor-default italic">
-        {props.distinct} different attachments
-      </span>
+      <>
+        <span className="control text-ink-weak cursor-default italic">
+          {props.distinct} different attachments
+        </span>
+        {props.actions}
+      </>
     );
   } else if (value === null || value === "") {
     body = (
@@ -181,6 +189,7 @@ export default function AttachmentValue(props: {
           <Icons.Upload className="size-3.5" />
           Upload…
         </button>
+        {props.actions}
       </>
     );
   } else {
@@ -191,6 +200,7 @@ export default function AttachmentValue(props: {
         field={field}
         id={value}
         onReplace={choose}
+        actions={props.actions}
       />
     );
   }
@@ -229,6 +239,7 @@ function HeldAttachment(props: {
   field: AttachmentField;
   id: string;
   onReplace: () => void;
+  actions?: ReactNode;
 }): JSX.Element {
   const { model, recordId, field, id } = props;
   const attachment = useFormState(model, (s) => selectAttachment(s, id));
@@ -285,6 +296,7 @@ function HeldAttachment(props: {
           Attachment missing
         </span>
         {replace}
+        {props.actions}
         {remove}
       </>
     );
@@ -312,6 +324,7 @@ function HeldAttachment(props: {
         </span>
         {download}
         {replace}
+        {props.actions}
         {remove}
       </>
     );
@@ -400,6 +413,7 @@ function HeldAttachment(props: {
           )}
           {download}
           {replace}
+          {props.actions}
           {remove}
         </span>
       </span>

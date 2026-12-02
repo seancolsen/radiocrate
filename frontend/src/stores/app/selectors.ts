@@ -6,7 +6,11 @@ import type {
   Source,
   SourceKind,
 } from "api-client";
-import { settingValue, type SettingKey } from "../../state/settings";
+import {
+  NOW_PLAYING_COVER_HIDDEN,
+  settingValue,
+  type SettingKey,
+} from "../../state/settings";
 import {
   defsEqual,
   definitionFromStored,
@@ -805,6 +809,11 @@ export const selectPresetsReady = (s: AppState): boolean =>
 /** A setting's value in force: the user's customization, or its default. */
 export const selectSettingValue = (s: AppState, key: SettingKey): string =>
   settingValue(s.settingOverrides, key);
+
+/** Whether the now-playing bar shows the album cover: unless the user has
+ * hidden it, from the cover's menu. */
+export const selectNowPlayingCoverShown = (s: AppState): boolean =>
+  selectSettingValue(s, "now_playing_album_cover") !== NOW_PLAYING_COVER_HIDDEN;
 
 /** The user's Querydown prelude: the `querydown_prelude` setting, which its
  * editor on the Data structure page edits. */

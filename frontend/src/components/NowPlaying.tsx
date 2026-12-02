@@ -1,11 +1,24 @@
-import { useState, type JSX, type PointerEvent } from "react";
+import { useMemo, useState, type JSX, type PointerEvent } from "react";
+import type { AttachmentRow } from "api-client";
+import { loadAttachments } from "../api/attachment";
 import type { LoadedRange } from "../audio/engine";
 import { Icons } from "../icons";
-import { thumbnailRungFor, thumbnailUrl } from "../query/attachments";
+import {
+  contentUrl,
+  downloadName,
+  thumbnailRungFor,
+  thumbnailUrl,
+} from "../query/attachments";
 import { formatSeconds } from "../query/format";
+import { listActions } from "../record/actions";
+import { NOW_PLAYING_COVER_HIDDEN } from "../state/settings";
+import { selectNowPlayingCoverShown, type CurrentTrack } from "../stores/app";
 import { useApp, useAppActions } from "../stores/react";
+import AttachmentLightbox from "./record/AttachmentLightbox";
+import RecordActionItems from "./RecordActionItems";
+import { ContextMenu } from "./ui/ContextMenu";
 import IconButton from "./ui/IconButton";
-import { Menu } from "./ui/Menu";
+import { Menu, MenuItem } from "./ui/Menu";
 import { useTooltip } from "./ui/Tooltip";
 import { cx } from "./ui/cx";
 import PlaybackActionsMenu from "./PlaybackActionsMenu";
@@ -207,37 +220,147 @@ const COVER_SIZE = 40;
 
 /** The playing track's album cover, at the bar's far left, or a placeholder
  * of the same size when the album has none (or its thumbnail can't be made),
- * so that the play button never moves. */
-function AlbumCover(props: { id: string | null }): JSX.Element {
+ * so that the play button never moves. A click on a cover enlarges it, in the
+ * lightbox; a right-click (or a touch-and-hold) raises its menu. */
+function AlbumCover(props: {
+  id: string | null;
+  album: CurrentTrack["album"];
+  /** The tab the track was played from, which an action is taken from. */
+  tabId: string | null;
+}): JSX.Element {
   // The cover whose thumbnail failed, so a new one is tried again.
   const [failedId, setFailedId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // The cover being viewed, once its record has been read for the lightbox.
+  const [viewing, setViewing] = useState<AttachmentRow | null>(null);
   const shown = props.id !== null && props.id !== failedId ? props.id : null;
+  // What the lightbox calls it, and the name it downloads under, as the
+  // album's `cover` field would.
+  const coverName = downloadName(props.album?.title ?? "Album", "cover");
+
+  const view = () => {
+    if (shown === null) return;
+    loadAttachments([shown]).then(
+      (rows) => {
+        const row = rows.get(shown);
+        if (row) setViewing(row);
+      },
+      (err: unknown) => console.error("cover read failed", err),
+    );
+  };
+
   return (
-    <div
-      data-testid="now-playing-cover"
-      className="bg-edge/40 text-ink-weak flex size-10 shrink-0 items-center justify-center overflow-hidden rounded"
-    >
-      {shown !== null ? (
-        <img
-          // A new element per cover: the old picture never lingers while the
-          // new one loads.
-          key={shown}
-          src={thumbnailUrl(
-            shown,
-            thumbnailRungFor(COVER_SIZE, "cover", window.devicePixelRatio),
-          )}
-          alt="Album cover"
-          className="size-full object-cover"
-          onError={() => setFailedId(shown)}
-        />
-      ) : (
-        <Icons.Album aria-hidden className="size-6 opacity-60" />
+    <>
+      <div
+        data-testid="now-playing-cover"
+        className={cx(
+          "bg-edge/40 text-ink-weak flex size-10 shrink-0 items-center justify-center overflow-hidden rounded select-none [-webkit-touch-callout:none]",
+          shown !== null && "cursor-zoom-in",
+        )}
+        onClick={view}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+      >
+        {shown !== null ? (
+          <img
+            // A new element per cover: the old picture never lingers while the
+            // new one loads.
+            key={shown}
+            src={thumbnailUrl(
+              shown,
+              thumbnailRungFor(COVER_SIZE, "cover", window.devicePixelRatio),
+            )}
+            alt="Album cover"
+            draggable={false}
+            className="size-full object-cover"
+            onError={() => setFailedId(shown)}
+          />
+        ) : (
+          <Icons.Album aria-hidden className="size-6 opacity-60" />
+        )}
+      </div>
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+          <AlbumCoverMenu
+            shown={shown !== null}
+            album={props.album}
+            tabId={props.tabId}
+            onView={view}
+          />
+        </ContextMenu>
       )}
-    </div>
+      {viewing && (
+        <AttachmentLightbox
+          attachment={viewing}
+          downloadHref={contentUrl(viewing.id, coverName)}
+          title={coverName}
+          onClose={() => setViewing(null)}
+        />
+      )}
+    </>
   );
 }
 
-/** The now-playing bar: the album's cover at the far left, then a round
+/** The album cover's menu: enlarge it, when there's one to show; find one,
+ * when there isn't — the actions an album's `cover` field offers
+ * (`record/actions.ts`); and hide covers from the bar, which the bar's actions
+ * menu undoes ("Show album cover"). */
+function AlbumCoverMenu(props: {
+  shown: boolean;
+  album: CurrentTrack["album"];
+  tabId: string | null;
+  onView: () => void;
+}): JSX.Element {
+  const { saveSetting } = useAppActions();
+  const { album } = props;
+  const listing = useMemo(
+    () =>
+      listActions({
+        tabId: props.tabId ?? "",
+        place: "field",
+        field: "cover",
+        groups:
+          !props.shown && album
+            ? [
+                {
+                  table: "album",
+                  records: [
+                    {
+                      table: "album",
+                      key: [{ column: "id", value: album.id }],
+                    },
+                  ],
+                },
+              ]
+            : [],
+      }),
+    [props.tabId, props.shown, album],
+  );
+  return (
+    <>
+      {props.shown && (
+        <MenuItem
+          icon={Icons.ViewAttachment}
+          label="View album cover"
+          onClick={props.onView}
+        />
+      )}
+      <RecordActionItems listing={listing} />
+      <MenuItem
+        icon={Icons.Hide}
+        label="Hide album cover"
+        onClick={() =>
+          saveSetting("now_playing_album_cover", NOW_PLAYING_COVER_HIDDEN)
+        }
+      />
+    </>
+  );
+}
+
+/** The now-playing bar: the album's cover at the far left (unless the user
+ * has hidden covers there), then a round
  * play/pause button; beside it the
  * track's title and artists over the seek timeline (or, when the track
  * couldn't be played, why not), with Next and the overflow menu at the right
@@ -250,6 +373,7 @@ export default function NowPlaying(): JSX.Element | null {
   const error = useApp((s) => s.playback.error);
   const hasNext = useApp((s) => s.playback.hasNext);
   const managingTimeline = useApp((s) => s.timeline !== null);
+  const coverShown = useApp(selectNowPlayingCoverShown);
   const actions = useAppActions();
   const { triggerProps, tooltip } = useTooltip({
     // Play on a failed track loads it again.
@@ -266,7 +390,13 @@ export default function NowPlaying(): JSX.Element | null {
       data-testid="now-playing"
       className="bg-sheet border-edge flex h-[52px] shrink-0 items-center gap-3 border-t pr-2 pl-1.5"
     >
-      <AlbumCover id={track.cover} />
+      {coverShown && (
+        <AlbumCover
+          id={track.cover}
+          album={track.album}
+          tabId={track.sourceTabId}
+        />
+      )}
       <button
         type="button"
         {...triggerProps}

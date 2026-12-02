@@ -5,6 +5,7 @@ import ContextQueryRemoveModal from "./ContextQueryRemoveModal";
 import FieldRecordPicker from "./FieldRecordPicker";
 import RecordContextMenu from "./RecordContextMenu";
 import RecordNodeView from "./RecordFields";
+import { FormTab } from "./FieldActions";
 
 /** The record editor form for the records it's opened on: the whole field tree,
  * built from introspection and filled in as its data arrives. One record is the
@@ -113,7 +114,9 @@ export default function RecordForm(props: {
 
   return (
     <div ref={rootRef}>
-      <RecordNodeView model={model} recordId={ROOT_ID} />
+      <FormTab value={tabId}>
+        <RecordNodeView model={model} recordId={ROOT_ID} />
+      </FormTab>
       <RecordContextMenu model={model} tabId={tabId} />
       <FieldRecordPicker model={model} schemaJson={props.schemaJson} />
       <ContextQueryRemoveModal model={model} />

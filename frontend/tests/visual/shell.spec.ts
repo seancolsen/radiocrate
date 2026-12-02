@@ -287,6 +287,73 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
+  // The cover's context menu: enlarge it, or hide covers from the bar.
+  test(`now-playing/cover-menu - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "now-playing/cover-menu", colorScheme);
+    await page.getByTestId("now-playing-cover").click({ button: "right" });
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      "View album cover",
+      "Hide album cover",
+    ]);
+    await expect(menu).toHaveScreenshot(
+      snapshot("now-playing/cover-menu", colorScheme),
+    );
+  });
+}
+
+// Hiding the cover from its menu writes the setting, and the bar's actions
+// menu brings it back, deleting the setting again.
+test("the album cover hides from its menu, and shows from the actions menu", async ({
+  page,
+}) => {
+  await openStory(page, "now-playing/cover-menu", "light");
+  const cover = page.getByTestId("now-playing-cover");
+  const settingWrites = () =>
+    page.evaluate(() =>
+      (window.__rpcCalls ?? []).filter(
+        (c) => c.method === "setting.set" || c.method === "setting.delete",
+      ),
+    );
+  await cover.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Hide album cover" }).click();
+  await expect(cover).toHaveCount(0);
+  expect(await settingWrites()).toEqual([
+    {
+      method: "setting.set",
+      params: { key: "now_playing_album_cover", value: "hidden" },
+    },
+  ]);
+
+  await page.getByRole("button", { name: "Playback actions" }).click();
+  await page.getByRole("menuitem", { name: "Show album cover" }).click();
+  await expect(cover).toBeVisible();
+  expect((await settingWrites())[1]).toEqual({
+    method: "setting.delete",
+    params: { key: "now_playing_album_cover" },
+  });
+  await page.getByRole("button", { name: "Playback actions" }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Show album cover" }),
+  ).toHaveCount(0);
+});
+
+// With no cover to show, the menu offers to find one, for the playing track's
+// album.
+test("the cover's menu finds a missing cover", async ({ page }) => {
+  await openStory(page, "now-playing/no-cover-menu", "light");
+  await page.getByTestId("now-playing-cover").click({ button: "right" });
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
+    "Find cover art…",
+    "Hide album cover",
+  ]);
+  await page.getByRole("menuitem", { name: "Find cover art…" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Find cover art" }),
+  ).toBeVisible();
+});
+
+for (const colorScheme of SCHEMES) {
   // A track waiting on its first bytes: the spinner ring around the play
   // button, and the downloaded stretch of the timeline.
   test(`now-playing/loading - ${colorScheme}`, async ({ page }) => {

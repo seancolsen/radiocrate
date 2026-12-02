@@ -3,6 +3,7 @@ import type { RecordRef } from "../stores/app/state";
 import {
   actionCommand,
   actionLabel,
+  fieldHasActions,
   listActions,
   recordAction,
   searchActions,
@@ -183,6 +184,24 @@ describe("actions", () => {
     expect(actionLabel(find, "album", true)).toBe("Find album cover art…");
     const listing = list("results", { table: "album", records: albums });
     expect(labels(listing)[0]).toContain("Find cover art…");
+  });
+
+  it("offers an action on the fields it names, and nothing else there", () => {
+    const albums = [record("album", "a1"), record("album", "a2")];
+    const at = (field: string) =>
+      labels(
+        listActions({
+          tabId: "tab",
+          place: "field",
+          field,
+          groups: [{ table: "album", records: albums }],
+        }),
+      );
+    expect(at("cover")).toEqual([["Find cover art…"], []]);
+    expect(at("title")).toEqual([[], []]);
+    expect(fieldHasActions("album", "cover")).toBe(true);
+    expect(fieldHasActions("album", "title")).toBe(false);
+    expect(fieldHasActions("track", "cover")).toBe(false);
   });
 
   it("edits a row's records in the editor, and an embedded one on top of it", () => {

@@ -292,7 +292,9 @@ function actionGroups(set: RecordSet | null | undefined): ActionGroup[] {
  * puts them at the top of the editor (with a way back). Under a join table's
  * field, the custom actions are the records' it joins to — a credit's artist —
  * and "Edit" the join table's own. What the form offers for its field comes
- * after them. */
+ * after them. A menu raised on a field leads the same way with the actions
+ * that name the field, on its record ("Find cover art…" on an album's
+ * `cover`). */
 export default function RecordContextMenu(props: {
   model: RecordFormModel;
   /** The tab whose editor the form is in. */
@@ -333,6 +335,17 @@ export default function RecordContextMenu(props: {
       ? selectSharedValue(s, recordId, target.column)
       : undefined;
   });
+
+  // The records of the field's own record, for the actions the field offers
+  // on them (`CustomAction.fields`).
+  const keys = useFormState(model, (s) =>
+    s.menu?.target.kind === "field"
+      ? s.records[s.menu.target.recordId]?.keys
+      : undefined,
+  );
+  const isNew = useFormState(model, (s) =>
+    s.menu ? (s.records[s.menu.target.recordId]?.isNew ?? true) : true,
+  );
 
   const customized = useApp(
     (s) =>
@@ -416,12 +429,38 @@ export default function RecordContextMenu(props: {
       },
     );
   }
-  const listing = listActions({
-    tabId,
-    place: "embedded",
-    groups: actionGroups(open.records?.edit),
-    customGroups: actionGroups(open.records?.navigate),
-  });
+  // A field's menu leads with what the field offers to do to its record; a
+  // menu on embedded records, with what can be done to them.
+  const listing =
+    open.target.kind === "field"
+      ? listActions({
+          tabId,
+          place: "field",
+          field:
+            field &&
+            (field.kind === "primitive" ||
+              field.kind === "scalarLink" ||
+              field.kind === "attachment")
+              ? field.column
+              : undefined,
+          groups:
+            table !== undefined && keys && !isNew
+              ? [
+                  {
+                    table,
+                    records: keys
+                      .filter((key) => key.length > 0)
+                      .map((key) => ({ table, key })),
+                  },
+                ]
+              : [],
+        })
+      : listActions({
+          tabId,
+          place: "embedded",
+          groups: actionGroups(open.records?.edit),
+          customGroups: actionGroups(open.records?.navigate),
+        });
   const anyActions = listing.custom.length + listing.common.length > 0;
   if (!anyActions && entries.length === 0) return null;
   return (

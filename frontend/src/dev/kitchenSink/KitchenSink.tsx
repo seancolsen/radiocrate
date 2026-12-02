@@ -914,6 +914,7 @@ const COVER_SEARCH_ALBUMS: readonly CoverSearchAlbum[] = (
 ).map(([title, status]) => ({
   id: title,
   title,
+  current: null,
   status,
   cover: null,
   source: status === "found" ? "folder" : null,

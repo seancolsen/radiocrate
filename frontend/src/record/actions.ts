@@ -43,12 +43,16 @@ export type RecordActionId =
  * - `embedded`: records embedded in the record editor's form, in their
  *   context menu;
  * - `editor`: the records the record editor is on, in its actions menu;
- * - `search`: a global search result. */
+ * - `search`: a global search result;
+ * - `field`: one field of a record, where the action names that field
+ *   ({@link CustomAction.fields}): the field's row in the record editor, and
+ *   its context menu; and the now-playing bar's album cover, which is the
+ *   album's `cover`. */
 export type ActionPlace =
-  "results" | "related" | "embedded" | "editor" | "search";
+  "results" | "related" | "embedded" | "editor" | "search" | "field";
 
-/** The places other than the global search, where an action is offered unless
- * it says otherwise ({@link ActionBase.places}). */
+/** The places other than the global search and a field, where an action is
+ * offered unless it says otherwise ({@link ActionBase.places}). */
 const MENU_PLACES: readonly ActionPlace[] = [
   "results",
   "related",
@@ -175,6 +179,10 @@ interface ActionBase {
 export interface CustomAction extends ActionBase {
   kind: "custom";
   table: string;
+  /** The fields of its table (by column name) that offer it too, on their
+   * record: what it acts on, or fills in. "Find cover art" is offered on an
+   * album's `cover`. */
+  fields?: readonly string[];
 }
 
 /** An action on records of any table. */
@@ -376,6 +384,7 @@ export const CUSTOM_ACTIONS: readonly CustomAction[] = [
     multiple: true,
     opens: "modal",
     globalSearch: false,
+    fields: ["cover"],
     run: (target, handlers) =>
       handlers.requestFindCover(target.tabId, target.records),
   },
@@ -436,14 +445,23 @@ export function recordAction(id: RecordActionId): RecordAction {
   return action;
 }
 
-/** Whether `action` is offered at `place` on `count` records. */
+/** Whether `action` is offered at `place` on `count` records — at a `field`,
+ * the column of the field it's offered on. */
 export function isOffered(
   action: RecordAction,
   place: ActionPlace,
   count: number,
+  field?: string,
 ): boolean {
   if (count === 0 || (count > 1 && !action.multiple)) return false;
   if (place === "search") return action.globalSearch;
+  if (place === "field") {
+    return (
+      action.kind === "custom" &&
+      field !== undefined &&
+      (action.fields ?? []).includes(field)
+    );
+  }
   return (action.places ?? MENU_PLACES).includes(place);
 }
 
@@ -475,15 +493,17 @@ export interface ActionListing {
 
 /** The actions offered at `place` on `groups`' records — the custom ones on
  * `customGroups` instead, when they're given: a record embedded through a
- * join table is edited as itself, but stands for the record it joins to. */
+ * join table is edited as itself, but stands for the record it joins to. At a
+ * `field`, `field` is its column. */
 export function listActions(opts: {
   tabId: string;
   place: ActionPlace;
   groups: readonly ActionGroup[];
   customGroups?: readonly ActionGroup[];
+  field?: string;
 }): ActionListing {
   const offer = (action: RecordAction, group: ActionGroup): OfferedAction[] =>
-    isOffered(action, opts.place, group.records.length)
+    isOffered(action, opts.place, group.records.length, opts.field)
       ? [
           {
             action,
@@ -511,6 +531,15 @@ export function listActions(opts: {
     [...custom, ...common].map((offered) => offered.target.table),
   );
   return { custom, common, qualified: tables.size > 1 };
+}
+
+/** Whether any action is offered on field `column` of `table`'s records,
+ * whatever the records: whether the field has a trigger to draw. */
+export function fieldHasActions(table: string, column: string): boolean {
+  return CUSTOM_ACTIONS.some(
+    (action) =>
+      action.table === table && (action.fields ?? []).includes(column),
+  );
 }
 
 /** The custom actions the global search offers on a record of `table`, in

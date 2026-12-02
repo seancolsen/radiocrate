@@ -846,23 +846,28 @@ const COVER_ROWS = {
 } as const;
 
 /** Opens the "Find cover art" dialog on four albums at `phase`, the first
- * albums' searches as `done` says (the rest waiting). */
+ * albums' searches as `done` says (the rest waiting), re-fetching covers when
+ * `refetch` says to. */
 function seedCoverSearch(
   stores: Stores,
   phase: CoverSearch["phase"],
   done: Partial<CoverSearchAlbum>[],
+  refetch = false,
 ): void {
   const titles = ["Lemonade", "Blonde", "To Pimp a Butterfly", null];
   stores.app.store.setState((s) => {
     s.coverSearch = castDraft({
       run: 1,
       tabId: LEMONADE.id,
+      loaded: true,
+      refetch,
       folder: true,
       trackMetadata: true,
       phase,
       albums: titles.map((title, i): CoverSearchAlbum => ({
         id: `album-${i + 1}`,
         title,
+        current: null,
         status: "waiting",
         cover: null,
         source: null,
@@ -1074,7 +1079,8 @@ const albumRecord = (n: number): RecordRef => ({
  * its states (`FIXTURE_ATTACHMENT_SCHEMA_JSON`). The user has put `cover`
  * first, where the stage shows it: a column of the user's own has no place in
  * the app's order, which would leave it last. `before` sets up the stub
- * backend's answer to an upload, for the stories the test uploads in. */
+ * backend's answer to an upload, for the stories the test uploads in. Its
+ * "Find cover art…" opens the dialog beside it. */
 function attachmentEditor(ns: readonly number[], before?: () => void): Story {
   return {
     width: 340,
@@ -1116,6 +1122,7 @@ function attachmentEditor(ns: readonly number[], before?: () => void): Story {
       <div className="flex h-full w-[500px] shrink-0">
         <RecordEditorPanel tabId={LEMONADE.id} />
         <StructureChangeModal />
+        <FindCoverModal />
       </div>
     ),
   };
@@ -1701,6 +1708,42 @@ export const STORIES: Record<string, Story> = {
       });
     },
     render: () => <NowPlaying />,
+  },
+  // The cover's menu, on an album with a cover: enlarge it, or hide covers
+  // from the bar. (The right-click is the test's.)
+  "now-playing/cover-menu": {
+    width: 1280,
+    height: 200,
+    frame: "flex flex-col justify-end",
+    setup: (stores) => {
+      seedPlayback(stores);
+      stores.app.store.setState((s) => {
+        if (!s.currentTrack) return;
+        s.currentTrack.cover = ATTACHMENT_IDS.cover;
+        s.currentTrack.album = { id: "album-1", title: "Lemonade" };
+      });
+    },
+    render: () => <NowPlaying />,
+  },
+  // The same menu on an album with no cover: find one instead.
+  "now-playing/no-cover-menu": {
+    width: 1280,
+    height: 200,
+    frame: "flex flex-col justify-end",
+    setup: (stores) => {
+      seedPlayback(stores);
+      stores.app.store.setState((s) => {
+        if (s.currentTrack) {
+          s.currentTrack.album = { id: "album-1", title: "Lemonade" };
+        }
+      });
+    },
+    render: () => (
+      <>
+        <NowPlaying />
+        <FindCoverModal />
+      </>
+    ),
   },
   // A track just started, waiting on its first bytes: the play button's
   // spinner ring, and the stretch of the timeline downloaded so far (shown
@@ -3312,6 +3355,29 @@ export const STORIES: Record<string, Story> = {
   // checked, over the albums it's on.
   "find-cover/choosing": {
     setup: (stores) => seedCoverSearch(stores, "choosing", []),
+    render: () => <FindCoverModal />,
+  },
+  // "Re-fetch covers" checked: the albums that have a cover are on the list
+  // too, each showing the one it has.
+  "find-cover/refetch": {
+    setup: (stores) =>
+      seedCoverSearch(
+        stores,
+        "choosing",
+        [{ current: COVER_ROWS.cover.id }, {}, { current: COVER_ROWS.wide.id }],
+        true,
+      ),
+    render: () => <FindCoverModal />,
+  },
+  // Every album already has a cover, and "Re-fetch covers" isn't checked:
+  // nothing to search, so Search is grayed out.
+  "find-cover/all-covered": {
+    setup: (stores) =>
+      seedCoverSearch(
+        stores,
+        "choosing",
+        [0, 1, 2, 3].map(() => ({ current: COVER_ROWS.cover.id })),
+      ),
     render: () => <FindCoverModal />,
   },
   // Partway: one album's cover found in its folder, the next being searched.

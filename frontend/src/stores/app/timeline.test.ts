@@ -408,6 +408,7 @@ describe("the timeline manager", () => {
         title: "A",
         artists: [],
         cover: null,
+        album: null,
         duration: 300,
         region: { file: "file-1", start: 5, end: null },
       });

@@ -672,19 +672,32 @@ odd case are in `backend/tests/fixtures/covers/`, made by `make_fixtures.py`
 there (it needs `ffmpeg`).
 
 **"Find cover art…"** is a record action on albums (`album.find_cover` in
-`record/actions.ts`), for any number of them. Its dialog (`FindCoverModal`,
-state `coverSearch`) has a checkbox per channel, "Folder" and "Track
-metadata", then searches one album at a time through the `album.find_cover`
-RPC, which reads the album's tracks under the lock, searches outside it, and
-sets the album's cover when one is found (replacing what it had). When any
-cover changed, the open pages run again and the now-playing bar refetches. A
-new channel (MusicBrainz, say) is a field of `AlbumFindCoverParams`, a
-`CoverSource`, and a checkbox.
+`record/actions.ts`), for any number of them. It names the `cover` field
+(`fields: ["cover"]`), so the field offers it too, on its record: a button in
+the record editor's field and the first entry of its menu, and the now-playing
+bar's cover menu when the album has none. Its dialog (`FindCoverModal`, state
+`coverSearch`) first reads the albums' titles and covers. "Re-fetch covers",
+unchecked every time it opens, leaves out the albums that already have one
+(`coverSearchAlbums`): they aren't listed, and with none left, Search is grayed
+out. Checked, those albums are listed with the cover they have. Then a
+checkbox per channel, "Folder" and "Track metadata", and the search goes one
+album at a time through the `album.find_cover` RPC, which reads the album's
+tracks under the lock, searches outside it, and sets the album's cover when
+one is found (replacing what it had). When any cover changed, and before the
+dialog says it's done, the open pages run again, the now-playing bar
+refetches, and every record editor showing an album reads it again unless it
+holds unsaved changes (`coverWrites`, which `createStores` hands to each
+form's `refreshTables`). A new channel (MusicBrainz, say) is a field of
+`AlbumFindCoverParams`, a `CoverSource`, and a checkbox.
 
 **The now-playing bar** shows the playing track's album cover at its far left
-(`AlbumCover` in `NowPlaying.tsx`), fetched with the track's title and artists
-(`fetchTrackMetadata`), or a placeholder of the same size, so the play button
-stays put.
+(`AlbumCover` in `NowPlaying.tsx`), fetched with the track's title, artists and
+album (`fetchTrackMetadata`), or a placeholder of the same size, so the play
+button stays put. A click enlarges a cover into the attachment lightbox. Its
+context menu offers "View album cover", "Find cover art…" when there's none,
+and "Hide album cover", which writes `now_playing_album_cover = hidden` to
+`settings.settings`: hidden for every track, on every device, until "Show album
+cover" in the bar's actions menu deletes the row again. No row means shown.
 
 ## Tracks that are part of a file, and the timeline manager
 

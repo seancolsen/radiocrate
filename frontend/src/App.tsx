@@ -216,10 +216,10 @@ function TabContent(): JSX.Element {
 
 /** The main column, right of the explorer: tab bar, the active tab's content
  * (with any confirmation toast floating over its foot), the failed-RPC and
- * client-update bars when there's one to show, and the now-playing bar pinned
- * to the bottom (which spans this column only — the explorer keeps its own
- * full height). */
-function Main(): JSX.Element {
+ * client-update bars when there's one to show, and — beside a persistent
+ * explorer — the now-playing bar pinned to the bottom (which spans this
+ * column only: the explorer keeps its own full height). */
+function Main(props: { nowPlaying: boolean }): JSX.Element {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <TabBar />
@@ -227,7 +227,7 @@ function Main(): JSX.Element {
       <ToastHost />
       <RpcErrorBanner />
       <UpdateBanner />
-      <NowPlaying />
+      {props.nowPlaying && <NowPlaying />}
     </div>
   );
 }
@@ -246,9 +246,17 @@ export default function App(): JSX.Element {
     if (noTabs && !persistent) setSidebarOpen(false);
   }, [noTabs, persistent, setSidebarOpen]);
 
+  // On a narrow viewport the now-playing bar spans the whole width beneath
+  // everything else, rather than the main column only: with no tabs, the
+  // explorer is pinned beside that column, leaving it too little room for the
+  // bar, so the explorer gives up its foot to it instead. With a tab open, the
+  // explorer is a drawer, which covers the whole window — the bar included —
+  // just as it covers the main column.
+  const barBelow = !persistent;
+
   return (
     <div
-      className="bg-panel fixed inset-0 flex"
+      className="bg-panel fixed inset-0 flex flex-col"
       style={{
         paddingTop: "env(safe-area-inset-top)",
         paddingRight: "env(safe-area-inset-right)",
@@ -256,18 +264,22 @@ export default function App(): JSX.Element {
         paddingLeft: "env(safe-area-inset-left)",
       }}
     >
-      <SidebarLeft
-        open={sidebarOpen}
-        pinned={noTabs}
-        onClose={() => setSidebarOpen(false)}
-        width={explorerWidth}
-        onResize={setExplorerWidth}
-        onResizeEnd={commitExplorerWidth}
-        label="Explorer"
-        main={<Main />}
-      >
-        <Explorer />
-      </SidebarLeft>
+      {/* Not positioned: the drawer is laid over the whole window, which is. */}
+      <div className="flex min-h-0 flex-1">
+        <SidebarLeft
+          open={sidebarOpen}
+          pinned={noTabs}
+          onClose={() => setSidebarOpen(false)}
+          width={explorerWidth}
+          onResize={setExplorerWidth}
+          onResizeEnd={commitExplorerWidth}
+          label="Explorer"
+          main={<Main nowPlaying={!barBelow} />}
+        >
+          <Explorer />
+        </SidebarLeft>
+      </div>
+      {barBelow && <NowPlaying />}
 
       {/* App-wide overlays, above every panel and both layouts. */}
       <CommandPalette />

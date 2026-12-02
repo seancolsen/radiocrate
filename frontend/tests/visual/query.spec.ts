@@ -768,11 +768,14 @@ for (const colorScheme of SCHEMES) {
     await expect(dialog).toHaveScreenshot(snapshot("rate/modal", colorScheme));
   });
 
-  // "Find cover art…" as it opens: the channels to search, both checked, over
-  // the albums it's on; Search in the footer.
+  // "Find cover art…" as it opens: "Re-fetch covers" unchecked, the channels
+  // to search, both checked, over the albums it's on; Search in the footer.
   test(`find-cover/choosing - ${colorScheme}`, async ({ page }) => {
     await openStory(page, "find-cover/choosing", colorScheme);
     const dialog = page.getByRole("dialog", { name: "Find cover art" });
+    await expect(
+      dialog.getByRole("checkbox", { name: "Re-fetch covers" }),
+    ).not.toBeChecked();
     await expect(
       dialog.getByRole("checkbox", { name: "Folder" }),
     ).toBeChecked();
@@ -783,6 +786,44 @@ for (const colorScheme of SCHEMES) {
     await expect(dialog).toHaveScreenshot(
       snapshot("find-cover/choosing", colorScheme),
     );
+  });
+
+  // "Re-fetch covers" checked: the albums that already have a cover are
+  // listed too, each showing the cover it has.
+  test(`find-cover/refetch - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "find-cover/refetch", colorScheme);
+    const dialog = page.getByRole("dialog", { name: "Find cover art" });
+    await expect(
+      dialog.getByRole("checkbox", { name: "Re-fetch covers" }),
+    ).toBeChecked();
+    await expect(dialog.getByRole("listitem")).toHaveCount(4);
+    const imgs = dialog.locator("img");
+    await expect(imgs).toHaveCount(2);
+    for (const img of await imgs.all()) {
+      await expect
+        .poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth))
+        .toBeGreaterThan(0);
+    }
+    await expect(dialog).toHaveScreenshot(
+      snapshot("find-cover/refetch", colorScheme),
+    );
+  });
+
+  // Every album already has a cover and "Re-fetch covers" isn't checked:
+  // none listed, and nothing to search. Checking it lists them all.
+  test(`find-cover/all-covered - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "find-cover/all-covered", colorScheme);
+    const dialog = page.getByRole("dialog", { name: "Find cover art" });
+    await expect(
+      dialog.getByText("All 4 albums already have cover art."),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Search" })).toBeDisabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("find-cover/all-covered", colorScheme),
+    );
+    await dialog.getByText("Re-fetch covers", { exact: true }).click();
+    await expect(dialog.getByRole("listitem")).toHaveCount(4);
+    await expect(dialog.getByRole("button", { name: "Search" })).toBeEnabled();
   });
 
   // Partway through, and done: each album with how its search went and the

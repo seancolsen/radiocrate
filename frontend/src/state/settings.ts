@@ -18,7 +18,14 @@ export interface SettingDefinition {
   description: string;
   /** The value in force when the user hasn't customized it (no stored row). */
   default: string;
+  /** Feeds the Querydown compiler, so a change leaves the rows on screen
+   * answering what they no longer claim to: the open pages run again. */
+  compiles?: true;
 }
+
+/** The values of `now_playing_album_cover`. */
+export const NOW_PLAYING_COVER_SHOWN = "shown";
+export const NOW_PLAYING_COVER_HIDDEN = "hidden";
 
 /** Every setting, keyed by the string stored in `settings.settings."key"`. */
 export const SETTINGS = {
@@ -31,6 +38,15 @@ export const SETTINGS = {
     description:
       "Querydown definitions of your own, put ahead of every query: constants, functions, custom comparisons. They come after the definitions the app builds from each table's computed columns and settings, so one here wins over one of those.",
     default: "",
+    compiles: true,
+  },
+  // Whether the now-playing bar shows the playing track's album cover: the
+  // cover's own menu hides it, the bar's actions menu shows it again.
+  now_playing_album_cover: {
+    name: "Album cover in now playing",
+    description:
+      "Whether the now-playing bar shows the playing track's album cover: shown or hidden.",
+    default: NOW_PLAYING_COVER_SHOWN,
   },
 } satisfies Record<string, SettingDefinition>;
 
@@ -64,6 +80,13 @@ export function settingValue(
   key: SettingKey,
 ): string {
   return overrides[key] ?? SETTINGS[key].default;
+}
+
+/** Whether a change to `key` re-runs the open pages
+ * ({@link SettingDefinition.compiles}). */
+export function settingCompiles(key: SettingKey): boolean {
+  const definition: SettingDefinition = SETTINGS[key];
+  return definition.compiles === true;
 }
 
 /** The overrides after setting `key` to `value` — with a value equal to the

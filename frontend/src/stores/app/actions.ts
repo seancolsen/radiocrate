@@ -100,7 +100,7 @@ import {
   playInsert,
   ratingUpdates,
 } from "../../api/track";
-import { fetchAlbumTitles } from "../../api/album";
+import { fetchAlbumSummaries } from "../../api/album";
 import type {
   AudioQualityPref,
   LoadedRange,
@@ -155,6 +155,7 @@ import {
 } from "../../query/tabNames";
 import {
   overridesFromEntries,
+  settingCompiles,
   settingValue,
   withSetting,
 } from "../../state/settings";
@@ -470,6 +471,7 @@ import {
   type AppState,
   type GlobalSearch,
   type CoverSearchAlbum,
+  coverSearchAlbums,
   type CurrentTrack,
   type ExportRows,
   type QueuedTrack,
@@ -1051,16 +1053,21 @@ export interface AppActions extends TimelineActions {
   /** Dismiss the "Rate" dialog, rating nothing. */
   cancelRate: () => void;
   /** The "Find cover art…" action: opens the dialog on the albums among
-   * `records`, with every channel checked, and reads their titles. */
+   * `records`, with every channel checked and "Re-fetch covers" not, and
+   * reads their titles and covers. */
   requestFindCover: (tabId: string, records: readonly RecordRef[]) => void;
   /** Check or uncheck one of the dialog's channels. */
   setCoverSearchChannel: (
     channel: "folder" | "trackMetadata",
     on: boolean,
   ) => void;
+  /** Check or uncheck the dialog's "Re-fetch covers". */
+  setCoverSearchRefetch: (on: boolean) => void;
   /** Look for each album's cover where the dialog's channels say, one album
-   * after another, each found one becoming the album's cover. Then the open
-   * pages run again, to show them. */
+   * after another (only those without one, unless it re-fetches covers),
+   * each found one becoming the album's cover. Then whatever shows albums is
+   * read again, to show them: the open pages, the now-playing bar, and the
+   * record editors that hold no unsaved changes. */
   startCoverSearch: () => Promise<void>;
   /** Close the "Find cover art" dialog. A search still going stops after the
    * album it's on. */
@@ -3666,6 +3673,7 @@ export function createAppActions(
         s.currentTrack.title = meta.title;
         s.currentTrack.artists = meta.artists;
         s.currentTrack.cover = meta.cover;
+        s.currentTrack.album = meta.album;
       }
     });
     // The stretch of its file the track is, as it stands now: what the engine
@@ -6521,25 +6529,37 @@ export function createAppActions(
           albums: ids.map((id): CoverSearchAlbum => ({
             id,
             title: null,
+            current: null,
             status: "waiting",
             cover: null,
             source: null,
             error: null,
           })),
+          loaded: false,
+          refetch: false,
           folder: true,
           trackMetadata: true,
           phase: "choosing",
         };
       });
-      fetchAlbumTitles(ids).then(
-        (titles) =>
+      fetchAlbumSummaries(ids).then(
+        (summaries) =>
           set((s) => {
             if (s.coverSearch?.run !== run) return;
             for (const album of s.coverSearch.albums) {
-              album.title = titles.get(album.id) ?? null;
+              const summary = summaries.get(album.id);
+              album.title = summary?.title ?? null;
+              album.current = summary?.cover ?? null;
             }
+            s.coverSearch.loaded = true;
           }),
-        (err: unknown) => console.error("album titles fetch failed", err),
+        (err: unknown) => {
+          console.error("album summaries fetch failed", err);
+          // Unread, every album is searched for: none is known to have one.
+          set((s) => {
+            if (s.coverSearch?.run === run) s.coverSearch.loaded = true;
+          });
+        },
       );
     },
     setCoverSearchChannel: (channel, on) =>
@@ -6547,10 +6567,17 @@ export function createAppActions(
         if (s.coverSearch?.phase !== "choosing") return;
         s.coverSearch[channel] = on;
       }),
+    setCoverSearchRefetch: (on) =>
+      set((s) => {
+        if (s.coverSearch?.phase !== "choosing") return;
+        s.coverSearch.refetch = on;
+      }),
     startCoverSearch: async () => {
       const search = get().coverSearch;
       if (!search || search.phase !== "choosing") return;
       if (!search.folder && !search.trackMetadata) return;
+      const albums = coverSearchAlbums(search);
+      if (albums.length === 0) return;
       const { run, tabId, folder, trackMetadata } = search;
       set((s) => {
         if (s.coverSearch) s.coverSearch.phase = "searching";
@@ -6563,8 +6590,10 @@ export function createAppActions(
           ? s.coverSearch.albums.find((a) => a.id === id)
           : undefined;
       let changed = false;
-      for (const { id } of search.albums) {
-        if (get().coverSearch?.run !== run) return;
+      for (const { id } of albums) {
+        // Closed: the search stops, but what it's already written still
+        // needs showing.
+        if (get().coverSearch?.run !== run) break;
         set((s) => {
           const album = albumOf(s, id);
           if (album) album.status = "searching";
@@ -6597,22 +6626,27 @@ export function createAppActions(
           });
         }
       }
+      if (changed) {
+        // The covers show wherever albums do: the page they were chosen on,
+        // any other page, the now-playing bar, and the record editors — all
+        // read again while the dialog still says how the search went.
+        for (const t of get().tabs) {
+          if (
+            (t.kind === "query" || t.kind === "playlist") &&
+            (t.id === tabId || !selectIsPristine(get(), t.id))
+          ) {
+            runQuery(t.id);
+          }
+        }
+        const playing = get().currentTrack;
+        if (playing) void loadMetadata(playing.id);
+        set((s) => {
+          s.coverWrites += 1;
+        });
+      }
       set((s) => {
         if (s.coverSearch?.run === run) s.coverSearch.phase = "done";
       });
-      if (!changed) return;
-      // The covers show wherever albums do: the page they were chosen on, any
-      // other page, and the now-playing bar.
-      for (const t of get().tabs) {
-        if (
-          (t.kind === "query" || t.kind === "playlist") &&
-          (t.id === tabId || !selectIsPristine(get(), t.id))
-        ) {
-          runQuery(t.id);
-        }
-      }
-      const playing = get().currentTrack;
-      if (playing) void loadMetadata(playing.id);
     },
     closeCoverSearch: () =>
       set((s) => {
@@ -8494,10 +8528,10 @@ export function createAppActions(
           ? settingDelete({ key })
           : settingSet({ key, value: stored });
       void persisted.catch((err) => console.error("setting save failed", err));
-      // Every setting so far feeds the compiler, and the rows on screen were
-      // compiled under the old value — so they're now stale. Re-run each open
-      // page rather than leave results that no longer answer what they claim.
-      rerunOpenPages();
+      // A setting that feeds the compiler leaves the rows on screen compiled
+      // under the old value — so they're now stale. Re-run each open page
+      // rather than leave results that no longer answer what they claim.
+      if (settingCompiles(key)) rerunOpenPages();
     },
     editPrelude: (text) => {
       const draft = text === selectUserPrelude(get()) ? null : text;

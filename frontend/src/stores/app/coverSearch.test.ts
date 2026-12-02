@@ -9,9 +9,19 @@ vi.mock("api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("api-client")>();
   return { ...actual, albumFindCover: vi.fn() };
 });
+// The albums' covers as the dialog opens, by album id: none, unless a test
+// gives them one.
+const covers = new Map<string, string>();
 vi.mock("../../api/album", () => ({
-  fetchAlbumTitles: vi.fn((ids: string[]) =>
-    Promise.resolve(new Map(ids.map((id) => [id, `Title of ${id}`]))),
+  fetchAlbumSummaries: vi.fn((ids: string[]) =>
+    Promise.resolve(
+      new Map(
+        ids.map((id) => [
+          id,
+          { title: `Title of ${id}`, cover: covers.get(id) ?? null },
+        ]),
+      ),
+    ),
   ),
 }));
 vi.mock("../../api/track", async (importOriginal) => {
@@ -22,7 +32,7 @@ vi.mock("../../api/track", async (importOriginal) => {
 import { albumFindCover } from "api-client";
 import { createAppStore, type AppStoreBundle } from "./index";
 import { fakeEnv } from "./testEnv";
-import type { RecordRef } from "./state";
+import { coverSearchAlbums, type RecordRef } from "./state";
 
 const album = (id: string): RecordRef => ({
   table: "album",
@@ -43,8 +53,15 @@ describe("finding cover art", () => {
   const state = () => bundle.store.getState();
   const statuses = () => state().coverSearch!.albums.map((a) => a.status);
 
+  /** Opens the dialog on `records` and waits for their titles and covers. */
+  const open = async (records: RecordRef[]) => {
+    bundle.actions.requestFindCover("tab", records);
+    await vi.waitFor(() => expect(state().coverSearch!.loaded).toBe(true));
+  };
+
   beforeEach(() => {
     vi.mocked(albumFindCover).mockReset();
+    covers.clear();
     bundle = createAppStore(fakeEnv());
   });
 
@@ -60,6 +77,8 @@ describe("finding cover art", () => {
     expect(search).toMatchObject({
       folder: true,
       trackMetadata: true,
+      refetch: false,
+      loaded: false,
       phase: "choosing",
     });
     await vi.waitFor(() =>
@@ -85,7 +104,7 @@ describe("finding cover art", () => {
         ? Promise.reject(answer)
         : Promise.resolve(answer);
     });
-    bundle.actions.requestFindCover("tab", ["a1", "a2", "a3", "a4"].map(album));
+    await open(["a1", "a2", "a3", "a4"].map(album));
     bundle.actions.setCoverSearchChannel("folder", false);
 
     await bundle.actions.startCoverSearch();
@@ -104,7 +123,7 @@ describe("finding cover art", () => {
   });
 
   it("won't search with no channel checked, nor change them once searching", async () => {
-    bundle.actions.requestFindCover("tab", [album("a1")]);
+    await open([album("a1")]);
     bundle.actions.setCoverSearchChannel("folder", false);
     bundle.actions.setCoverSearchChannel("trackMetadata", false);
     await bundle.actions.startCoverSearch();
@@ -127,7 +146,7 @@ describe("finding cover art", () => {
     vi.mocked(albumFindCover).mockImplementation(
       () => new Promise((resolve) => (answer = resolve)),
     );
-    bundle.actions.requestFindCover("tab", [album("a1"), album("a2")]);
+    await open([album("a1"), album("a2")]);
     const searching = bundle.actions.startCoverSearch();
     expect(statuses()).toEqual(["searching", "waiting"]);
 
@@ -137,5 +156,67 @@ describe("finding cover art", () => {
 
     expect(albumFindCover).toHaveBeenCalledTimes(1);
     expect(state().coverSearch).toBeNull();
+    // What it wrote before it stopped still gets shown.
+    expect(state().coverWrites).toBe(1);
+  });
+
+  it("leaves out the albums that have a cover, unless it re-fetches them", async () => {
+    covers.set("a1", "old1");
+    covers.set("a3", "old3");
+    vi.mocked(albumFindCover).mockResolvedValue({
+      cover: null,
+      source: null,
+      unchanged: false,
+    });
+    await open(["a1", "a2", "a3"].map(album));
+    const search = () => state().coverSearch!;
+    expect(search().albums.map((a) => a.current)).toEqual([
+      "old1",
+      null,
+      "old3",
+    ]);
+    expect(coverSearchAlbums(search()).map((a) => a.id)).toEqual(["a2"]);
+    bundle.actions.setCoverSearchRefetch(true);
+    expect(coverSearchAlbums(search()).map((a) => a.id)).toEqual([
+      "a1",
+      "a2",
+      "a3",
+    ]);
+    bundle.actions.setCoverSearchRefetch(false);
+
+    await bundle.actions.startCoverSearch();
+    expect(
+      vi.mocked(albumFindCover).mock.calls.map(([p]) => p.albumId),
+    ).toEqual(["a2"]);
+    // Found nothing new: nothing to show again.
+    expect(state().coverWrites).toBe(0);
+    // Fixed once searching.
+    bundle.actions.setCoverSearchRefetch(true);
+    expect(search().refetch).toBe(false);
+  });
+
+  it("has nothing to search when every album has a cover", async () => {
+    covers.set("a1", "old1");
+    await open([album("a1")]);
+    expect(coverSearchAlbums(state().coverSearch!)).toEqual([]);
+    await bundle.actions.startCoverSearch();
+    expect(albumFindCover).not.toHaveBeenCalled();
+    expect(state().coverSearch!.phase).toBe("choosing");
+  });
+
+  it("re-fetches a cover, and tells the record editors once it's written", async () => {
+    covers.set("a1", "old1");
+    vi.mocked(albumFindCover).mockResolvedValue({
+      cover: row("new1"),
+      source: "folder",
+      unchanged: false,
+    });
+    await open([album("a1")]);
+    bundle.actions.setCoverSearchRefetch(true);
+    await bundle.actions.startCoverSearch();
+    expect(statuses()).toEqual(["found"]);
+    expect(state().coverWrites).toBe(1);
+    // Still open, saying how it went.
+    expect(state().coverSearch!.phase).toBe("done");
   });
 });

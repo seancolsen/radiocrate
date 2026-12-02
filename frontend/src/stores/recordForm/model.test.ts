@@ -2998,6 +2998,27 @@ describe("computed columns", () => {
       await settle();
       expect(runner.mock.calls.length).toBe(reads);
     });
+
+    it("reads its records again when the app writes their table elsewhere", async () => {
+      const model = await loaded();
+      const reads = runner.mock.calls.length;
+      model.refreshTables(new Set(["album"]));
+      await settle();
+      expect(runner.mock.calls.length).toBe(reads);
+      model.refreshTables(new Set(["disc"]));
+      await settle();
+      expect(runner.mock.calls.length).toBeGreaterThan(reads);
+    });
+
+    it("keeps unsaved changes when the app writes their table elsewhere", async () => {
+      const model = await loaded();
+      model.commitEdit(ROOT_ID, "title", "Lemonade (Deluxe)");
+      const reads = runner.mock.calls.length;
+      model.refreshTables(new Set(["disc"]));
+      await settle();
+      expect(runner.mock.calls.length).toBe(reads);
+      expect(selectFormModified(model.store.getState())).toBe(true);
+    });
   });
 
   describe("as the columns change", () => {

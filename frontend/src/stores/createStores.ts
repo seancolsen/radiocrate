@@ -211,6 +211,19 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     },
   );
 
+  // A "Find cover art" search that gave albums covers wrote them from outside
+  // every form, so the forms showing albums read them again — each that holds
+  // no unsaved changes.
+  const unsubscribeCoverWrites = app.store.subscribe(
+    (s) => s.coverWrites,
+    () => {
+      const tables = new Set(["album"]);
+      for (const entry of forms.store.getState().entries) {
+        entry.model.refreshTables(tables);
+      }
+    },
+  );
+
   // "Dynamic updates": keep every open record editor pointed at its tab's
   // current selection. `resyncRecordEditors` reads the editor targets
   // through `get()` rather than taking them as a subscription input, so the
@@ -328,6 +341,7 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     unsubscribeEmbeds();
     unsubscribeContextualQueries();
     unsubscribeComputedColumns();
+    unsubscribeCoverWrites();
     unsubscribeSchema();
     unsubscribeResync();
     unsubscribeRpcFailures();

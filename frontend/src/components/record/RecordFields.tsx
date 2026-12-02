@@ -25,6 +25,8 @@ import FieldValue, {
   type EditExit,
 } from "./FieldValue";
 import ModifiedStar from "./ModifiedStar";
+import FieldActions from "./FieldActions";
+import { fieldHasActions } from "../../record/actions";
 import AttachmentValue, {
   AttachmentSummary,
   AttachmentUploadError,
@@ -460,6 +462,13 @@ function FieldRow(props: {
     );
   });
 
+  /** Whether record actions name this field, so it has triggers for them. */
+  const triggers =
+    (field.kind === "primitive" ||
+      field.kind === "scalarLink" ||
+      field.kind === "attachment") &&
+    fieldHasActions(props.table, field.column);
+
   /** The id of both the record behind a scalar linked record field and that
    * field's embedded record. */
   const embedId = scalarChildId(recordId, field.key);
@@ -688,6 +697,16 @@ function FieldRow(props: {
             value={varied ? VARIED : value}
             distinct={distinct}
             onContextMenu={(e) => openMenu(e, "field")}
+            actions={
+              triggers && (
+                <FieldActions
+                  model={model}
+                  recordId={recordId}
+                  table={props.table}
+                  column={field.column}
+                />
+              )
+            }
           />
         )}
 
@@ -703,6 +722,18 @@ function FieldRow(props: {
             onCommit={commit}
             onContextMenu={(e) => openMenu(e, "field")}
             onOverflow={setOverflowing}
+          />
+        )}
+
+        {/* What the field offers to do to its record (`CustomAction.fields`),
+            at the end of its value. An attachment's go among its own
+            buttons. */}
+        {triggers && field.kind !== "attachment" && (
+          <FieldActions
+            model={model}
+            recordId={recordId}
+            table={props.table}
+            column={field.column}
           />
         )}
 

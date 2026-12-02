@@ -349,6 +349,9 @@ export interface CoverSearchAlbum {
   id: string;
   /** Its title, once read: null until then, or when it has none. */
   title: string | null;
+  /** The attachment id of the cover it had as the dialog opened, once read:
+   * null until then, or when it had none. */
+  current: string | null;
   status: CoverSearchStatus;
   /** The cover found, once one is. */
   cover: AttachmentRow | null;
@@ -364,12 +367,32 @@ export interface CoverSearch {
   run: number;
   /** The tab the albums were chosen on, whose rows show the covers found. */
   tabId: string;
+  /** Every album it was raised on — the ones it searches are
+   * {@link coverSearchAlbums}. */
   albums: CoverSearchAlbum[];
+  /** Whether the albums' titles and covers have been read, which is what
+   * tells the albums that already have one apart. */
+  loaded: boolean;
+  /** Search for albums that already have a cover too. Unchecked as the
+   * dialog opens, which leaves those albums out of it altogether. */
+  refetch: boolean;
   /** Look in the albums' folders. */
   folder: boolean;
   /** Look in their tracks' embedded pictures. */
   trackMetadata: boolean;
   phase: "choosing" | "searching" | "done";
+}
+
+/** The albums `search` searches: all of them when it re-fetches covers, and
+ * otherwise those that had none. None until they're read, when it can't yet
+ * tell. */
+export function coverSearchAlbums(
+  search: CoverSearch,
+): readonly CoverSearchAlbum[] {
+  if (!search.loaded) return [];
+  return search.refetch
+    ? search.albums
+    : search.albums.filter((album) => album.current === null);
 }
 
 /** The track shown in the now-playing bar, and where it came from. */
@@ -381,6 +404,9 @@ export interface CurrentTrack extends TrackAnchor {
    * filled in by the same fetch. Until that lands it's the cover of the track
    * before, so an album's tracks don't flash the placeholder between them. */
   cover: string | null;
+  /** Its album, filled in by the same fetch: `undefined` until that lands,
+   * `null` when it's on none. */
+  album?: { id: string; title: string | null } | null;
 }
 
 /** A track the user queued to play next — after the playing track and the
@@ -850,6 +876,9 @@ export interface AppState {
   } | null;
   /** The "Find cover art" dialog, when open (see {@link CoverSearch}). */
   coverSearch: CoverSearch | null;
+  /** Counts the searches that gave albums new covers: each one tells the
+   * record editors to read their albums again (`createStores`). */
+  coverWrites: number;
   /** The "Delete records" dialog, when open (see {@link RecordDelete}). */
   recordDelete: RecordDelete | null;
   /** The review of a rename or removal of a table, column, computed column or
@@ -1122,6 +1151,7 @@ export function initialState(env: AppEnv): AppState {
     pendingAddToPlaylist: null,
     pendingRate: null,
     coverSearch: null,
+    coverWrites: 0,
     recordDelete: null,
     structureChange: null,
     rowDrag: null,

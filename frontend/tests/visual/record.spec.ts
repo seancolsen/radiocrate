@@ -2063,3 +2063,35 @@ test.describe("find and replace", () => {
     await expect(stage.locator('[aria-label="title modified"]')).toBeVisible();
   });
 });
+
+// "Find cover art…" is offered on an album's `cover` field itself: a button
+// beside "Upload…" while it's empty, among its own buttons once it holds one,
+// and the first entry of its menu. Each opens the dialog on the
+// albums the editor is on.
+test("an album's cover field finds cover art", async ({ page }) => {
+  const stage = await openStory(page, "attachment-field/empty", "light");
+  const value = stage.getByTestId("attachment-value");
+  await value.getByRole("button", { name: "Find cover art…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Find cover art" });
+  await expect(dialog).toContainText("1 album");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await fieldLabelOf(stage, "cover").click({ button: "right" });
+  const items = page.getByRole("menu").getByRole("menuitem");
+  await expect(items.first()).toHaveText("Find cover art…");
+  await items.first().click();
+  await expect(dialog).toBeVisible();
+});
+
+test("an album's cover field holding one finds another", async ({ page }) => {
+  const stage = await openStory(page, "attachment-field/image", "light");
+  await expect(stage.getByText("240 × 240")).toBeVisible();
+  await stage
+    .getByTestId("attachment-value")
+    .getByRole("button", { name: "Find cover art…" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Find cover art" }),
+  ).toBeVisible();
+});

@@ -304,6 +304,49 @@ test.describe("with no tabs open", () => {
     page.getByRole("button", { name: /^(Open|Close) explorer$/ });
   const tabHandles = (page: Page) => page.locator("[data-tab-id]");
 
+  // On a phone the now-playing bar has no room beside the pinned explorer: it
+  // spans the whole width beneath it instead. With a tab open again, the
+  // explorer's drawer covers it, as it covers the page.
+  test("on a phone, the now-playing bar sits beneath the explorer", async ({
+    page,
+  }) => {
+    await page.route("**/api/tracks/*/stream", (route) =>
+      route.fulfill({ status: 404 }),
+    );
+    await openApp(
+      page,
+      PHONE,
+      "tabs=Lemonade&grid=lemonade&tracks=track-a,track-b",
+    );
+    await page.locator("canvas").dblclick({ position: { x: 200, y: 10 } });
+    const bar = page.getByTestId("now-playing");
+    await expect(bar).toBeVisible();
+
+    await page.keyboard.press("Control+Alt+w");
+    await expect(tabHandles(page)).toHaveCount(0);
+    await expect(explorer(page)).toBeVisible();
+    const barBox = (await bar.boundingBox())!;
+    const explorerBox = (await explorer(page).boundingBox())!;
+    expect(barBox.x).toBe(0);
+    expect(barBox.width).toBe(PHONE.width);
+    expect(barBox.y + barBox.height).toBe(PHONE.height);
+    expect(explorerBox.y + explorerBox.height).toBeLessThanOrEqual(barBox.y);
+
+    // A tab again: the explorer is a drawer, which opens over the bar.
+    await page.getByRole("button", { name: "New Query", exact: true }).click();
+    await expect(tabHandles(page)).toHaveCount(1);
+    await expect(bar).toBeVisible();
+    await toggle(page).click();
+    await expect.poll(() => explorerLeft(page)).toBe(0);
+    const covered = await page.evaluate(() => {
+      const el = document.querySelector("[data-testid=now-playing]")!;
+      const box = el.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + 40, box.y + box.height / 2);
+      return top !== null && !el.contains(top);
+    });
+    expect(covered).toBe(true);
+  });
+
   test.describe("beside a closed explorer's main column", () => {
     test.use({ hasTouch: false });
 
