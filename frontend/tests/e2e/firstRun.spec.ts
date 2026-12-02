@@ -137,7 +137,7 @@ test("a new library opens to its default sources, presets and tables, with no tr
           - group:
             - treeitem "track 0 rows × 9 columns Open all tracks in new tab" [level=2]
             - treeitem "artist 0 rows × 2 columns Open all artists in new tab" [level=2]
-            - treeitem "album 0 rows × 3 columns Open all albums in new tab" [level=2]
+            - treeitem "album 0 rows × 4 columns Open all albums in new tab" [level=2]
             - treeitem "credit 0 rows × 4 columns Open all credits in new tab" [level=2]
             - treeitem "role 3 rows × 2 columns Open all roles in new tab" [level=2]
             - treeitem "tag 0 rows × 2 columns Open all tags in new tab" [level=2]

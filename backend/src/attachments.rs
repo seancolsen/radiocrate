@@ -113,6 +113,34 @@ impl AttachmentStore {
             .join(id)
     }
 
+    /// Stores `content`, held in memory (a cover the scanner found), unless the same content is
+    /// already there, and answers its id. Its record is the caller's to insert ([`record`]).
+    pub(crate) fn put(&self, content: &[u8]) -> io::Result<String> {
+        let id = blake3::hash(content).to_hex().to_string();
+        let dest = self.content_path(&id);
+        if dest.is_file() {
+            // Fresh, so that collection doesn't take it for unrecorded before its record is in.
+            if let Err(e) = touch(&dest) {
+                warn!(path = %dest.display(), "couldn't freshen an attachment's content: {e}");
+            }
+            return Ok(id);
+        }
+        let incoming = self.incoming();
+        fs::create_dir_all(&incoming)?;
+        let temp = incoming.join(uuid::Uuid::new_v4().to_string());
+        let written = (|| {
+            let mut file = fs::File::create(&temp)?;
+            io::Write::write_all(&mut file, content)?;
+            file.sync_all()?;
+            fs::create_dir_all(dest.parent().expect("content is in a folder"))?;
+            fs::rename(&temp, &dest)
+        })();
+        if written.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        written.map(|()| id)
+    }
+
     fn incoming(&self) -> PathBuf {
         self.content.join(".incoming")
     }
@@ -444,7 +472,7 @@ fn touch(path: &Path) -> io::Result<()> {
 
 /// Inserts the record of the content `id`, unless there is one, and answers the record.
 /// `dimensions` are its width and height, for an image thumbnails can be made of.
-fn record(
+pub(crate) fn record(
     conn: &Connection,
     id: &str,
     mime: &str,

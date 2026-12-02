@@ -7,6 +7,7 @@ pub mod attachments;
 mod audio_removal;
 pub mod changes;
 pub mod clock;
+pub mod covers;
 pub mod db;
 mod ddl;
 pub mod dml;

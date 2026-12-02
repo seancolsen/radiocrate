@@ -56,6 +56,7 @@ function seed(stores: Stores): void {
       rowIndex: 0,
       title: "Pray You Catch Me",
       artists: ["Beyoncé"],
+      cover: null,
     },
     {
       ...IDLE_PLAYBACK,

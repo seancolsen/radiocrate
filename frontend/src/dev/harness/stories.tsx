@@ -5,6 +5,8 @@ import {
   IDLE_PLAYBACK,
   selectPreludeText,
   selectTab,
+  type CoverSearch,
+  type CoverSearchAlbum,
   type CurrentTrack,
   type PlaybackState,
   type Rating,
@@ -93,6 +95,7 @@ import GlobalSearch from "../../components/GlobalSearch";
 import type { SearchHit, SearchScope } from "../../query/globalSearch";
 import AddToPlaylistModal from "../../components/AddToPlaylistModal";
 import RateModal from "../../components/RateModal";
+import FindCoverModal from "../../components/FindCoverModal";
 import DeleteConfirmModal from "../../components/DeleteConfirmModal";
 import PresetDeleteModal from "../../components/PresetDeleteModal";
 import RecordDeleteModal from "../../components/RecordDeleteModal";
@@ -787,6 +790,7 @@ function seedPlayback(
     rowIndex: null,
     title: "Uncatena",
     artists: ["Sylvan Esso", "Nick Sanborn"],
+    cover: null,
   };
   stores.app.actions.seedNowPlaying(track, {
     ...IDLE_PLAYBACK,
@@ -796,6 +800,48 @@ function seedPlayback(
     hasNext: true,
     buffered: [[0, 170]],
     ...playback,
+  });
+}
+
+/** The pictures the harness serves (`vite.config.ts`), as `album.find_cover`
+ * answers them. */
+const COVER_ROWS = {
+  cover: ATTACHMENTS_FIXTURE[0],
+  wide: {
+    id: ATTACHMENT_IDS.wide,
+    mime: "image/png",
+    size: 2048,
+    width: 480,
+    height: 240,
+    added: "2016-04-23 19:04:00",
+  },
+} as const;
+
+/** Opens the "Find cover art" dialog on four albums at `phase`, the first
+ * albums' searches as `done` says (the rest waiting). */
+function seedCoverSearch(
+  stores: Stores,
+  phase: CoverSearch["phase"],
+  done: Partial<CoverSearchAlbum>[],
+): void {
+  const titles = ["Lemonade", "Blonde", "To Pimp a Butterfly", null];
+  stores.app.store.setState((s) => {
+    s.coverSearch = castDraft({
+      run: 1,
+      tabId: LEMONADE.id,
+      folder: true,
+      trackMetadata: true,
+      phase,
+      albums: titles.map((title, i): CoverSearchAlbum => ({
+        id: `album-${i + 1}`,
+        title,
+        status: "waiting",
+        cover: null,
+        source: null,
+        error: null,
+        ...done[i],
+      })),
+    });
   });
 }
 
@@ -1607,6 +1653,19 @@ export const STORIES: Record<string, Story> = {
     width: 1280,
     frame: "flex flex-col",
     setup: (stores) => seedPlayback(stores),
+    render: () => <NowPlaying />,
+  },
+  // The album's cover at the far left, before the play button (the other
+  // stories' track has none, so they show the placeholder in its place).
+  "now-playing/cover": {
+    width: 1280,
+    frame: "flex flex-col",
+    setup: (stores) => {
+      seedPlayback(stores);
+      stores.app.store.setState((s) => {
+        if (s.currentTrack) s.currentTrack.cover = ATTACHMENT_IDS.cover;
+      });
+    },
     render: () => <NowPlaying />,
   },
   // A track just started, waiting on its first bytes: the play button's
@@ -2987,6 +3046,7 @@ export const STORIES: Record<string, Story> = {
           rowIndex: 1,
           title: "Uncatena",
           artists: ["Sylvan Esso", "Nick Sanborn"],
+          cover: null,
         },
         {
           ...IDLE_PLAYBACK,
@@ -3017,6 +3077,7 @@ export const STORIES: Record<string, Story> = {
           rowIndex: 1,
           title: "Uncatena",
           artists: ["Sylvan Esso", "Nick Sanborn"],
+          cover: null,
         },
         {
           ...IDLE_PLAYBACK,
@@ -3050,6 +3111,7 @@ export const STORIES: Record<string, Story> = {
           rowIndex: 2,
           title: "Uncatena",
           artists: ["Sylvan Esso", "Nick Sanborn"],
+          cover: null,
         },
         {
           ...IDLE_PLAYBACK,
@@ -3194,6 +3256,32 @@ export const STORIES: Record<string, Story> = {
   }),
   // The "Rate…" dialog on two tracks: one button per record of the `rating`
   // table, lowest value first.
+  // "Find cover art…" on four albums, as it opens: where to look, both
+  // checked, over the albums it's on.
+  "find-cover/choosing": {
+    setup: (stores) => seedCoverSearch(stores, "choosing", []),
+    render: () => <FindCoverModal />,
+  },
+  // Partway: one album's cover found in its folder, the next being searched.
+  "find-cover/searching": {
+    setup: (stores) =>
+      seedCoverSearch(stores, "searching", [
+        { status: "found", cover: COVER_ROWS.cover, source: "folder" },
+        { status: "searching" },
+      ]),
+    render: () => <FindCoverModal />,
+  },
+  // Done: every way an album's search can end.
+  "find-cover/done": {
+    setup: (stores) =>
+      seedCoverSearch(stores, "done", [
+        { status: "found", cover: COVER_ROWS.cover, source: "folder" },
+        { status: "found", cover: COVER_ROWS.wide, source: "trackMetadata" },
+        { status: "notFound" },
+        { status: "failed", error: "no album 4" },
+      ]),
+    render: () => <FindCoverModal />,
+  },
   "rate/modal": {
     setup: (stores) => {
       stores.app.store.setState((s) => {

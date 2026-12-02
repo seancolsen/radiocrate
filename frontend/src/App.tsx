@@ -30,6 +30,7 @@ import SchemaDialogs from "./components/SchemaDialogs";
 import StructureChangeModal from "./components/StructureChangeModal";
 import AddToPlaylistModal from "./components/AddToPlaylistModal";
 import RateModal from "./components/RateModal";
+import FindCoverModal from "./components/FindCoverModal";
 import DeleteConfirmModal from "./components/DeleteConfirmModal";
 import RecordDeleteModal from "./components/RecordDeleteModal";
 import ExportDataModal from "./components/ExportDataModal";
@@ -284,6 +285,8 @@ export default function App(): JSX.Element {
           offered. */}
       <AddToPlaylistModal />
       <RateModal />
+      {/* Raised by an album's "Find cover art" action. */}
+      <FindCoverModal />
       {/* Raised by the "Delete" action, on a result row's records or the
           record editor's. */}
       <RecordDeleteModal />

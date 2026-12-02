@@ -42,6 +42,7 @@ function handlers(): ActionHandlers {
     unqueueRows: vi.fn(),
     unqueueTracks: vi.fn(),
     requestRate: vi.fn(),
+    requestFindCover: vi.fn(),
     requestAddToPlaylist: vi.fn(),
     requestAddTracksToPlaylist: vi.fn(),
     navigateRecords: vi.fn(),
@@ -76,7 +77,10 @@ describe("listActions", () => {
       labels(
         list("results", { table: "album", records: [record("album", "b")] }),
       ),
-    ).toEqual([["Show tracks"], ["Edit", "Delete…"]]);
+    ).toEqual([
+      ["Show tracks", "Find cover art…"],
+      ["Edit", "Delete…"],
+    ]);
   });
 
   it("offers a table with no custom actions only the common ones", () => {
@@ -99,6 +103,7 @@ describe("listActions", () => {
         "Rate track…",
         "Add track to playlist…",
         "Show album tracks",
+        "Find album cover art…",
       ],
       ["Edit track", "Edit album", "Delete track…", "Delete album…"],
     ]);
@@ -166,6 +171,18 @@ describe("actions", () => {
     expect(h.queueRows).toHaveBeenCalledWith("tab", [4], "last");
     recordAction("track.queue").run(target({ place: "embedded" }), h);
     expect(h.queueTracks).toHaveBeenCalledWith(["t1"], "last");
+  });
+
+  it("finds cover art for any number of albums, in a dialog", () => {
+    const h = handlers();
+    const albums = [record("album", "a1"), record("album", "a2")];
+    const find = recordAction("album.find_cover");
+    find.run(target({ table: "album", records: albums }), h);
+    expect(h.requestFindCover).toHaveBeenCalledWith("tab", albums);
+    expect(actionLabel(find, "album", false)).toBe("Find cover art…");
+    expect(actionLabel(find, "album", true)).toBe("Find album cover art…");
+    const listing = list("results", { table: "album", records: albums });
+    expect(labels(listing)[0]).toContain("Find cover art…");
   });
 
   it("edits a row's records in the editor, and an embedded one on top of it", () => {

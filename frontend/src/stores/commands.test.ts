@@ -480,6 +480,7 @@ describe("commands store", () => {
           id: "t1",
           title: "T",
           artists: [],
+          cover: null,
           sourceTabId: null,
           rowIndex: null,
         },

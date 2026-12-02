@@ -187,6 +187,7 @@ test("the toolbar's actions menu acts on the whole selection", async ({
     "Rate track…",
     "Add track to playlist…",
     "Show album tracks",
+    "Find album cover art…",
     "Edit track",
     "Edit album",
     "Delete track…",

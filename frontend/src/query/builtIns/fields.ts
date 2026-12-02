@@ -58,6 +58,8 @@ export const BUILT_IN_FIELDS: Readonly<
   Record<string, readonly (readonly [FieldRef, BuiltInField])[]>
 > = {
   album: [
+    // First, as a cover is at the top of anything about an album.
+    [column("cover"), { order: 0 }],
     [column("id"), { ...HIDDEN, order: 1 }],
     [computed("main_artists"), { order: 1.5 }],
     [column("title"), { order: 2 }],

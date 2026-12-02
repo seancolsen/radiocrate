@@ -17,6 +17,9 @@ export interface TrackMetadata {
   /** The stretch of the file the track is, or `null` when it's the whole of
    * it. */
   region: TrackRegion | null;
+  /** The cover of the track's album: an attachment's id, or `null` when it
+   * has none (or no album). */
+  cover: string | null;
 }
 
 /** Escapes a value for embedding in a single-quoted SQL literal. */
@@ -24,7 +27,7 @@ function sqlLiteral(value: string): string {
   return value.replace(/'/g, "''");
 }
 
-/** Fetches a track's title and credited artists. Returns `undefined` when the id
+/** Fetches a track's title, credited artists and album cover. Returns `undefined` when the id
  * matches no row (or the query fails) — the bar just shows nothing rather than
  * an error. */
 export async function fetchTrackMetadata(
@@ -40,8 +43,10 @@ export async function fetchTrackMetadata(
     // decodes natively (it can't decode DuckDB's intervals).
     `select t.id::text as id, t.title, a.artists, ` +
     `epoch(f.duration) as duration, t.file::text as file, ` +
-    `epoch(t.start_position) as start_at, epoch(t.end_position) as end_at ` +
+    `epoch(t.start_position) as start_at, epoch(t.end_position) as end_at, ` +
+    `al.cover as cover ` +
     `from track t left join file f on f.id = t.file ` +
+    `left join album al on al.id = t.album ` +
     `left join a on a.track = t.id ` +
     `where t.id = TRY_CAST('${sqlLiteral(trackId)}' as UUID);`;
 
@@ -53,6 +58,7 @@ export async function fetchTrackMetadata(
     const artists = row["artists"];
     const duration: unknown = row["duration"];
     const file: unknown = row["file"];
+    const cover: unknown = row["cover"];
     const seconds = (value: unknown): number | null =>
       typeof value === "number" && Number.isFinite(value) ? value : null;
     const start = seconds(row["start_at"]);
@@ -67,6 +73,7 @@ export async function fetchTrackMetadata(
           ? duration
           : null,
       title: title == null ? null : stringifyArrowValue(title),
+      cover: cover == null ? null : stringifyArrowValue(cover),
       artists: isListLikeValue(artists)
         ? Array.from(artists as Iterable<unknown>)
             .filter((a) => a != null)

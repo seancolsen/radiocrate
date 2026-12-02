@@ -1,6 +1,7 @@
 import { useState, type JSX, type PointerEvent } from "react";
 import type { LoadedRange } from "../audio/engine";
 import { Icons } from "../icons";
+import { thumbnailRungFor, thumbnailUrl } from "../query/attachments";
 import { formatSeconds } from "../query/format";
 import { useApp, useAppActions } from "../stores/react";
 import IconButton from "./ui/IconButton";
@@ -201,7 +202,43 @@ function Timeline(): JSX.Element {
   );
 }
 
-/** The now-playing bar: a round play/pause button on the left; beside it the
+/** The cover's side in the bar, in CSS pixels (`size-10`). */
+const COVER_SIZE = 40;
+
+/** The playing track's album cover, at the bar's far left, or a placeholder
+ * of the same size when the album has none (or its thumbnail can't be made),
+ * so that the play button never moves. */
+function AlbumCover(props: { id: string | null }): JSX.Element {
+  // The cover whose thumbnail failed, so a new one is tried again.
+  const [failedId, setFailedId] = useState<string | null>(null);
+  const shown = props.id !== null && props.id !== failedId ? props.id : null;
+  return (
+    <div
+      data-testid="now-playing-cover"
+      className="bg-edge/40 text-ink-weak flex size-10 shrink-0 items-center justify-center overflow-hidden rounded"
+    >
+      {shown !== null ? (
+        <img
+          // A new element per cover: the old picture never lingers while the
+          // new one loads.
+          key={shown}
+          src={thumbnailUrl(
+            shown,
+            thumbnailRungFor(COVER_SIZE, "cover", window.devicePixelRatio),
+          )}
+          alt="Album cover"
+          className="size-full object-cover"
+          onError={() => setFailedId(shown)}
+        />
+      ) : (
+        <Icons.Album aria-hidden className="size-6 opacity-60" />
+      )}
+    </div>
+  );
+}
+
+/** The now-playing bar: the album's cover at the far left, then a round
+ * play/pause button; beside it the
  * track's title and artists over the seek timeline (or, when the track
  * couldn't be played, why not), with Next and the overflow menu at the right
  * end of the title row. Renders nothing when no track is loaded, or while the
@@ -227,8 +264,9 @@ export default function NowPlaying(): JSX.Element | null {
   return (
     <div
       data-testid="now-playing"
-      className="bg-sheet border-edge flex h-[52px] shrink-0 items-center gap-3 border-t pr-2 pl-3"
+      className="bg-sheet border-edge flex h-[52px] shrink-0 items-center gap-3 border-t pr-2 pl-1.5"
     >
+      <AlbumCover id={track.cover} />
       <button
         type="button"
         {...triggerProps}

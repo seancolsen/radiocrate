@@ -497,7 +497,14 @@ describe("clickRow / moveRowSelection", () => {
       ...(bundle.store.getState().pages["a"]?.selection?.rows ?? []),
     ];
     bundle.actions.seedNowPlaying(
-      { sourceTabId: "a", id: "t1", rowIndex: 1, title: null, artists: [] },
+      {
+        sourceTabId: "a",
+        id: "t1",
+        rowIndex: 1,
+        title: null,
+        artists: [],
+        cover: null,
+      },
       { ...IDLE_PLAYBACK, playing: true, hasNext: false },
     );
     bundle.actions.clickRow("a", 3, { shift: false, ctrl: false });
@@ -578,7 +585,14 @@ describe("setResults", () => {
     bundle.actions.clickRow("a", 1, { shift: false, ctrl: false });
     bundle.actions.setMultiSelect("a", true);
     bundle.actions.seedNowPlaying(
-      { sourceTabId: "a", id: "t1", rowIndex: 1, title: null, artists: [] },
+      {
+        sourceTabId: "a",
+        id: "t1",
+        rowIndex: 1,
+        title: null,
+        artists: [],
+        cover: null,
+      },
       { ...IDLE_PLAYBACK, playing: true, hasNext: false },
     );
 
@@ -4561,7 +4575,7 @@ describe("creating and managing playlists", () => {
       const ROWS = [["t2"], [""], ["t1"], ["t2"]];
       const playing = (sourceTabId: string, id: string, rowIndex: number) =>
         bundle.actions.seedNowPlaying(
-          { sourceTabId, id, rowIndex, title: null, artists: [] },
+          { sourceTabId, id, rowIndex, title: null, artists: [], cover: null },
           { ...IDLE_PLAYBACK, playing: true, hasNext: true },
         );
       /** Converts "q" and runs the new playlist's page, whose rows are the

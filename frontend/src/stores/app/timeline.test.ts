@@ -407,6 +407,7 @@ describe("the timeline manager", () => {
       vi.mocked(fetchTrackMetadata).mockResolvedValue({
         title: "A",
         artists: [],
+        cover: null,
         duration: 300,
         region: { file: "file-1", start: 5, end: null },
       });

@@ -351,6 +351,29 @@ height: number | null,
  */
 added: string, };
 
+export type AlbumFindCoverParams = { albumId: string, 
+/**
+ * Look at the pictures in the album's folder.
+ */
+folder: boolean, 
+/**
+ * Look at the pictures embedded in its tracks' tags.
+ */
+trackMetadata: boolean, };
+
+export type CoverSource = "folder" | "trackMetadata";
+
+export type FoundCover = { 
+/**
+ * The cover's attachment, or `null` when none was found, and the album's
+ * cover was left as it was.
+ */
+cover: AttachmentRow | null, source: CoverSource | null, 
+/**
+ * Whether the album already held this cover.
+ */
+unchanged: boolean, };
+
 export type Topic = "sources" | "presets" | "settings" | "keybindings" | "field-metadata" | "table-settings" | "computed-columns" | "custom-comparisons" | "contextual-queries" | "ratings" | "schema";
 
 export type EventsHello = { epoch: string, versions: Record<Topic, number>, };

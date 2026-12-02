@@ -1,5 +1,7 @@
 import type {
+  AttachmentRow,
   ComputedColumnRow,
+  CoverSource,
   CustomComparisonRow,
   DdlOperation,
   DmlOperation,
@@ -324,11 +326,54 @@ export interface TrackAnchor {
   rowIndex: number | null;
 }
 
+/** How "Find cover art" is going for one album. */
+export type CoverSearchStatus =
+  | "waiting"
+  | "searching"
+  /** Found, and now the album's cover. */
+  | "found"
+  /** Found, and the cover the album already had. */
+  | "unchanged"
+  | "notFound"
+  | "failed";
+
+/** One album the "Find cover art" dialog looks for a cover for. */
+export interface CoverSearchAlbum {
+  id: string;
+  /** Its title, once read: null until then, or when it has none. */
+  title: string | null;
+  status: CoverSearchStatus;
+  /** The cover found, once one is. */
+  cover: AttachmentRow | null;
+  source: CoverSource | null;
+  /** Why the search failed, when it did. */
+  error: string | null;
+}
+
+/** The "Find cover art" dialog: the albums it's on, the channels the user has
+ * checked, and how far it's got. `run` tells one opening from the next, so a
+ * search still going when the dialog closed lands nowhere. */
+export interface CoverSearch {
+  run: number;
+  /** The tab the albums were chosen on, whose rows show the covers found. */
+  tabId: string;
+  albums: CoverSearchAlbum[];
+  /** Look in the albums' folders. */
+  folder: boolean;
+  /** Look in their tracks' embedded pictures. */
+  trackMetadata: boolean;
+  phase: "choosing" | "searching" | "done";
+}
+
 /** The track shown in the now-playing bar, and where it came from. */
 export interface CurrentTrack extends TrackAnchor {
   /** Filled in asynchronously by the metadata fetch (null until it lands). */
   title: string | null;
   artists: string[];
+  /** Its album's cover, an attachment's id, or null when the album has none:
+   * filled in by the same fetch. Until that lands it's the cover of the track
+   * before, so an album's tracks don't flash the placeholder between them. */
+  cover: string | null;
 }
 
 /** A track the user queued to play next — after the playing track and the
@@ -792,6 +837,8 @@ export interface AppState {
     tabId: string;
     records: readonly RecordRef[];
   } | null;
+  /** The "Find cover art" dialog, when open (see {@link CoverSearch}). */
+  coverSearch: CoverSearch | null;
   /** The "Delete records" dialog, when open (see {@link RecordDelete}). */
   recordDelete: RecordDelete | null;
   /** The review of a rename or removal of a table, column, computed column or
@@ -1062,6 +1109,7 @@ export function initialState(env: AppEnv): AppState {
     pendingDelete: null,
     pendingAddToPlaylist: null,
     pendingRate: null,
+    coverSearch: null,
     recordDelete: null,
     structureChange: null,
     rowDrag: null,

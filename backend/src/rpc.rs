@@ -9,18 +9,19 @@
 use std::sync::Arc;
 
 use api_schema::{
-    AppVersion, BuiltInPresetDefault, CLIENT_ID_HEADER, CollectionLeftoverFoldersParams,
-    ColumnSummary, ComputedColumnRow, CustomComparisonRow, FieldMetadataRow, FieldOrder, FieldRef,
-    FilterStrategy, FolderDeleteParams, FolderRenameParams, Keybinding, KeybindingDeleteParams,
-    MetadataComputedColumnDeleteParams, MetadataComputedColumnRenameParams,
-    MetadataCustomComparisonDeleteParams, MetadataCustomComparisonRenameParams,
-    MetadataFieldResetOrderParams, MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams,
-    MetadataFieldSetSortingParams, MetadataFieldSetVisibleParams, MetadataTableSetOrderParams,
-    MetadataTableSetQuerydownParams, MetadataTableSetVisibleParams, MultiLink, Placement, Preset,
-    PresetBuiltInDefaultSetParams, PresetDeleteParams, PresetUpdateParams, QueryDeleteParams,
-    Setting, SettingDeleteParams, Source, SourceArrangeParams, SourceFolder, SourceKind,
-    SourceRecordPlayParams, SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow,
-    TableOrder, TableQuerydownSetting, TableSummary, Topic, TreeItemKind,
+    AlbumFindCoverParams, AppVersion, BuiltInPresetDefault, CLIENT_ID_HEADER,
+    CollectionLeftoverFoldersParams, ColumnSummary, ComputedColumnRow, CustomComparisonRow,
+    FieldMetadataRow, FieldOrder, FieldRef, FilterStrategy, FolderDeleteParams, FolderRenameParams,
+    Keybinding, KeybindingDeleteParams, MetadataComputedColumnDeleteParams,
+    MetadataComputedColumnRenameParams, MetadataCustomComparisonDeleteParams,
+    MetadataCustomComparisonRenameParams, MetadataFieldResetOrderParams,
+    MetadataFieldSetDisplayParams, MetadataFieldSetOrderParams, MetadataFieldSetSortingParams,
+    MetadataFieldSetVisibleParams, MetadataTableSetOrderParams, MetadataTableSetQuerydownParams,
+    MetadataTableSetVisibleParams, MultiLink, Placement, Preset, PresetBuiltInDefaultSetParams,
+    PresetDeleteParams, PresetUpdateParams, QueryDeleteParams, Setting, SettingDeleteParams,
+    Source, SourceArrangeParams, SourceFolder, SourceKind, SourceRecordPlayParams,
+    SourceRenameParams, SourceUpdateDefinitionParams, TableMetadataRow, TableOrder,
+    TableQuerydownSetting, TableSummary, Topic, TreeItemKind,
 };
 use axum::Json;
 use axum::extract::State;
@@ -507,6 +508,13 @@ fn dispatch_legacy(
                 .map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }),
+        // "Find cover art", for one album: the folder and files are looked through outside the
+        // lock, and the album's cover set under it, if one was found.
+        "album.find_cover" => {
+            let p: AlbumFindCoverParams = from_params(params)?;
+            let found = crate::covers::find_for_album(state, origin, &p)?;
+            serde_json::to_value(found).map_err(|e| e.to_string())
+        }
         // What deleting the audio of some `file` records would leave behind: the folders with no
         // audio left in them but other files (cover art, a cue sheet), for the "Delete records"
         // dialog to offer along with the audio. The paths are read under the lock; the folders
@@ -3193,8 +3201,8 @@ mod tests {
                 .count(),
             1
         );
-        // 0019's fifteen, 0022's two, and the one scrobble link.
-        assert_eq!(schema.links.len(), 18);
+        // 0019's fifteen, 0022's two, 0029's album cover, and the one scrobble link.
+        assert_eq!(schema.links.len(), 19);
     }
 
     #[test]
@@ -3305,6 +3313,52 @@ mod tests {
                  VALUES ('{Q2}', 'artist', 'again', NULL);"
             ))
             .is_err()
+        );
+    }
+
+    #[test]
+    fn migration_0029_gives_albums_a_cover_linked_to_the_attachments() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate_through(&mut conn, 29);
+        conn.execute_batch(
+            "INSERT INTO album (id, title, cover) VALUES (uuid(), 'Kind of Blue', 'abc');",
+        )
+        .unwrap();
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT count(*) FROM metadata.relationship WHERE schema_name = 'main' \
+                 AND table_name = 'album' AND column_name = 'cover' \
+                 AND target_schema_name = 'app' AND target_table_name = 'attachment'"
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn migration_0029_keeps_a_cover_the_user_already_made() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate_through(&mut conn, 28);
+        // As the Data structure page made one: the column and its link.
+        conn.execute_batch(
+            "ALTER TABLE album ADD COLUMN cover VARCHAR;
+             INSERT INTO metadata.relationship VALUES ('main', 'album', 'cover', 'app', 'attachment');
+             INSERT INTO album (id, title, cover) VALUES (uuid(), 'Kind of Blue', 'abc');",
+        )
+        .unwrap();
+
+        crate::db::migrate_through(&mut conn, 29);
+
+        assert_eq!(
+            count(&conn, "SELECT count(*) FROM album WHERE cover = 'abc'"),
+            1
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT count(*) FROM metadata.relationship WHERE table_name = 'album'"
+            ),
+            1
         );
     }
 
@@ -3449,7 +3503,7 @@ mod tests {
         let column = |name: &str| album.columns.iter().find(|c| c.name == name).unwrap();
         assert_eq!(
             album.columns.iter().map(|c| &c.name).collect::<Vec<_>>(),
-            ["id", "title", "year"]
+            ["id", "title", "year", "cover"]
         );
         assert_eq!(column("id").null_percentage, Some(0.0));
         assert_eq!(column("id").approx_unique, 4);
@@ -3569,6 +3623,7 @@ mod tests {
             Sources, TableSettings,
         };
         use serde_json::json;
+        const ALBUM: &str = "0b3c1a52-6c41-4f1e-9f0e-7a1d2c3b4a59";
         let field = json!({ "columnName": "title" });
         let cases: Vec<(&str, Value, Vec<Topic>)> = vec![
             ("app.version", Value::Null, vec![]),
@@ -3739,6 +3794,11 @@ mod tests {
             ),
             ("collection.rescan", Value::Null, vec![]),
             (
+                "album.find_cover",
+                json!({ "albumId": ALBUM, "folder": true, "trackMetadata": true }),
+                vec![],
+            ),
+            (
                 "collection.leftover_folders",
                 json!({ "fileIds": [] }),
                 vec![],
@@ -3873,6 +3933,12 @@ mod tests {
         assert_eq!(covered, methods, "every method needs a case");
 
         let state = test_state();
+        state.read(|conn| {
+            conn.execute_batch(&format!(
+                "INSERT INTO album (id, title) VALUES ('{ALBUM}', 'Rumours')"
+            ))
+            .unwrap();
+        });
         let (_, mut rx) = state.changes.subscribe();
         for (method, params, expected) in cases {
             let result = dispatch(&state, Some("device-a"), method, params);

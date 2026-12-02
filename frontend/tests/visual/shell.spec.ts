@@ -274,6 +274,19 @@ for (const colorScheme of SCHEMES) {
     );
   });
 
+  // The album's cover at the far left, before the play button, where the
+  // other stories show its placeholder.
+  test(`now-playing/cover - ${colorScheme}`, async ({ page }) => {
+    const stage = await openStory(page, "now-playing/cover", colorScheme);
+    const cover = page.getByRole("img", { name: "Album cover" });
+    await expect
+      .poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(stage).toHaveScreenshot(
+      snapshot("now-playing/cover", colorScheme),
+    );
+  });
+
   // A track waiting on its first bytes: the spinner ring around the play
   // button, and the downloaded stretch of the timeline.
   test(`now-playing/loading - ${colorScheme}`, async ({ page }) => {

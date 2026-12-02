@@ -43,6 +43,7 @@ export const BUILT_IN_PRESETS: readonly BuiltInPreset[] = [
     baseTable: "album",
     section: "display",
     definition: String.raw`$id @{hide:yes}
+$cover
 $title @{width:[150 200]}
 $year @{width:35}
 $main_artists @{width:[200 300]}

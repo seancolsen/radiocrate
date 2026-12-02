@@ -672,7 +672,7 @@ async fn a_deletion_that_doesnt_commit_puts_the_content_back() {
 async fn deleting_an_attachment_a_field_still_holds_is_refused() {
     let library = Library::new();
     let row = library.upload_row(PNG).await;
-    library.attachment_field("album", "cover");
+    // `album.cover` is the app's own attachment field (migration 0029).
     library.sql(&format!(
         "INSERT INTO album (id, title, cover) VALUES (uuid(), 'Held', '{}')",
         row.id
@@ -750,7 +750,7 @@ async fn a_reference_through_either_of_two_relationships_keeps_an_attachment() {
     let cover = library.upload_row(PNG).await;
     let picture = library.upload_row(PDF).await;
     let neither = library.upload_row(b"held by nothing").await;
-    library.attachment_field("album", "cover");
+    // `album.cover` is the app's own; `artist.picture` the user's.
     library.attachment_field("artist", "picture");
     library.sql(&format!(
         "INSERT INTO album (id, title, cover) VALUES (uuid(), 'A', '{}'), (uuid(), 'B', NULL);
@@ -779,9 +779,9 @@ async fn a_reference_through_either_of_two_relationships_keeps_an_attachment() {
 async fn a_dangling_relationship_skips_collecting_records() {
     let library = Library::new();
     let row = library.upload_row(PNG).await;
-    library.attachment_field("album", "cover");
+    library.attachment_field("album", "booklet");
     // Renamed from a DuckDB client, which leaves the relationship naming the old column.
-    library.sql("ALTER TABLE album RENAME COLUMN cover TO artwork");
+    library.sql("ALTER TABLE album RENAME COLUMN booklet TO scans");
     library.age_records(30);
 
     let collected = collect_attachments(&library.state);

@@ -56,13 +56,16 @@ fn normalize_path(path: &Path, canonical_root: &Path) -> String {
 /// Where a path as `file.path` stores it (`./Album/x.flac`, relative to the collection root, or
 /// absolute when [`normalize_path`] couldn't make it relative) is on disk. Never resolved against
 /// the working directory, which needn't be the collection root.
-fn stored_path_on_disk(stored: &str, canonical_root: &Path) -> PathBuf {
+pub(super) fn stored_path_on_disk(stored: &str, canonical_root: &Path) -> PathBuf {
     canonical_root.join(stored.strip_prefix("./").unwrap_or(stored))
 }
 
+/// The file's BLAKE3 hash, read through in chunks rather than whole: the files are hashed several
+/// at a time, and a long recording is hundreds of megabytes.
 fn hash_file(path: &Path) -> Option<[u8; 32]> {
-    let data = fs::read(path).ok()?;
-    Some(*blake3::hash(&data).as_bytes())
+    let mut hasher = blake3::Hasher::new();
+    hasher.update_reader(fs::File::open(path).ok()?).ok()?;
+    Some(*hasher.finalize().as_bytes())
 }
 
 fn classify_file(

@@ -145,6 +145,7 @@ test("a row's context menu offers one entry per table it identifies", async ({
     "Rate track…",
     "Add track to playlist…",
     "Show album tracks",
+    "Find album cover art…",
     "Edit track",
     "Edit album",
     "Delete track…",
@@ -209,6 +210,7 @@ test("a menu raised before the lineage lands takes up its entries as it does", a
     "Rate track…",
     "Add track to playlist…",
     "Show album tracks",
+    "Find album cover art…",
     "Edit track",
     "Edit album",
     "Delete track…",
@@ -246,6 +248,7 @@ test("in multi-select mode, rows the lineage hasn't landed for raise no menu", a
     "Rate track…",
     "Add track to playlist…",
     "Show album tracks",
+    "Find album cover art…",
     "Edit track",
     "Edit album",
     "Delete track…",
@@ -2360,6 +2363,7 @@ test("an embedded record's menu goes on from it, as a result row's does", async 
     .click({ button: "right" });
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
     "Show tracks",
+    "Find cover art…",
     "Edit",
     "Clear",
   ]);

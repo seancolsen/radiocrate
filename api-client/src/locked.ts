@@ -17,7 +17,7 @@ export interface LockedTable {
  * adds to it.
  */
 export const LOCKED_TABLES: readonly LockedTable[] = [
-  { schema: "main", table: "album", columns: ["id", "title", "year"] },
+  { schema: "main", table: "album", columns: ["id", "title", "year", "cover"] },
   { schema: "main", table: "artist", columns: ["id", "name"] },
   { schema: "main", table: "artist_ignored_album", columns: ["artist", "ignored_album"] },
   { schema: "main", table: "credit", columns: ["track", "artist", "order", "role"] },

@@ -682,6 +682,7 @@ export function createCommandsStore(
       a.pendingDelete !== null ||
       a.pendingAddToPlaylist !== null ||
       a.pendingRate !== null ||
+      a.coverSearch !== null ||
       a.recordDelete !== null ||
       a.rowDrag !== null ||
       a.viewSql !== null ||

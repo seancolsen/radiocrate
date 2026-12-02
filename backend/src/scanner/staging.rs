@@ -56,7 +56,10 @@ pub fn create_staging_tables(conn: &Connection) -> Result<(), duckdb::Error> {
     conn.execute_batch(
         "
         CREATE TEMP TABLE staging_artist (id UUID, name TEXT);
-        CREATE TEMP TABLE staging_album (id UUID, title TEXT, year USMALLINT);
+        CREATE TEMP TABLE staging_album (id UUID, title TEXT, year USMALLINT, cover TEXT);
+        CREATE TEMP TABLE staging_attachment (
+            id TEXT, mime TEXT, size BIGINT, width INTEGER, height INTEGER
+        );
         CREATE TEMP TABLE staging_file (
             id UUID, path TEXT, hash BLOB, size UINTEGER,
             format format, duration REAL, mtime BIGINT
@@ -73,6 +76,8 @@ pub fn create_staging_tables(conn: &Connection) -> Result<(), duckdb::Error> {
     )
 }
 
+// One appender per staging table, each the same few lines.
+#[allow(clippy::too_many_lines)]
 pub fn insert_staging_data(conn: &Connection, data: &StagingData) -> Result<(), duckdb::Error> {
     {
         let mut app = conn.appender("staging_artist")?;
@@ -86,7 +91,21 @@ pub fn insert_staging_data(conn: &Connection, data: &StagingData) -> Result<(), 
         let mut app = conn.appender("staging_album")?;
         for a in &data.albums {
             let year: Option<u16> = a.year;
-            app.append_row(params![a.id.to_string(), a.title, year])?;
+            app.append_row(params![a.id.to_string(), a.title, year, a.cover])?;
+        }
+        app.flush()?;
+    }
+
+    {
+        let mut app = conn.appender("staging_attachment")?;
+        for a in &data.attachments {
+            app.append_row(params![
+                a.id,
+                a.mime,
+                a.size.cast_signed(),
+                a.width,
+                a.height
+            ])?;
         }
         app.flush()?;
     }
@@ -172,6 +191,9 @@ pub fn insert_staging_data(conn: &Connection, data: &StagingData) -> Result<(), 
     Ok(())
 }
 
+// A new album's cover is an attachment the scanner has already stored (`album_covers`); its record
+// goes in here, unless the same picture is already recorded (two albums can share one).
+//
 // The staging tables carry role and tag *names*, not ids: the scanner reads names out of the files
 // and only this merge knows which of them the collection already has a record for. So each of the
 // two shared-value tables gets any name it is missing, and the rows that reference it are then
@@ -184,7 +206,13 @@ const BATCH_SQL: &str = "
 BEGIN TRANSACTION;
 
 INSERT INTO artist (id, name) SELECT id, name FROM staging_artist;
-INSERT INTO album (id, title, year) SELECT id, title, year FROM staging_album;
+INSERT INTO album (id, title, year, cover) SELECT id, title, year, cover FROM staging_album;
+
+INSERT INTO app.attachment (id, mime, size, width, height)
+SELECT id, any_value(mime), any_value(size), any_value(width), any_value(height)
+FROM staging_attachment
+GROUP BY id
+ON CONFLICT DO NOTHING;
 
 INSERT INTO tag (id, name)
 SELECT uuid(), tag FROM staging_track_tag
@@ -233,6 +261,7 @@ pub fn drop_staging_tables(conn: &Connection) -> Result<(), duckdb::Error> {
         "
         DROP TABLE staging_artist;
         DROP TABLE staging_album;
+        DROP TABLE staging_attachment;
         DROP TABLE staging_file;
         DROP TABLE staging_track;
         DROP TABLE staging_track_tag;

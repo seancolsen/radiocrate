@@ -9,14 +9,14 @@ import { definitionToStored } from "../../src/query/definition";
 // tracks shows their album's cover with no annotation, because the lineage
 // traces its column to an attachment field, and the grid draws the server's
 // thumbnail of it. How each place and fit looks is `tests/visual`'s
-// (`results/thumbnails-*`).
+// (`results/thumbnails-*`), and what the scan finds is `covers.spec.ts`'s.
 
 /** The cover: a 300 × 200 PNG, a test asset rather than part of the sample
  * library. */
 const COVER = path.join(import.meta.dirname, "assets", "cover.png");
 
-/** The query: Rumours's tracks, which have a cover, then Thriller's, which
- * don't. Its display names no formatter. */
+/** The query: Rumours's tracks, given a cover, then Thriller's, whose cover
+ * is taken away. Its display names no formatter. */
 const DISPLAY = "$album.cover\n$title";
 const FILTER = '[\nalbum.title:="Rumours"\nalbum.title:="Thriller"\n]';
 const SORT = "\\\\album.title \\\\title";
@@ -31,22 +31,9 @@ test("a query of tracks shows their album's cover, with no annotation", async ({
   let cover = "";
 
   await test.step("arrange a cover on Rumours, and a query of tracks", async () => {
-    // An attachment field `cover` on album, as the Data structure page makes
-    // one: a nullable column linking to `app.attachment`.
-    await api.rpc("ddl", {
-      operations: [
-        {
-          op: "addColumn",
-          schemaName: "main",
-          tableName: "album",
-          columnName: "cover",
-          dataType: null,
-          notNull: false,
-          default: null,
-          link: { schemaName: "app", tableName: "attachment" },
-        },
-      ],
-    });
+    // `album.cover` is the app's own attachment field, and the scan has
+    // filled it from the sample's pictures. Rumours gets the test's picture
+    // instead, and Thriller none.
     const uploaded = await request.post("/api/attachments", {
       data: fs.readFileSync(COVER),
       headers: { "Content-Type": "image/png" },
@@ -56,6 +43,9 @@ test("a query of tracks shows their album's cover, with no annotation", async ({
     const [rumours] = await db.query(
       "SELECT id::VARCHAR AS id FROM album WHERE title = 'Rumours'",
     );
+    const [thriller] = await db.query(
+      "SELECT id::VARCHAR AS id FROM album WHERE title = 'Thriller'",
+    );
     await api.rpc("dml", {
       operations: [
         {
@@ -64,6 +54,13 @@ test("a query of tracks shows their album's cover, with no annotation", async ({
           table: "album",
           where: { id: rumours.id as string },
           values: { cover },
+        },
+        {
+          operation: "update",
+          id: "none",
+          table: "album",
+          where: { id: thriller.id as string },
+          values: { cover: null },
         },
       ],
     });

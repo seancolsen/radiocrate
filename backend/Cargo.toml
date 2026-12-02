@@ -38,6 +38,15 @@ clap = { version = "4.5", features = ["derive"] }
 # The minor version encodes DuckDB's: 1.20000.x bundles DuckDB v2.0.0.
 duckdb = { version = "1.20000.2", default-features = false, features = ["bundled", "json"] }
 jiff = "0.2"
+# The pictures embedded in audio files' tags, for album covers (`covers.rs`): ID3v2's APIC, FLAC's
+# PICTURE blocks (an ID3v2 tag stuck before `fLaC` is skipped), Vorbis comments'
+# METADATA_BLOCK_PICTURE and COVERART, MP4's `covr`, APE's cover items, and the ID3 chunks of WAV
+# and AIFF. Symphonia, which reads the rest of the tags, knows only some of these. Every length a
+# file declares is checked against lofty's allocation limit (16 MiB) before it's allocated.
+# 0.25 needs a newer `flate2` (for compressed ID3v2 frames), and `flate2` is a build dependency of
+# `libduckdb-sys`, so updating it rebuilds DuckDB; 0.25 without that feature doesn't compile
+# (0.25.5). Move up with the next DuckDB bump, which rebuilds it anyway.
+lofty = "0.24"
 audiopus = "0.3.0-rc.0"
 rayon = "1"
 rubato = "0.16"

@@ -30,6 +30,7 @@ export type RecordActionId =
   | "artist.show_albums"
   | "artist.show_tracks"
   | "album.show_tracks"
+  | "album.find_cover"
   | "edit"
   | "delete";
 
@@ -84,6 +85,7 @@ export interface ActionHandlers {
   unqueueRows: (tabId: string, rows: Iterable<number>) => void;
   unqueueTracks: (ids: readonly string[]) => void;
   requestRate: (tabId: string, records: readonly RecordRef[]) => void;
+  requestFindCover: (tabId: string, records: readonly RecordRef[]) => void;
   requestAddToPlaylist: (tabId: string, rows: Iterable<number>) => void;
   requestAddTracksToPlaylist: (
     tabId: string,
@@ -363,6 +365,19 @@ export const CUSTOM_ACTIONS: readonly CustomAction[] = [
     globalSearch: true,
     run: (target, handlers) =>
       handlers.navigateRecords(target.tabId, "album_tracks", target.records),
+  },
+  {
+    id: "album.find_cover",
+    kind: "custom",
+    table: "album",
+    name: "Find cover art",
+    qualifiedName: (noun) => `Find ${noun} cover art`,
+    icon: "FindCover",
+    multiple: true,
+    opens: "modal",
+    globalSearch: false,
+    run: (target, handlers) =>
+      handlers.requestFindCover(target.tabId, target.records),
   },
 ];
 

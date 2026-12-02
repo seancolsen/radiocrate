@@ -22,7 +22,7 @@ fn is_disc_folder(name: &str) -> bool {
 }
 
 /// Determine the "album directory" for a file, looking through disc folders.
-fn album_directory(file_path: &Path) -> Option<PathBuf> {
+pub(crate) fn album_directory(file_path: &Path) -> Option<PathBuf> {
     let parent = file_path.parent()?;
     let dir_name = parent.file_name()?.to_str()?;
 
@@ -57,23 +57,30 @@ fn collect_artists(
 
 fn collect_albums(results: &ScanResults) -> (HashMap<(String, PathBuf), Uuid>, Vec<StagingAlbum>) {
     let mut album_map: HashMap<(String, PathBuf), Uuid> = HashMap::new();
-    let mut album_years: HashMap<Uuid, Option<u16>> = HashMap::new();
+    let mut albums: HashMap<Uuid, StagingAlbum> = HashMap::new();
 
     for nf in &results.new_files {
         let album_dir = album_directory(Path::new(&nf.path)).unwrap_or_default();
-        let key = (nf.metadata.album.clone(), album_dir);
+        let key = (nf.metadata.album.clone(), album_dir.clone());
         let album_id = *album_map.entry(key).or_insert_with(Uuid::new_v4);
-        album_years.entry(album_id).or_insert(nf.metadata.year);
+        albums
+            .entry(album_id)
+            .or_insert_with(|| StagingAlbum {
+                id: album_id,
+                title: nf.metadata.album.clone(),
+                year: nf.metadata.year,
+                folder: album_dir,
+                tracks: Vec::new(),
+                cover: None,
+            })
+            .tracks
+            .push(nf.path.clone());
     }
 
-    let staging_albums: Vec<StagingAlbum> = album_map
-        .iter()
-        .map(|((title, _), &id)| StagingAlbum {
-            id,
-            title: title.clone(),
-            year: album_years.get(&id).copied().flatten(),
-        })
-        .collect();
+    let mut staging_albums: Vec<StagingAlbum> = albums.into_values().collect();
+    for album in &mut staging_albums {
+        album.tracks.sort();
+    }
 
     (album_map, staging_albums)
 }
@@ -167,6 +174,7 @@ pub fn prepare_staging_data(
     StagingData {
         artists: new_artist_records,
         albums: staging_albums,
+        attachments: Vec::new(),
         files: staging_files,
         tracks: staging_tracks,
         track_tags: staging_track_tags,

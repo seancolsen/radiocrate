@@ -73,6 +73,13 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   fs.mkdirSync(options.dbDir, { recursive: true });
   if (template !== null) {
     fs.copyFileSync(template, path.join(options.dbDir, DB_FILE));
+    // The covers the scan found, which the database's records name.
+    const attachments = path.join(path.dirname(template), "attachments");
+    if (fs.existsSync(attachments)) {
+      fs.cpSync(attachments, path.join(options.dbDir, "attachments"), {
+        recursive: true,
+      });
+    }
   }
   for (let attempt = 1; ; attempt++) {
     try {

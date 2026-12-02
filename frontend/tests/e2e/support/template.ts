@@ -24,6 +24,8 @@ const INPUTS = [
   "backend/src/migrations",
   "backend/src/new_library.rs",
   "backend/src/scanner",
+  // What the scan finds for an album's cover.
+  "backend/src/covers.rs",
   "backend/src/db.rs",
 ];
 

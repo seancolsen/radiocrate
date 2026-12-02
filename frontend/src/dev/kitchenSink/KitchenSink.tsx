@@ -61,6 +61,8 @@ import {
   SearchScopeToggles,
 } from "../../components/GlobalSearch";
 import { cx } from "../../components/ui/cx";
+import { AlbumRow } from "../../components/FindCoverModal";
+import type { CoverSearchAlbum } from "../../stores/app/state";
 import {
   NothingAffected,
   PlanReview,
@@ -900,6 +902,37 @@ function NowPlayingParts(): JSX.Element {
   );
 }
 
+/** The "Find cover art" dialog's albums, one per way a search goes. No
+ * picture is served here, so the found ones show the placeholder. */
+const COVER_SEARCH_ALBUMS: readonly CoverSearchAlbum[] = (
+  [
+    ["Lemonade", "found"],
+    ["Blonde", "searching"],
+    ["To Pimp a Butterfly", "notFound"],
+    ["Untitled", "failed"],
+  ] as const
+).map(([title, status]) => ({
+  id: title,
+  title,
+  status,
+  cover: null,
+  source: status === "found" ? "folder" : null,
+  error: status === "failed" ? "no album" : null,
+}));
+
+/** The "Find cover art" dialog's list: a failed search in the danger color. */
+function FindCoverParts(): JSX.Element {
+  return (
+    <Section title="Find cover art">
+      <ul className="border-edge flex w-[400px] flex-col rounded-md border py-1">
+        {COVER_SEARCH_ALBUMS.map((album) => (
+          <AlbumRow key={album.id} album={album} choosing={false} />
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 /** The tracks the timeline specimen marks out on its file: one before the
  * selected one, the selected one, and a stretch after it that no track
  * covers. */
@@ -1201,6 +1234,7 @@ export default function KitchenSink(props: { theme: Theme }): JSX.Element {
       <Surfaces />
       <FindAndReplace />
       <NowPlayingParts />
+      <FindCoverParts />
       <TimelineParts />
       <GlobalSearchParts />
       <StructureChangeParts />

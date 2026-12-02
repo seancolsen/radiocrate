@@ -892,6 +892,37 @@ pub struct LeftoverFolder {
     pub file_count: u32,
 }
 
+/// Params of `album.find_cover`: one album, and where to look for its cover.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumFindCoverParams {
+    pub album_id: String,
+    /// Look at the pictures in the album's folder.
+    pub folder: bool,
+    /// Look at the pictures embedded in its tracks' tags.
+    pub track_metadata: bool,
+}
+
+/// Where `album.find_cover` found a cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CoverSource {
+    Folder,
+    TrackMetadata,
+}
+
+/// What `album.find_cover` found. When it found a cover, the album holds it now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundCover {
+    /// The cover's attachment, or `null` when none was found, and the album's
+    /// cover was left as it was.
+    pub cover: Option<AttachmentRow>,
+    pub source: Option<CoverSource>,
+    /// Whether the album already held this cover.
+    pub unchanged: bool,
+}
+
 /// One record of `app.attachment`, as an upload (`POST /api/attachments`)
 /// answers it: content the user uploaded into an attachment field, stored once
 /// under its hash. See `specs/2026-11-attachment-fields/spec.md`.
@@ -1284,6 +1315,12 @@ pub const METHODS: &[Method] = &[
         result: "LeftoverFolder[]",
     },
     Method {
+        wire: "album.find_cover",
+        func: "albumFindCover",
+        params: Some("AlbumFindCoverParams"),
+        result: "FoundCover",
+    },
+    Method {
         wire: "dml",
         func: "dml",
         params: Some("DmlRequest"),
@@ -1375,6 +1412,9 @@ pub fn type_decls() -> Vec<String> {
         format!("export {}", CollectionLeftoverFoldersParams::decl(&cfg)),
         format!("export {}", LeftoverFolder::decl(&cfg)),
         format!("export {}", AttachmentRow::decl(&cfg)),
+        format!("export {}", AlbumFindCoverParams::decl(&cfg)),
+        format!("export {}", CoverSource::decl(&cfg)),
+        format!("export {}", FoundCover::decl(&cfg)),
         format!("export {}", Topic::decl(&cfg)),
         format!("export {}", EventsHello::decl(&cfg)),
         format!("export {}", TopicChanged::decl(&cfg)),

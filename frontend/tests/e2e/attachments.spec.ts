@@ -10,6 +10,9 @@ import { rpcAnswered, type App } from "./support/app";
 // record editor, saved, read back after a reload, downloaded byte for byte,
 // and the same content attached twice stored once. How the field looks in
 // each state is `tests/visual/record.spec.ts`'s.
+//
+// The field is `booklet`: `album.cover` is the app's own (migration 0029),
+// and the scan has filled it already (`covers.spec.ts`).
 
 /** The content uploaded: a 300 × 200 PNG, a test asset rather than part of
  * the sample library. */
@@ -49,17 +52,23 @@ async function editAlbum(
   return editor;
 }
 
-/** Chooses the cover for the editor's attachment field, as the file picker
+/** The editor's `booklet` field. */
+const booklet = (editor: Locator) =>
+  editor.locator("[data-field-row]").filter({ hasText: "booklet" });
+
+/** Chooses the picture for the editor's `booklet` field, as the file picker
  * would, and waits for the upload to land in the field. */
-async function uploadCover(page: Page, editor: Locator): Promise<void> {
+async function uploadBooklet(page: Page, editor: Locator): Promise<void> {
   const uploaded = page.waitForResponse(
     (r) =>
       new URL(r.url()).pathname === "/api/attachments" &&
       r.request().method() === "POST",
   );
-  await editor.locator('input[type="file"]').setInputFiles(COVER);
+  await booklet(editor).locator('input[type="file"]').setInputFiles(COVER);
   expect((await uploaded).ok()).toBe(true);
-  await expect(editor.getByText("PNG image", { exact: true })).toBeVisible();
+  await expect(
+    booklet(editor).getByText("PNG image", { exact: true }),
+  ).toBeVisible();
 }
 
 /** Saves the editor and waits until it has nothing left to save. */
@@ -91,7 +100,7 @@ test("an attachment uploaded into a field is kept, downloads intact, and is stor
       .click();
     await page.getByRole("menuitem", { name: "Column…" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Name").fill("cover");
+    await dialog.getByLabel("Name").fill("booklet");
     await dialog.getByLabel("Type").selectOption("Attachment");
     const made = rpcAnswered(page, "ddl");
     await dialog
@@ -104,25 +113,27 @@ test("an attachment uploaded into a field is kept, downloads intact, and is stor
       await db.query(
         `SELECT data_type AS type, is_nullable AS nullable FROM duckdb_columns()
          WHERE schema_name = 'main' AND table_name = 'album'
-           AND column_name = 'cover'`,
+           AND column_name = 'booklet'`,
       ),
     ).toEqual([{ type: "VARCHAR", nullable: true }]);
     expect(
       await db.query(
         `SELECT target_schema_name AS s, target_table_name AS t
          FROM metadata.relationship
-         WHERE table_name = 'album' AND column_name = 'cover'`,
+         WHERE table_name = 'album' AND column_name = 'booklet'`,
       ),
     ).toEqual([{ s: "app", t: "attachment" }]);
     await look(page, "field-made");
   });
 
-  await test.step("upload a cover into an album, and save", async () => {
+  await test.step("upload a picture into an album, and save", async () => {
     await openAlbums(app);
     const editor = await editAlbum(app, page, "Rumours");
-    await expect(editor.getByText("No attachment")).toBeVisible();
-    await uploadCover(page, editor);
-    await expect(editor.locator('[aria-label="cover modified"]')).toBeVisible();
+    await expect(booklet(editor).getByText("No attachment")).toBeVisible();
+    await uploadBooklet(page, editor);
+    await expect(
+      editor.locator('[aria-label="booklet modified"]'),
+    ).toBeVisible();
     await look(page, "uploaded");
     await save(page, editor);
   });
@@ -131,12 +142,13 @@ test("an attachment uploaded into a field is kept, downloads intact, and is stor
     await app.reload();
     await openAlbums(app);
     const editor = await editAlbum(app, page, "Rumours");
-    await expect(editor.getByText("PNG image", { exact: true })).toBeVisible();
+    const field = booklet(editor);
+    await expect(field.getByText("PNG image", { exact: true })).toBeVisible();
     // Read from the picture's header as it was uploaded.
-    await expect(editor.getByText(/300 × 200/)).toBeVisible();
+    await expect(field.getByText(/300 × 200/)).toBeVisible();
     // The picture is the server's thumbnail, an AVIF the browser has drawn:
     // the 64 px rung, fit to 64 × 43.
-    const thumbnail = editor.getByTestId("attachment-value").locator("img");
+    const thumbnail = field.getByTestId("attachment-value").locator("img");
     await expect(thumbnail).toHaveAttribute("src", /\/thumbnail\?size=64$/);
     await expect
       .poll(() =>
@@ -151,9 +163,9 @@ test("an attachment uploaded into a field is kept, downloads intact, and is stor
     // The lightbox shows the rung covering the viewport, which is the picture
     // at its own size, since a thumbnail is never enlarged; the original is
     // no larger, so it isn't fetched.
-    await editor.getByRole("button", { name: "View attachment" }).click();
-    const lightbox = page.getByRole("dialog", { name: "Rumours – cover" });
-    const picture = lightbox.getByRole("img", { name: "Rumours – cover" });
+    await field.getByRole("button", { name: "View attachment" }).click();
+    const lightbox = page.getByRole("dialog", { name: "Rumours – booklet" });
+    const picture = lightbox.getByRole("img", { name: "Rumours – booklet" });
     await expect(picture).toHaveAttribute("src", /\/thumbnail\?size=2048$/);
     await expect
       .poll(() =>
@@ -168,29 +180,33 @@ test("an attachment uploaded into a field is kept, downloads intact, and is stor
     await expect(lightbox).toHaveCount(0);
 
     const downloaded = page.waitForEvent("download");
-    await editor.getByRole("link", { name: "Download attachment" }).click();
+    await field.getByRole("link", { name: "Download attachment" }).click();
     const download = await downloaded;
-    expect(download.suggestedFilename()).toBe("Rumours – cover.png");
+    expect(download.suggestedFilename()).toBe("Rumours – booklet.png");
     const saved = await download.path();
     expect(fs.readFileSync(saved).equals(fs.readFileSync(COVER))).toBe(true);
   });
 
-  await test.step("the same cover on a second album is the same attachment", async () => {
+  await test.step("the same picture on a second album is the same attachment", async () => {
     const editor = await editAlbum(app, page, "Thriller");
-    await uploadCover(page, editor);
+    await uploadBooklet(page, editor);
     await save(page, editor);
+    const stored = await db.query(
+      `SELECT count(*)::INTEGER AS attachments FROM app.attachment`,
+    );
     expect(
       await db.query(
-        `SELECT count(*)::INTEGER AS attachments FROM app.attachment`,
-      ),
-    ).toEqual([{ attachments: 1 }]);
-    expect(
-      await db.query(
-        `SELECT count(DISTINCT cover)::INTEGER AS covers,
-                count(cover)::INTEGER AS albums
+        `SELECT count(DISTINCT booklet)::INTEGER AS booklets,
+                count(booklet)::INTEGER AS albums
          FROM album`,
       ),
-    ).toEqual([{ covers: 1, albums: 2 }]);
+    ).toEqual([{ booklets: 1, albums: 2 }]);
+    // Nothing stored but the scan's covers and the one picture.
+    expect(stored).toEqual(
+      await db.query(
+        `SELECT (count(DISTINCT cover) + 1)::INTEGER AS attachments FROM album`,
+      ),
+    );
     await look(page, "second-album");
   });
 });

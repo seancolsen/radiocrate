@@ -89,6 +89,22 @@ pub struct StagingAlbum {
     pub id: Uuid,
     pub title: String,
     pub year: Option<u16>,
+    /// Its folder, as its tracks' `file.path`s have it (`./Artist - Album`), through any disc
+    /// folders; empty when its tracks are loose in the collection's root.
+    pub folder: PathBuf,
+    /// Its tracks' files, as `file.path` has them, in order.
+    pub tracks: Vec<String>,
+    /// Its cover's attachment id, once one is found.
+    pub cover: Option<String>,
+}
+
+/// The record of a cover the scanner stored: a row of `app.attachment`.
+pub struct StagingAttachment {
+    pub id: String,
+    pub mime: &'static str,
+    pub size: u64,
+    pub width: u32,
+    pub height: u32,
 }
 
 pub struct StagingFile {
@@ -143,6 +159,7 @@ pub struct StagingModified {
 pub struct StagingData {
     pub artists: Vec<StagingArtist>,
     pub albums: Vec<StagingAlbum>,
+    pub attachments: Vec<StagingAttachment>,
     pub files: Vec<StagingFile>,
     pub tracks: Vec<StagingTrack>,
     pub track_tags: Vec<StagingTrackTag>,

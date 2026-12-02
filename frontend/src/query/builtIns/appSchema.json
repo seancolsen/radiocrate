@@ -2,6 +2,18 @@
   "links": [
     {
       "from": {
+        "column": "cover",
+        "table": "album"
+      },
+      "to": {
+        "column": "id",
+        "schema": ["app"],
+        "table": "attachment"
+      },
+      "unique": false
+    },
+    {
+      "from": {
         "column": "artist",
         "table": "artist_ignored_album"
       },
@@ -219,6 +231,12 @@
           "name": "year",
           "nullable": true,
           "type": "USMALLINT"
+        },
+        {
+          "default": null,
+          "name": "cover",
+          "nullable": true,
+          "type": "VARCHAR"
         }
       ],
       "name": "album",

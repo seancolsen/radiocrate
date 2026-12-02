@@ -94,6 +94,7 @@ import Log from "~icons/material-symbols/receipt-long";
 import StartLogging from "~icons/material-symbols/radio-button-checked";
 import StopLogging from "~icons/material-symbols/stop-circle";
 import PaintRoller from "~icons/material-symbols/imagesearch-roller";
+import ImageSearch from "~icons/material-symbols/image-search";
 import Replace from "~icons/material-symbols/find-replace";
 import MatchCase from "~icons/material-symbols/match-case";
 import MatchWord from "~icons/material-symbols/match-word";
@@ -265,6 +266,7 @@ export const Icons = {
   StartLogging, // Logging page toolbar: "Start logging"
   StopLogging, // Logging page toolbar: "Stop logging"
   PaintRoller, // record editor: take one distinct value for every record
+  FindCover: ImageSearch, // the album action "Find cover art"
   Find: Search, // record editor: a text field's find-and-replace toggle
   Replace, // record editor: find and replace's "Replace" button
   MatchCase, // find and replace: the "Match case" toggle

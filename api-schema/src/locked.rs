@@ -52,7 +52,7 @@ const fn locked(
 /// Every locked table, with its locked columns: `main`'s first, then each other
 /// schema's, by name.
 pub const LOCKED_TABLES: &[LockedTable] = &[
-    locked("main", "album", &["id", "title", "year"]),
+    locked("main", "album", &["id", "title", "year", "cover"]),
     locked("main", "artist", &["id", "name"]),
     locked("main", "artist_ignored_album", &["artist", "ignored_album"]),
     locked("main", "credit", &["track", "artist", "order", "role"]),

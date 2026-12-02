@@ -648,6 +648,7 @@ for (const colorScheme of SCHEMES) {
       "Rate track…",
       "Add track to playlist…",
       "Show album tracks",
+      "Find album cover art…",
       "Edit track",
       "Edit album",
       "Delete track…",
@@ -687,6 +688,7 @@ for (const colorScheme of SCHEMES) {
       "Rate track…",
       "Add track to playlist…",
       "Show album tracks",
+      "Find album cover art…",
       "Edit track",
       "Edit album",
       "Delete track…",
@@ -737,6 +739,7 @@ for (const colorScheme of SCHEMES) {
       "Rate track…",
       "Add track to playlist…",
       "Show album tracks",
+      "Find album cover art…",
       "Edit track",
       "Edit album",
       "Delete track…",
@@ -763,6 +766,43 @@ for (const colorScheme of SCHEMES) {
     ]);
     await expect(dialog).toHaveScreenshot(snapshot("rate/modal", colorScheme));
   });
+
+  // "Find cover art…" as it opens: the channels to search, both checked, over
+  // the albums it's on; Search in the footer.
+  test(`find-cover/choosing - ${colorScheme}`, async ({ page }) => {
+    await openStory(page, "find-cover/choosing", colorScheme);
+    const dialog = page.getByRole("dialog", { name: "Find cover art" });
+    await expect(
+      dialog.getByRole("checkbox", { name: "Folder" }),
+    ).toBeChecked();
+    await expect(
+      dialog.getByRole("checkbox", { name: "Track metadata" }),
+    ).toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Search" })).toBeEnabled();
+    await expect(dialog).toHaveScreenshot(
+      snapshot("find-cover/choosing", colorScheme),
+    );
+  });
+
+  // Partway through, and done: each album with how its search went and the
+  // cover found, and the count in the footer.
+  for (const phase of ["searching", "done"]) {
+    test(`find-cover/${phase} - ${colorScheme}`, async ({ page }) => {
+      await openStory(page, `find-cover/${phase}`, colorScheme);
+      const dialog = page.getByRole("dialog", { name: "Find cover art" });
+      await expect(dialog.getByRole("status")).toHaveText(
+        phase === "done" ? "Found 2 of 4 covers" : "Searched 1 of 4 albums",
+      );
+      for (const img of await dialog.locator("img").all()) {
+        await expect
+          .poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth))
+          .toBeGreaterThan(0);
+      }
+      await expect(dialog).toHaveScreenshot(
+        snapshot(`find-cover/${phase}`, colorScheme),
+      );
+    });
+  }
 
   // The same dialog with the rating query still in flight: the note that
   // stands in for buttons that aren't there yet.
@@ -831,6 +871,7 @@ for (const colorScheme of SCHEMES) {
     const album = menu.getByRole("menu");
     await expect(album.getByRole("menuitem")).toHaveText([
       "Show tracks",
+      "Find cover art…",
       "Edit",
       "Artists",
     ]);

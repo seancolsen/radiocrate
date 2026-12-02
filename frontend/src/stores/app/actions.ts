@@ -38,6 +38,7 @@ import {
   metadataFieldSetVisible,
   metadataTableList,
   collectionLeftoverFolders,
+  albumFindCover,
   metadataTableResetOrder,
   metadataTableSetOrder,
   metadataTableSetQuerydown,
@@ -99,6 +100,7 @@ import {
   playInsert,
   ratingUpdates,
 } from "../../api/track";
+import { fetchAlbumTitles } from "../../api/album";
 import type {
   AudioQualityPref,
   LoadedRange,
@@ -454,6 +456,7 @@ import {
   reconcileTabHistory,
   type AppState,
   type GlobalSearch,
+  type CoverSearchAlbum,
   type CurrentTrack,
   type ExportRows,
   type QueuedTrack,
@@ -561,8 +564,13 @@ const AUTOSAVE_IDLE_MS = 5000;
  * update controller's background poll, which handles its own failures: a server
  * that's briefly unreachable shouldn't raise a bar. `ddl` is refused for
  * reasons the user can act on, which the dialog that asked for the change shows
- * beside what they'd change (`runDdl`). */
-const UNREPORTED_METHODS: ReadonlySet<string> = new Set(["app.version", "ddl"]);
+ * beside what they'd change (`runDdl`). `album.find_cover` fails for one album
+ * at a time, which the "Find cover art" dialog shows beside the album. */
+const UNREPORTED_METHODS: ReadonlySet<string> = new Set([
+  "app.version",
+  "ddl",
+  "album.find_cover",
+]);
 
 /** Every write method the app store exposes. Reads live in `selectors.ts`
  * instead (state management rule 1): actions are stable references, so a
@@ -1022,6 +1030,21 @@ export interface AppActions extends TimelineActions {
   confirmRate: (ratingId: string) => void;
   /** Dismiss the "Rate" dialog, rating nothing. */
   cancelRate: () => void;
+  /** The "Find cover art…" action: opens the dialog on the albums among
+   * `records`, with every channel checked, and reads their titles. */
+  requestFindCover: (tabId: string, records: readonly RecordRef[]) => void;
+  /** Check or uncheck one of the dialog's channels. */
+  setCoverSearchChannel: (
+    channel: "folder" | "trackMetadata",
+    on: boolean,
+  ) => void;
+  /** Look for each album's cover where the dialog's channels say, one album
+   * after another, each found one becoming the album's cover. Then the open
+   * pages run again, to show them. */
+  startCoverSearch: () => Promise<void>;
+  /** Close the "Find cover art" dialog. A search still going stops after the
+   * album it's on. */
+  closeCoverSearch: () => void;
   /** Set the record-editor sidebar's width while dragging the resize handle;
    * clamped, not persisted. */
   setRecordSidebarWidth: (px: number) => void;
@@ -3576,6 +3599,9 @@ export function createAppActions(
     ).catch((err) => console.error("rating update failed", err));
   };
 
+  /** Counts the "Find cover art" dialog's openings ({@link CoverSearch.run}). */
+  let coverSearchRuns = 0;
+
   /** Fetches the track's title/artists/duration, then fills them into the bar
    * and hands them to the engine (the OS media session, and the length a
    * transcoded stream lacks) — but only while that track is still the current
@@ -3587,6 +3613,7 @@ export function createAppActions(
       if (s.currentTrack) {
         s.currentTrack.title = meta.title;
         s.currentTrack.artists = meta.artists;
+        s.currentTrack.cover = meta.cover;
       }
     });
     // The stretch of its file the track is, as it stands now: what the engine
@@ -3622,7 +3649,12 @@ export function createAppActions(
     if (step === "next" && head?.id === newId) {
       set((d) => {
         d.queuedTracks = castDraft(s.queuedTracks.slice(1));
-        d.currentTrack = { ...head, title: null, artists: [] };
+        d.currentTrack = {
+          ...head,
+          title: null,
+          artists: [],
+          cover: d.currentTrack?.cover ?? null,
+        };
       });
     } else {
       // Along the rows, onto the row beside the one it left — wherever else
@@ -3686,6 +3718,7 @@ export function createAppActions(
         rowIndex: index,
         title: null,
         artists: [],
+        cover: s.currentTrack?.cover ?? null,
       };
       if (rest.length !== queued.length) s.queuedTracks = castDraft(rest);
     });
@@ -3710,6 +3743,7 @@ export function createAppActions(
         rowIndex: null,
         title: null,
         artists: [],
+        cover: s.currentTrack?.cover ?? null,
       };
       if (rest.length !== queued.length) s.queuedTracks = castDraft(rest);
     });
@@ -6380,6 +6414,121 @@ export function createAppActions(
     cancelRate: () =>
       set((s) => {
         s.pendingRate = null;
+      }),
+    requestFindCover: (tabId, records) => {
+      const ids = [
+        ...new Set(
+          records
+            .filter((record) => record.table === "album")
+            .map((record) => record.key.find((k) => k.column === "id")?.value)
+            .filter((id): id is string => id !== undefined),
+        ),
+      ];
+      if (ids.length === 0) return;
+      const run = ++coverSearchRuns;
+      set((s) => {
+        s.coverSearch = {
+          run,
+          tabId,
+          albums: ids.map((id): CoverSearchAlbum => ({
+            id,
+            title: null,
+            status: "waiting",
+            cover: null,
+            source: null,
+            error: null,
+          })),
+          folder: true,
+          trackMetadata: true,
+          phase: "choosing",
+        };
+      });
+      fetchAlbumTitles(ids).then(
+        (titles) =>
+          set((s) => {
+            if (s.coverSearch?.run !== run) return;
+            for (const album of s.coverSearch.albums) {
+              album.title = titles.get(album.id) ?? null;
+            }
+          }),
+        (err: unknown) => console.error("album titles fetch failed", err),
+      );
+    },
+    setCoverSearchChannel: (channel, on) =>
+      set((s) => {
+        if (s.coverSearch?.phase !== "choosing") return;
+        s.coverSearch[channel] = on;
+      }),
+    startCoverSearch: async () => {
+      const search = get().coverSearch;
+      if (!search || search.phase !== "choosing") return;
+      if (!search.folder && !search.trackMetadata) return;
+      const { run, tabId, folder, trackMetadata } = search;
+      set((s) => {
+        if (s.coverSearch) s.coverSearch.phase = "searching";
+      });
+      const albumOf = (
+        s: { coverSearch: AppState["coverSearch"] },
+        id: string,
+      ) =>
+        s.coverSearch?.run === run
+          ? s.coverSearch.albums.find((a) => a.id === id)
+          : undefined;
+      let changed = false;
+      for (const { id } of search.albums) {
+        if (get().coverSearch?.run !== run) return;
+        set((s) => {
+          const album = albumOf(s, id);
+          if (album) album.status = "searching";
+        });
+        try {
+          const found = await albumFindCover({
+            albumId: id,
+            folder,
+            trackMetadata,
+          });
+          changed ||= found.cover !== null && !found.unchanged;
+          set((s) => {
+            const album = albumOf(s, id);
+            if (!album) return;
+            album.status =
+              found.cover === null
+                ? "notFound"
+                : found.unchanged
+                  ? "unchanged"
+                  : "found";
+            album.cover = found.cover;
+            album.source = found.source;
+          });
+        } catch (err) {
+          set((s) => {
+            const album = albumOf(s, id);
+            if (!album) return;
+            album.status = "failed";
+            album.error = err instanceof Error ? err.message : String(err);
+          });
+        }
+      }
+      set((s) => {
+        if (s.coverSearch?.run === run) s.coverSearch.phase = "done";
+      });
+      if (!changed) return;
+      // The covers show wherever albums do: the page they were chosen on, any
+      // other page, and the now-playing bar.
+      for (const t of get().tabs) {
+        if (
+          (t.kind === "query" || t.kind === "playlist") &&
+          (t.id === tabId || !selectIsPristine(get(), t.id))
+        ) {
+          runQuery(t.id);
+        }
+      }
+      const playing = get().currentTrack;
+      if (playing) void loadMetadata(playing.id);
+    },
+    closeCoverSearch: () =>
+      set((s) => {
+        s.coverSearch = null;
       }),
     setRecordSidebarWidth: (px) =>
       set((s) => {
