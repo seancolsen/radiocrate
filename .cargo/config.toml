@@ -5,7 +5,7 @@ xtask = "run --package xtask --release --"
 # Target is armv7 (32-bit), not aarch64: this Pi runs the 32-bit Raspberry Pi
 # OS userland on top of a 64-bit-capable kernel — `uname -m` reports the
 # kernel's architecture (aarch64) regardless, so it doesn't reveal userland
-# bitness here; `file /bin/bash` does (see DEVELOPMENT.md).
+# bitness here; `file /bin/bash` does (see docker/raspberry-pi.md).
 # glibc, not musl: we tried armv7-unknown-linux-musleabihf first (static
 # musl, no runtime libc-version dependency at all), but it crashes the first
 # time any DuckDB code path throws a C++ exception — musl builds link Rust's
@@ -14,7 +14,7 @@ xtask = "run --package xtask --release --"
 # build against a custom Debian Bookworm image (see Cross.toml) rather than
 # cross-rs's default image, which links a newer glibc than Raspberry Pi OS
 # Bookworm ships and produces binaries that fail with "version `GLIBC_2.38'
-# not found". See DEVELOPMENT.md for the full story.
+# not found". See docker/raspberry-pi.md for the full story.
 # If you ever target different ARM hardware (e.g. a Pi 5's Cortex-A76, or a
 # 64-bit Raspberry Pi OS install), this flag AND the target triple both need
 # to change — `target-cpu` is per-microarchitecture, and a mismatch can make

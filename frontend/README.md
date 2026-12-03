@@ -62,7 +62,7 @@ cargo run -p backend -- serve /path/to/your/collection
 ```
 
 Add `RUST_LOG=backend::server=debug` to log every HTTP request the frontend
-makes, with its status and latency. See [Logging](../DEVELOPMENT.md#logging).
+makes, with its status and latency. See [Logging](../backend/README.md#logging).
 
 Use a release build if you want realistic query performance (debug DuckDB is
 ~10× slower):
@@ -86,7 +86,7 @@ the backend from step 1 through the proxy.
 ## How the dev/prod API wiring stays consistent
 
 The frontend always calls **origin-relative `/api/*`** URLs
-([`src/api/rpc.ts`](src/api/rpc.ts), [`src/api/query.ts`](src/api/query.ts)) —
+([`api-client/src/rpc.ts`](../api-client/src/rpc.ts), [`src/api/query.ts`](src/api/query.ts)) —
 never a hardcoded host or port. Both runtimes make that path resolve to the same
 handlers:
 
@@ -149,6 +149,8 @@ Run from `frontend/`:
 | `bun run test:visual:update` | Regenerate the visual baselines                             |
 
 For the full production build (frontend + embedded binary), use
-`cargo xtask build-release` from the repo root. See the top-level
-[`DEVELOPMENT.md`](../DEVELOPMENT.md) for the containerized workflow and visual
-snapshot details.
+`cargo xtask build-release` from the repo root. See
+[`DEVELOPMENT.md`](../DEVELOPMENT.md) for the containerized workflow,
+[`tests/README.md`](tests/README.md) for the visual and E2E tests, and
+[`src/dev/README.md`](src/dev/README.md) for the kitchen sink, the mockup and
+the component harness.

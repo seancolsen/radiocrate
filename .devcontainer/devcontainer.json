@@ -1,7 +1,7 @@
 // VS Code / Codespaces dev container config. This is an optional, editor-
 // integrated front end on top of the existing Docker setup -- it reuses the
 // same docker-compose.yml (and therefore the Dockerfile, named-volume caches,
-// UID matching, and entrypoint.sh). See DEVELOPMENT.md.
+// UID matching, and entrypoint.sh). See docker/README.md.
 //
 // Spec: https://containers.dev
 {

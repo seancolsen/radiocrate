@@ -173,7 +173,7 @@ use it to tune the palette. When you change the app's colors, keep it complete:
 - **Changed class strings for the text buttons, text input or select:** the
   kitchen sink keeps its own copies of these, so update them there too.
 
-Plain grayscale UI doesn't belong there. See `DEVELOPMENT.md` ("Kitchen sink")
+Plain grayscale UI doesn't belong there. See `frontend/src/dev/README.md`
 for how the page works.
 
 ## The scanner reads tags once

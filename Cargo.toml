@@ -68,7 +68,7 @@ opt-level = 3
 opt-level = 3
 
 # Used for the Raspberry Pi home-lab deployment build (see `cargo xtask
-# build-release-pi` and DEVELOPMENT.md). Separate from `release` so ordinary
+# build-release-pi` and docker/raspberry-pi.md). Separate from `release` so ordinary
 # x86 release builds stay on the fast/default settings; this profile trades
 # link time for a smaller, faster binary — worthwhile since it's built rarely,
 # not on every iteration.

@@ -311,13 +311,13 @@ fn copy_to_dist(root: &Path, built: &Path) -> Result<PathBuf, String> {
 /// Cross-compiles the production binary for the Raspberry Pi 4 (32-bit
 /// Raspberry Pi OS / armhf, Cortex-A72) home-lab deployment target. The
 /// target triple is armv7, not aarch64, even though the Pi's kernel is
-/// 64-bit-capable — this Pi runs the 32-bit userland (see DEVELOPMENT.md).
+/// 64-bit-capable — this Pi runs the 32-bit userland (see docker/raspberry-pi.md).
 /// Builds against glibc using a custom Debian Bookworm image (Cross.toml +
 /// docker/cross-armv7-gnueabihf.Dockerfile), not cross-rs's default Ubuntu-
-/// based image or musl — see DEVELOPMENT.md for why (in short: the default
+/// based image or musl — see docker/raspberry-pi.md for why (in short: the default
 /// image's glibc is too new for the Pi, and musl's unwinder is incompatible
 /// with `DuckDB`'s C++ exceptions and crashes the process).
-/// Requires `cross` (Docker-based) — see DEVELOPMENT.md — because
+/// Requires `cross` (Docker-based) — see docker/raspberry-pi.md — because
 /// `duckdb-sys` and `audiopus_sys` compile bundled C/C++ from source and need
 /// a real cross toolchain, not just a Rust target. Must be run on a host with
 /// a Docker daemon (not from inside this project's own dev container, which
@@ -331,7 +331,7 @@ fn build_release_pi() -> Result<(), String> {
     if cross_check.is_err() || !cross_check.unwrap().status.success() {
         return Err("`cross` is required. Install with:\n  \
              cargo install cross --git https://github.com/cross-rs/cross --locked\n\
-             and make sure a Docker daemon is running. See DEVELOPMENT.md."
+             and make sure a Docker daemon is running. See docker/raspberry-pi.md."
             .into());
     }
 

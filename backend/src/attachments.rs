@@ -1,6 +1,6 @@
 //! Attachments: content the user uploads into an attachment field, stored once on disk under its
 //! BLAKE3 hash, with one record in `app.attachment` keyed by that hash. See
-//! `specs/2026-11-attachment-fields/spec.md`, and "Attachments" in `DEVELOPMENT.md`.
+//! `specs/2026-11-attachment-fields/spec.md`, and `attachments/README.md`.
 //!
 //! An attachment field is a column of the user's that links to `app.attachment` (a row of
 //! `metadata.relationship`), holding the id. Several fields, tables and records can hold the same
