@@ -176,6 +176,11 @@ use it to tune the palette. When you change the app's colors, keep it complete:
 Plain grayscale UI doesn't belong there. See `frontend/src/dev/README.md`
 for how the page works.
 
+### Fixing unrelated problems
+
+If your validation steps uncover any problems that predate your work, fix them in
+a separate commit.
+
 ## The scanner reads tags once
 
 A file's tags are read when the scanner first meets it, to make its track,
