@@ -7,6 +7,7 @@ use backend::log::LogArgs;
 use backend::{attachments, changes, db, scanner, server};
 use clap::{Args, Parser, Subcommand};
 use rust_embed::Embed;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use tracing::{error, info, warn};
@@ -68,6 +69,12 @@ struct ScanArgs {
 struct ServeArgs {
     #[command(flatten)]
     collection: CollectionArgs,
+
+    /// Address to listen on. The default takes connections on every network
+    /// address of the machine; 127.0.0.1 takes only this machine's own, for
+    /// when a reverse proxy here should be the only way in
+    #[arg(long, value_name = "ADDR", default_value_t = IpAddr::V4(Ipv4Addr::UNSPECIFIED))]
+    host: IpAddr,
 
     /// Port to listen on
     #[arg(short, long, default_value_t = 3000)]
@@ -240,9 +247,9 @@ async fn serve(args: ServeArgs) -> Result<(), Box<dyn std::error::Error>> {
         // included, which is where a broken PWA deploy shows up.
         .layer(axum::middleware::from_fn(server::log_requests));
 
-    let addr = format!("0.0.0.0:{}", args.port);
-    let listener = tokio::net::TcpListener::bind(&addr).await?;
-    info!(addr, version = VERSION, "listening");
+    let addr = SocketAddr::new(args.host, args.port);
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    info!(%addr, version = VERSION, "listening");
     axum::serve(listener, app).await?;
     Ok(())
 }

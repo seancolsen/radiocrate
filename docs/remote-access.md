@@ -10,7 +10,7 @@ notification shade and headset buttons during playback.
 Browsers only install apps, run service workers and offer some other features
 on a **secure context**: a page served over `https://`, or from
 `http://localhost`. A bare LAN address like `http://192.168.1.20:3000` is
-neither, so there the app can't be installed, and some of its actions fail.
+neither: the app works there in a browser tab, but can't be installed.
 
 RadioCrate doesn't do HTTPS itself, since every installation has its own
 hostname. Put something in front of it that does. Nothing RadioCrate serves
@@ -30,8 +30,8 @@ names a host, so it needs no configuration whichever you choose:
   internet, put a login in front (Authelia, oauth2-proxy, …).
 
 RadioCrate has no login of its own, and listens on every network address of the
-machine. If the proxy is meant to be the only way in, close port 3000 to other
-machines with a firewall.
+machine. If the proxy runs on the same machine and is meant to be the only way
+in, start RadioCrate with `--host 127.0.0.1`.
 
 ## A login in front: let the manifest through
 

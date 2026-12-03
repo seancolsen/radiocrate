@@ -173,6 +173,7 @@ import {
   type UndoStep,
 } from "../../state/undoHistory";
 import { dequeue, enqueue, type QueuePlace } from "../../state/playQueue";
+import { newUuid } from "../../state/uuid";
 import { createTimelineActions, type TimelineActions } from "./timeline";
 import { createOnboardingActions, type OnboardingActions } from "./onboarding";
 import {
@@ -514,10 +515,6 @@ function tracksFrom(
 /** Whether every one of `items` is defined, narrowing them to say so. */
 function allDefined<T>(items: (T | undefined)[]): items is T[] {
   return items.every((item) => item !== undefined);
-}
-
-function newUuid(): string {
-  return crypto.randomUUID();
 }
 
 /** Whether two lists of loaded ranges are the same. */

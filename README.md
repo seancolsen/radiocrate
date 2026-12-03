@@ -160,31 +160,18 @@ Browsers that have the app open will offer to reload into the new version.
 
 ## Keeping it private
 
-RadioCrate has **no login**, and it listens on every network address of the
-machine. Anyone who can reach its port can play your music, change your library
-and delete files. Keep it on your home network, and don't forward its port from
-your router.
+RadioCrate has **no login**. Anyone who can reach it can play your music, change
+your library and delete files. Keep it on your home network, and don't forward
+its port from your router.
 
-Browsers also hold back some features from a page served over plain HTTP from
-an address other than `localhost`. At `http://192.168.1.20:3000` you can't
-install the app, and some actions fail. So to use RadioCrate from your phone, or
-from away from home, put it behind HTTPS. A few ways to do that:
+## Away from home, and installing the app
 
-- **[Tailscale](https://tailscale.com):** `tailscale serve --bg 3000` gives you
-  an HTTPS address that only your own devices can reach.
-- **[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
-  with Cloudflare Access,** if you have a domain on Cloudflare. It handles the
-  certificate and the login.
-- **[Caddy](https://caddyserver.com)** in front of RadioCrate, if you already
-  run a reverse proxy. Add a login (Authelia, oauth2-proxy, …) if it's reachable
-  from the internet.
+To reach RadioCrate from anywhere, and to install it like a native app, give it
+an HTTPS address. The easiest way is [Tailscale](https://tailscale.com):
+`tailscale serve --bg 3000` gives you one that only your own devices can reach.
+[Remote access](docs/remote-access.md) has other ways.
 
-[Remote access and installing the app](docs/remote-access.md) has the details,
-including the one thing a login proxy needs to let through.
-
-## Installing the app
-
-Once RadioCrate is served over HTTPS:
+Then, at that address:
 
 - **Android (Chrome):** ⋮ → *Install app* (or *Add to Home screen*).
 - **iPhone and iPad (Safari):** Share → *Add to Home Screen*.
