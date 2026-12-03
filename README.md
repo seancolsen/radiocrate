@@ -4,182 +4,162 @@
 
 <h1 align="center">RadioCrate</h1>
 
-RadioCrate organizes and plays the music files you own. Run it on a machine at
-home, point it at your music folder, and use it from a web browser on any
-device: your laptop, your phone, the computer that's plugged into your speakers.
+RadioCrate is a self-hosted music manager and streaming player for power users.
 
-Your library is a database, and RadioCrate lets you treat it like one. Rate
-tracks, keep a history of every play, and ask questions like "four-star tracks I
-haven't played this year". Save the query, and its answer keeps up as you
-listen.
+## How it works
 
-## Is it right for you?
+- You deploy a **single binary** to a Linux server.
+- RadioCrate **scans your music** files and serves a web application.
+- You install the **PWA client** to manage and stream your music across all your devices.
+- RadioCrate keeps **separate metadata** from your audio files, contained in a `.radiocrate` directory inside your collection.
 
-RadioCrate is a good fit if you:
+## Features
 
-- **keep your music as files** (FLAC, MP3, Ogg, Opus, M4A, WAV, AIFF and more),
-  and want to stream them to your own devices.
-- **have a Linux machine that stays on**: a home server, a NAS, an old desktop.
-  It needs to be x86-64 for now.
-- **are the only listener,** or your household is happy to share one library.
-- **like to tinker with your data.** RadioCrate is at its best when you want to
-  slice your library in ways a regular player doesn't let you.
+- **Edit anything!** You own your data and can change any of it.
+- **Query everything!** Use [Querydown](https://querydown.org/) to set up complex searches to create personal workflows around your music listening.
+- **Add your own data:** Add fields, formulas, tables, and relationships to track more information about your music
+- **High performance:** Search, view, and scroll through tens of thousands of tracks at near-instant speeds.
+- **Power-user features:** Multiple tabs, command pallette, keyboard shortcuts
+- **Robust data structure:** Handle multiple artists per track with different roles, handle multiple tracks per file.
 
-What you get:
+## Limitations
 
-- **A web app** that installs on your phone or desktop like a native one, with
-  lock-screen and headset controls.
-- **Ratings, play history, playlists and saved queries.** Find things with plain
-  text, or write queries in [Querydown](https://querydown.org), a compact query
-  language that compiles to SQL.
-- **Editing in the app.** Fix titles, artists and albums without touching your
-  files. Add your own columns and tables (a "mood", where you bought an album)
-  and attach images or documents to records.
-- **Album covers**, found in your album folders and in your files' tags.
-- **A timeline editor** to trim a track, or split one long file into several
-  tracks.
-- **Lower-bandwidth streaming:** lossless files can be sent as Opus to save data
-  on a phone.
-- **SQL access.** The library is a [DuckDB](https://duckdb.org) database, and
-  you can [query it with the DuckDB CLI](docs/duckdb-clients.md) while the app
-  runs.
+RadioCrate does _not_:
 
-It's probably **not** right for you if you:
+- play music from streaming services
+- write tags to audio files
+- update its metadata when audio file tags change after being scanned
+- work with Sonos speaker
+- play music offline
+- provide auth or multi user features
+- speak protocols like speak Subsonic, DLNA or MPD
+- find, recommend, or download music
+- integrate with any third-party services such as MusicBrainz or Last.fm
 
-- **want a streaming service.** RadioCrate plays only the files you already
-  have. It doesn't find or recommend new music.
-- **need user accounts.** There's no login. Anyone who can reach RadioCrate can
-  play, edit and delete. See [Keeping it private](#keeping-it-private).
-- **expect RadioCrate to follow your tagger.** RadioCrate reads a file's tags
-  once, when it first finds the file. After that, RadioCrate's library is the
-  record, and you edit it in the app. Retagging a file later doesn't change what
-  RadioCrate shows, and RadioCrate never writes tags back to your files.
-- **use other music apps** that speak Subsonic, DLNA or MPD. RadioCrate has its
-  own web app and nothing else.
-- **want offline playback.** The app has to reach your server to play anything.
+_(Some of these features are planned though!)_
 
-RadioCrate is young, and built by one person for their own listening. Expect
-some rough edges, and [back up](#where-your-data-lives) its data.
+## System requirements
 
-## Install
+- Linux x86-64
+    - Debian 12+
+    - Ubuntu 22.04+
+    - Fedora 35+
+    - RHEL 9+
+- At least 2GB RAM recommended
 
-You need an x86-64 Linux machine with glibc 2.34 or later (Debian 12, Ubuntu
-22.04, Fedora 35, RHEL 9 or anything newer). RadioCrate is a single file with
-the web app built in, so there's nothing else to install.
+RadioCrate is a single binary file with the web app built in, so there's nothing else to install.
 
-### 1. Download it
+## Installation
 
-Get `radiocrate-x86_64-linux` from the
-[latest release](https://github.com/seancolsen/radiocrate/releases/latest), or:
+### 1. Download the binary
 
-```sh
+```
 curl -fLo radiocrate https://github.com/seancolsen/radiocrate/releases/latest/download/radiocrate-x86_64-linux
+```
+
+```
 chmod +x radiocrate
+```
+
+```
 sudo mv radiocrate /usr/local/bin/
-radiocrate --version
 ```
 
-### 2. Start it
+Some commands you can do now:
 
-```sh
-radiocrate serve /path/to/your/music
-```
+- Get help
 
-Then open `http://<your-server>:3000` in a browser. The first time, RadioCrate
-offers to scan your music folder, and shows its progress. A big collection takes
-a while. When you add music later, re-scan from the Settings menu.
+    ```
+    radiocrate --help
+    ```
 
-Stop it with Ctrl+C.
+- Start
 
-### 3. Keep it running
+    ```
+    radiocrate serve /path/to/your/music
+    ```
 
-To start RadioCrate with the machine, give it a systemd service. Save this as
-`/etc/systemd/system/radiocrate.service`, with your own user name and music
-folder:
+    This serves the app on port 3000. Stop it with Ctrl+C.
 
-```ini
-[Unit]
-Description=RadioCrate
-After=network-online.target
-Wants=network-online.target
 
-[Service]
-User=your-user-name
-ExecStart=/usr/local/bin/radiocrate serve /path/to/your/music
-Restart=on-failure
+### 2. Configure a systemd service
 
-[Install]
-WantedBy=multi-user.target
-```
+This will keep RadioCrate running after your system restarts.
 
-Then:
+1. Create `/etc/systemd/system/radiocrate.service` with content like:
 
-```sh
-sudo systemctl daemon-reload
-sudo systemctl enable --now radiocrate
-journalctl -u radiocrate -f   # to follow its log
-```
+    ```ini
+    [Unit]
+    Description=RadioCrate
+    After=network-online.target
+    Wants=network-online.target
 
-### Options
+    [Service]
+    User=your-user-name
+    ExecStart=/usr/local/bin/radiocrate serve /path/to/your/music
+    Restart=on-failure
 
-`radiocrate serve <music folder>` takes:
+    [Install]
+    WantedBy=multi-user.target
+    ```
 
-| Option | Default | |
-| --- | --- | --- |
-| `--port <PORT>`, `-p` | `3000` | The port to listen on. |
-| `--db-dir <DIR>` | `.radiocrate` in the music folder | Where to keep RadioCrate's data. |
-| `--max-upload-size <MB>` | `100` | The largest attachment you can upload. |
-| `--log-level <LEVEL>` | `info` | `error`, `warn`, `info`, `debug` or `trace`. |
-| `--duckdb-server` | off | Let DuckDB clients connect. See [Querying with DuckDB](docs/duckdb-clients.md). |
+1. Start the service
 
-`radiocrate scan <music folder>` scans without starting the server, and exits
-when it's done. `radiocrate --help` lists everything.
+    ```sh
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now radiocrate
+    ```
+
+### 3. Configure HTTPS and auth
+
+If you want to access the app over the internet, you'll need to set up HTTPS and an external auth service. Cloudflare Tunnels and Cloudflare Zero Trust are both free and easy to use. [More info](./docs/remote-access.md).
+
+### 4. Install the PWA on each device
+
+When browsing the app with Safari or Chrome you should see a button for **Install app** near the address bar or **Add to Home Screen** (potentially in the **Share** menu).
+
+## Administration
+
+With this systemd service, you can:
+
+- View and follow the log
+
+    ```
+    journalctl -u radiocrate -f
+    ```
+
+- Restart, stop, start it:
+
+    ```
+    sudo systemctl restart radiocrate
+    ```
+
+    ```
+    sudo systemctl stop radiocrate
+    ```
+
+    ```
+    sudo systemctl start radiocrate
+    ```
+
+- Updating
+
+    1. Stop RadioCrate.
+    2. Back up the data folder. A new version may upgrade the database as it starts, and an older version can't be trusted to read it after that.
+    3. Download the new binary over the old one.
+    4. Start RadioCrate again.
+
+    Browsers that have the app open will offer to reload into the new version.
 
 ## Where your data lives
 
-RadioCrate only reads your music folder. It never changes a file, unless you
-delete a track in the app and choose to delete its audio file too.
+RadioCrate only reads your music folder. It never changes a file, unless you delete a track in the app and choose to delete its audio file too.
 
-Everything else (the database, album covers, attachments) goes in one folder,
-`.radiocrate` inside your music folder unless you pass `--db-dir`. Use
-`--db-dir` if your music folder is read-only, or if you'd rather keep the two
-apart:
+Everything else (the database, album covers, attachments) lives in the `.radiocrate` directory within your collection — or another directory of your choosing if you pass `--db-dir`.
 
-```sh
-radiocrate serve /path/to/your/music --db-dir ~/radiocrate-data
-```
+**Back up the radiocrate folder.** Your ratings, play history, playlists and edits are only there, never in your music files.
 
-**Back up that folder.** Your ratings, play history, playlists and edits are
-only there, never in your music files.
-
-## Updating
-
-1. Stop RadioCrate.
-2. Back up the data folder. A new version may upgrade the database as it starts,
-   and an older version can't be trusted to read it after that.
-3. Download the new binary over the old one, as in [Install](#1-download-it).
-4. Start RadioCrate again.
-
-Browsers that have the app open will offer to reload into the new version.
-
-## Keeping it private
-
-RadioCrate has **no login**. Anyone who can reach it can play your music, change
-your library and delete files. Keep it on your home network, and don't forward
-its port from your router.
-
-## Away from home, and installing the app
-
-To reach RadioCrate from anywhere, and to install it like a native app, give it
-an HTTPS address. The easiest way is [Tailscale](https://tailscale.com):
-`tailscale serve --bg 3000` gives you one that only your own devices can reach.
-[Remote access](docs/remote-access.md) has other ways.
-
-Then, at that address:
-
-- **Android (Chrome):** ⋮ → *Install app* (or *Add to Home screen*).
-- **iPhone and iPad (Safari):** Share → *Add to Home Screen*.
-- **Desktop (Chrome or Edge):** the install icon in the address bar.
+The database at `.radiocrate/radiocrate.db` is a DuckDB database. While the app is running, you can use a DuckDB 2.0+ client connect to it as long as you pass `--duckdb-server` at startup.
 
 ## Developing RadioCrate
 
