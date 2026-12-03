@@ -5,8 +5,8 @@
 #
 #   scripts/release.sh bump <version>     Set radiocrate's version, and commit it
 #   scripts/release.sh build              Build dist/radiocrate from HEAD, which must be clean
-#   scripts/release.sh tag [<commit>]     Tag the commit dist/radiocrate was built from, and stage
-#                                         the release in dist/release/<version>/
+#   scripts/release.sh tag [<commit>]     Tag the commit dist/radiocrate was built from as
+#                                         v<version>, and stage the release in dist/release/<version>/
 #   scripts/release.sh publish <version>  Push the tag, and create the GitHub release from what
 #                                         `tag` staged
 #
@@ -61,6 +61,9 @@ crate_version() {
   sed -n 's/^version = "\(.*\)"$/\1/p' <<<"$manifest" | head -n 1
 }
 
+# A version's tag: `v0.1.1` for 0.1.1.
+tag_name() { echo "v$1"; }
+
 # The commit a tag points at, or nothing if there's no such tag here.
 tagged_commit() { git rev-parse -q --verify "refs/tags/$1^{commit}" 2>/dev/null || true; }
 
@@ -92,7 +95,7 @@ cmd_bump() {
   valid_version "$v" || fail "\"$v\" isn't a version like 1.2.3 or 1.2.3-beta.1."
   require_tools cargo
   require_clean_tree "the version bump is committed on its own."
-  [[ -z $(tagged_commit "$v") ]] || fail "The tag $v already exists."
+  [[ -z $(tagged_commit "$(tag_name "$v")") ]] || fail "The tag $(tag_name "$v") already exists."
   local current
   current=$(crate_version)
   [[ $current != "$v" ]] || fail "radiocrate is already at version $v."
@@ -113,7 +116,7 @@ cmd_build() {
   require_clean_tree "the binary's version string names HEAD, so it has to be what's built."
   local v
   v=$(crate_version)
-  [[ -z $(tagged_commit "$v") ]] ||
+  [[ -z $(tagged_commit "$(tag_name "$v")") ]] ||
     fail "$v is already tagged. Run \`scripts/release.sh bump <version>\` first."
 
   step "Building $BINARY ($v) from $(git rev-parse --short HEAD)"
@@ -150,16 +153,18 @@ cmd_tag() {
     fail "$BINARY says it's $v, but radiocrate/Cargo.toml at $short says $(crate_version "$commit")."
   ok "$version_line"
 
-  step "Tagging $short as $v"
+  local t
+  t=$(tag_name "$v")
+  step "Tagging $short as $t"
   local existing
-  existing=$(tagged_commit "$v")
+  existing=$(tagged_commit "$t")
   if [[ -z $existing ]]; then
-    git tag -a "$v" "$commit" -m "RadioCrate $v"
-    ok "Tagged $short as $v"
+    git tag -a "$t" "$commit" -m "RadioCrate $v"
+    ok "Tagged $short as $t"
   elif [[ $existing == "$commit" ]]; then
-    ok "$v already tags $short"
+    ok "$t already tags $short"
   else
-    fail "The tag $v already exists, on $(git rev-parse --short "$existing")."
+    fail "The tag $t already exists, on $(git rev-parse --short "$existing")."
   fi
 
   step "Staging the release in $STAGE_ROOT/$v/"
@@ -192,7 +197,7 @@ write_notes() {
 RadioCrate is one binary, for Linux on x86-64:
 
 \`\`\`
-curl -fLo radiocrate https://github.com/$REPO/releases/download/$v/$ASSET
+curl -fLo radiocrate https://github.com/$REPO/releases/download/$(tag_name "$v")/$ASSET
 chmod +x radiocrate
 \`\`\`
 
@@ -211,24 +216,25 @@ cmd_publish() {
     fail "Nothing is staged in $dir/. Run \`scripts/release.sh tag\` in the dev container."
 
   step "Checking what's staged"
-  local commit
-  commit=$(tagged_commit "$v")
-  [[ -n $commit ]] || fail "There's no tag $v here. Run \`scripts/release.sh tag\` in the dev container."
+  local t commit
+  t=$(tag_name "$v")
+  commit=$(tagged_commit "$t")
+  [[ -n $commit ]] || fail "There's no tag $t here. Run \`scripts/release.sh tag\` in the dev container."
   (cd "$dir" && sha256 -c --quiet "$ASSET.sha256") ||
     fail "$dir/$ASSET doesn't match its checksum. Run \`scripts/release.sh tag\` again."
-  ok "$dir/$ASSET is intact, for $v on $(git rev-parse --short "$commit")"
+  ok "$dir/$ASSET is intact, for $t on $(git rev-parse --short "$commit")"
 
-  step "Pushing the tag $v"
+  step "Pushing the tag $t"
   local remote_tag
-  remote_tag=$(git ls-remote --tags origin "refs/tags/$v") ||
+  remote_tag=$(git ls-remote --tags origin "refs/tags/$t") ||
     fail "Can't reach origin. Run this where you can push to GitHub."
   if [[ -z $remote_tag ]]; then
-    git push origin "refs/tags/$v"
-    ok "Pushed $v"
-  elif [[ ${remote_tag%%[[:space:]]*} == "$(git rev-parse "refs/tags/$v")" ]]; then
-    ok "origin already has $v"
+    git push origin "refs/tags/$t"
+    ok "Pushed $t"
+  elif [[ ${remote_tag%%[[:space:]]*} == "$(git rev-parse "refs/tags/$t")" ]]; then
+    ok "origin already has $t"
   else
-    fail "origin has a different tag $v. Sort that out by hand."
+    fail "origin has a different tag $t. Sort that out by hand."
   fi
 
   local title="RadioCrate $v"
@@ -240,7 +246,7 @@ cmd_publish() {
 
 The GitHub CLI (\`gh\`) isn't installed, so create the release in your browser:
 
-  1. Open https://github.com/$REPO/releases/new?tag=$v
+  1. Open https://github.com/$REPO/releases/new?tag=$t
   2. Set the title to "$title".
   3. Paste the notes from $dir/notes.md.
   4. Attach $dir/$ASSET and $dir/$ASSET.sha256.
@@ -250,8 +256,8 @@ EOF
     return
   fi
 
-  if gh release view "$v" --repo "$REPO" >/dev/null 2>&1; then
-    fail "GitHub already has a release $v: https://github.com/$REPO/releases/tag/$v"
+  if gh release view "$t" --repo "$REPO" >/dev/null 2>&1; then
+    fail "GitHub already has a release $t: https://github.com/$REPO/releases/tag/$t"
   fi
 
   step "Creating the GitHub release"
@@ -263,10 +269,10 @@ EOF
     read -r -p "Publish it? [y/N] " answer
     [[ $answer == y || $answer == Y ]] || fail "Not published. The tag is pushed; run this again to publish."
   fi
-  gh release create "$v" --repo "$REPO" --verify-tag --title "$title" \
+  gh release create "$t" --repo "$REPO" --verify-tag --title "$title" \
     --notes-file "$dir/notes.md" ${prerelease[@]+"${prerelease[@]}"} \
     "$dir/$ASSET" "$dir/$ASSET.sha256"
-  ok "Published https://github.com/$REPO/releases/tag/$v"
+  ok "Published https://github.com/$REPO/releases/tag/$t"
 }
 
 case ${1:-} in

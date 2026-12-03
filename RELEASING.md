@@ -1,12 +1,13 @@
 # Releasing RadioCrate
 
-A release is a git tag named for the version (`0.1.1`, no `v`) and a GitHub
+A release is a git tag named for the version with a `v` (`v0.1.1`) and a GitHub
 release on that tag that carries the binary as `radiocrate-x86_64-linux`. The
 README's install command downloads that file from the latest release, so the
 name has to stay the same.
 
-[`scripts/release.sh`](scripts/release.sh) does the mechanical steps. Run it
-with no arguments to see its commands.
+[`scripts/release.sh`](scripts/release.sh) does the mechanical steps. Its
+commands take the bare version (`0.1.2`) and add the `v` themselves. Run it
+with no arguments to see them.
 
 ## Steps
 
@@ -44,8 +45,9 @@ with no arguments to see its commands.
 
    This reads the version and commit from `dist/radiocrate --version`, checks
    them against `radiocrate/Cargo.toml` at that commit, and makes an annotated
-   tag for that commit. You can name a commit (`tag 51b4116`) to have it check
-   that the binary was built from that one. It then copies the binary into
+   tag, `v<version>`, for that commit. You can name a commit (`tag 51b4116`)
+   to have it check that the binary was built from that one. It then copies the
+   binary into
    `dist/release/<version>/` with a SHA-256 checksum and a starter
    `notes.md`.
 
@@ -76,11 +78,11 @@ runs on the host.
 
 ## If something goes wrong
 
-- **The wrong commit is tagged, and it isn't pushed:** `git tag -d <version>`
+- **The wrong commit is tagged, and it isn't pushed:** `git tag -d v<version>`
   and run `tag` again.
 - **The tag is pushed, but the release isn't created:** run `publish` again.
   It sees that GitHub already has the tag.
 - **The release is published with a mistake:** edit its notes or replace its
   files on GitHub. To withdraw it, delete the release there and then the tag
-  (`git push origin :refs/tags/<version>`). People may already have
+  (`git push origin :refs/tags/v<version>`). People may already have
   downloaded it, so prefer a new release.
