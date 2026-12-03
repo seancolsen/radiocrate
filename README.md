@@ -1,4 +1,8 @@
-# RadioCrate
+<p align="center">
+  <img src="frontend/public/icons/logo.svg" alt="" width="160" />
+</p>
+
+<h1 align="center">RadioCrate</h1>
 
 RadioCrate organizes and plays the music files you own. Run it on a machine at
 home, point it at your music folder, and use it from a web browser on any
