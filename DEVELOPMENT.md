@@ -43,6 +43,8 @@ Then open <http://localhost:3000>. The first build takes a long time because it
 compiles DuckDB; later ones reuse it. What `build-release` does is in
 [`xtask/README.md`](xtask/README.md).
 
+To publish a release on GitHub, see [`RELEASING.md`](RELEASING.md).
+
 ## Sample data
 
 **[`sample-data/realistic/`](sample-data/realistic/README.md)** is the library
@@ -100,6 +102,7 @@ Vite serves the app at <http://localhost:5173>. Its port isn't published by
 | [`track-lineage/`](track-lineage/README.md) | WASM that traces query result columns back to tables |
 | [`thumbnails/`](thumbnails) | Image thumbnails for attachments |
 | [`xtask/`](xtask/README.md) | `cargo xtask`: builds and code generation |
+| [`scripts/`](scripts) | [`release.sh`](RELEASING.md), which cuts a release |
 | [`sample-data/`](sample-data/realistic/README.md) | Sample collections to develop and test against |
 | [`specs/`](specs) | Designs and decisions, one folder per feature |
 | [`docs/`](docs) | User docs beyond the README |
