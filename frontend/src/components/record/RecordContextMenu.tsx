@@ -21,6 +21,7 @@ import {
   type AppActions,
   type RecordRef,
 } from "../../stores/app";
+import { writeClipboardText } from "../../stores/env";
 import { useApp, useAppActions, useFormState } from "../../stores/react";
 import { isFieldHidden } from "../../query/fieldMetadata";
 import { hasQueryEditor } from "../../query/fieldQuery";
@@ -63,11 +64,11 @@ const REMOVE_LABEL = "Remove";
 const RESET_LABEL = "Reset to default";
 
 /** Puts a field's current value on the clipboard. Best-effort: a browser that
- * refuses (no permission, no secure context) leaves the form alone. */
+ * refuses leaves the form alone. */
 function copyValue(text: string): void {
-  void navigator.clipboard
-    ?.writeText(text)
-    .catch((err) => console.error("copy failed", err));
+  void writeClipboardText(text).catch((err) =>
+    console.error("copy failed", err),
+  );
 }
 
 /** The entries the open menu's target calls for — empty when the form has

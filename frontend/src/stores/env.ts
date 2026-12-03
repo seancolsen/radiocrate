@@ -119,6 +119,28 @@ async function saveTextFile(
   return true;
 }
 
+/** Puts `text` on the clipboard. `navigator.clipboard` exists only in a secure
+ * context, so a page served over plain HTTP from a LAN address falls back to
+ * copying a selected, offscreen `<textarea>`, which works anywhere as long as
+ * it runs in the click's own call stack. */
+export function writeClipboardText(text: string): Promise<void> {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  const focused = document.activeElement;
+  document.body.append(area);
+  area.select();
+  const copied = document.execCommand("copy");
+  area.remove();
+  if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  return copied
+    ? Promise.resolve()
+    : Promise.reject(new Error("the browser refused to copy"));
+}
+
 /** The real browser environment — what `main.tsx` and the dev harness use. */
 export function browserEnv(): AppEnv {
   return {
@@ -132,7 +154,7 @@ export function browserEnv(): AppEnv {
       );
       if (meta) meta.content = themeColor;
     },
-    writeClipboardText: (text) => navigator.clipboard.writeText(text),
+    writeClipboardText,
     saveTextFile,
     createPlayer: (events, getQuality, logger, regionOf) =>
       new AudioEngine(events, getQuality, logger, regionOf),

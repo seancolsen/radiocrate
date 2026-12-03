@@ -13,6 +13,7 @@ import {
 import { contextKeyColumn } from "../query/contextualQuery";
 import { entityNames } from "../query/entityNames";
 import { listActions } from "../record/actions";
+import { writeClipboardText } from "../stores/env";
 import { recordIdentity, selectFormFor } from "../stores/forms";
 import {
   createRecordForm,
@@ -211,9 +212,9 @@ function FormActionsMenu(props: {
           icon={Icons.Copy}
           label="Copy id"
           onClick={() => {
-            void navigator.clipboard
-              ?.writeText(rootIds)
-              .catch((err) => console.error("copy failed", err));
+            void writeClipboardText(rootIds).catch((err) =>
+              console.error("copy failed", err),
+            );
           }}
         />
       )}
