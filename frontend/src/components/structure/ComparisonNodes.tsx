@@ -29,6 +29,7 @@ import {
 import { useApp, useAppActions } from "../../stores/react";
 import DiagnosticMessage from "../builder/DiagnosticMessage";
 import QuerydownEditor from "../builder/QuerydownEditor";
+import InputActionsMenu from "../builder/InputActionsMenu";
 import {
   useCheckContext,
   useSettledDiagnostic,
@@ -158,26 +159,30 @@ function ComparisonEditor(props: {
           description={comparisonHelp(table, name)}
         />
       </div>
-      <QuerydownEditor
-        ref={editorRef}
-        label={`Condition of ${name} on ${table}`}
-        value={text}
-        context={{
-          grammar: "conditions",
-          baseTable: table,
-          definitions: prelude.text,
-        }}
-        onChange={(next) => setCustomComparisonExpression(table, name, next)}
-        diagnostic={
-          problem?.origin?.kind === "customComparison" ? problem : null
-        }
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.preventDefault();
-          e.stopPropagation();
-          focusOwnRow(wrapRef.current);
-        }}
-      />
+      <div className="relative">
+        <QuerydownEditor
+          ref={editorRef}
+          label={`Condition of ${name} on ${table}`}
+          value={text}
+          context={{
+            grammar: "conditions",
+            baseTable: table,
+            definitions: prelude.text,
+          }}
+          onChange={(next) => setCustomComparisonExpression(table, name, next)}
+          diagnostic={
+            problem?.origin?.kind === "customComparison" ? problem : null
+          }
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            focusOwnRow(wrapRef.current);
+          }}
+          trailingSpace
+        />
+        <InputActionsMenu />
+      </div>
       {blank && (
         <p className="text-ink-weak px-1 pt-1 text-xs">
           {builtIn === null

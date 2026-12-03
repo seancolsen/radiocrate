@@ -89,7 +89,7 @@ const ComputedColumnEditor = forwardRef<
             definitions: prelude.text,
           }}
           onChange={(next) => setComputedColumnExpression(table, name, next)}
-          trailingSpace={builtIn !== null}
+          trailingSpace
           diagnostic={
             problem?.origin?.kind === "computedColumn" ? problem : null
           }
@@ -100,16 +100,16 @@ const ComputedColumnEditor = forwardRef<
             props.onEscape();
           }}
         />
-        {builtIn !== null && (
-          <InputActionsMenu>
+        <InputActionsMenu>
+          {builtIn !== null && (
             <MenuItem
               icon={Icons.Revert}
               label="Reset to default"
               disabled={stored == null}
               onClick={() => setComputedColumnExpression(table, name, null)}
             />
-          </InputActionsMenu>
-        )}
+          )}
+        </InputActionsMenu>
       </div>
       {blank && (
         <p className="text-ink-weak px-1 pt-1 text-xs">

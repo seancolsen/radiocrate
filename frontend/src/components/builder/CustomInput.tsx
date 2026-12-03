@@ -7,9 +7,10 @@ import InputActionsMenu from "./InputActionsMenu";
 import QuerydownEditor from "./QuerydownEditor";
 
 /** An auto-growing monospace Querydown editor — the toolbar's builder
- * sections, and the record picker's search / sort / display boxes — with an
- * optional trailing ⋮ menu (Clear / Save as preset / Restore default), shown
- * while there's something in it to offer. The editor grows to its text's
+ * sections, and the record picker's search / sort / display boxes — with a
+ * trailing ⋮ menu (Clear / Save as preset / Restore default, then the
+ * Querydown syntax docs). Basic text has no docs to link to, so a `plain`
+ * input shows the menu only while there's something else in it to offer. The editor grows to its text's
  * height (at least one line). Clear is offered while the input is non-empty.
  * "Save as preset" is offered only to a caller that has somewhere to save to
  * (`onSaveAsPreset`) while there's text, and is disabled until a base table is
@@ -47,7 +48,9 @@ const CustomInput = forwardRef<
   }
 >(function CustomInput(props, ref) {
   const hasText = props.value.trim() !== "";
-  const hasActions = hasText || props.onRestoreDefault !== undefined;
+  const hasRows = hasText || props.onRestoreDefault !== undefined;
+  const querydown = !(props.plain ?? false);
+  const hasActions = hasRows || querydown;
 
   return (
     <div className="relative w-full">
@@ -64,28 +67,32 @@ const CustomInput = forwardRef<
         onKeyDown={props.onKeyDown}
       />
       {hasActions && (
-        <InputActionsMenu>
-          {hasText && (
-            <MenuItem
-              icon={Icons.Clear}
-              label="Clear"
-              onClick={() => props.onClear()}
-            />
-          )}
-          {hasText && props.onSaveAsPreset && (
-            <MenuItem
-              icon={Icons.Save}
-              label="Save as preset"
-              disabled={!props.canSave}
-              onClick={() => props.onSaveAsPreset?.()}
-            />
-          )}
-          {props.onRestoreDefault && (
-            <MenuItem
-              icon={Icons.Revert}
-              label="Restore default"
-              onClick={() => props.onRestoreDefault?.()}
-            />
+        <InputActionsMenu querydown={querydown}>
+          {hasRows && (
+            <>
+              {hasText && (
+                <MenuItem
+                  icon={Icons.Clear}
+                  label="Clear"
+                  onClick={() => props.onClear()}
+                />
+              )}
+              {hasText && props.onSaveAsPreset && (
+                <MenuItem
+                  icon={Icons.Save}
+                  label="Save as preset"
+                  disabled={!props.canSave}
+                  onClick={() => props.onSaveAsPreset?.()}
+                />
+              )}
+              {props.onRestoreDefault && (
+                <MenuItem
+                  icon={Icons.Revert}
+                  label="Restore default"
+                  onClick={() => props.onRestoreDefault?.()}
+                />
+              )}
+            </>
           )}
         </InputActionsMenu>
       )}

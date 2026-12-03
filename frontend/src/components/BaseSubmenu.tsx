@@ -37,7 +37,9 @@ export default function BaseSubmenu(props: { tabId: string }): JSX.Element {
   const fullMode = useApp((s) => selectIsFullQuery(s, props.tabId));
   const settings = useApp(selectEffectiveTableSettings);
   const presetsReady = useApp(selectPresetsReady);
-  const { setBase, convertToFull } = useAppActions();
+  // `query.change_base` raised the menu, and this submenu opens with it.
+  const openRequested = useApp((s) => s.baseMenuRequest === props.tabId);
+  const { setBase, convertToFull, clearBaseMenuRequest } = useAppActions();
   // A hidden base is still listed, checked, while the query is on it.
   const listed = useMemo(
     () => listedTables(tables, settings, { keep: fullMode ? null : base }),
@@ -45,7 +47,13 @@ export default function BaseSubmenu(props: { tabId: string }): JSX.Element {
   );
 
   return (
-    <MenuSubmenu icon={Icons.Base} label="Base">
+    <MenuSubmenu
+      icon={Icons.Base}
+      label="Base"
+      command="query.change_base"
+      openRequested={openRequested}
+      onOpenRequestHandled={clearBaseMenuRequest}
+    >
       <BaseTableItems
         tables={listed}
         base={fullMode ? null : base}

@@ -62,6 +62,7 @@ function PlaylistActions(props: { tabId: string }): JSX.Element {
       <MenuItem
         icon={Icons.Export}
         label="Export results data"
+        command="query.export_data"
         onClick={() => openExportData(props.tabId)}
       />
     </>
@@ -101,6 +102,7 @@ function QueryActions(props: { tabId: string }): JSX.Element {
       <MenuItem
         icon={Icons.Export}
         label="Export results data"
+        command="query.export_data"
         onClick={() => openExportData(props.tabId)}
       />
     </>

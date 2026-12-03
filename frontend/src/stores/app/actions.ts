@@ -1389,6 +1389,11 @@ export interface AppActions extends TimelineActions, OnboardingActions {
   focusBuilderSection: (tabId: string, section: Section) => void;
   /** Clear the pending focus request once it has been applied. */
   clearBuilderFocus: () => void;
+  /** Open a query's wrench menu with its Base submenu open — the
+   * `query.change_base` command. A playlist's page has no base, so nothing. */
+  requestBaseMenu: (tabId: string) => void;
+  /** Clear the pending Base submenu request once the submenu has opened. */
+  clearBaseMenuRequest: () => void;
   /** Toggle the whole-query editor open/closed. */
   toggleFullEditor: (tabId: string) => void;
   /** Toggle a preset's inline editor open/closed. */
@@ -7115,6 +7120,16 @@ export function createAppActions(
     clearBuilderFocus: () =>
       set((s) => {
         s.builderFocus = undefined;
+      }),
+    requestBaseMenu: (tabId) => {
+      if (selectQueryTab(get(), tabId) === undefined) return;
+      set((s) => {
+        s.baseMenuRequest = tabId;
+      });
+    },
+    clearBaseMenuRequest: () =>
+      set((s) => {
+        s.baseMenuRequest = undefined;
       }),
     toggleFullEditor: (tabId) =>
       set((s) => {

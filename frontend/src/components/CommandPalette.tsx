@@ -15,6 +15,7 @@ import { selectAvailableCommands, selectBinding } from "../stores/commands";
 import {
   selectCanConvertToPlaylist,
   selectPageTab,
+  selectQueryTab,
   selectResultCount,
 } from "../stores/app";
 import {
@@ -103,6 +104,10 @@ function PaletteDialog(): JSX.Element {
     (s) =>
       s.activeTabId !== null && selectPageTab(s, s.activeTabId) !== undefined,
   );
+  const queryOnlyActive = useApp(
+    (s) =>
+      s.activeTabId !== null && selectQueryTab(s, s.activeTabId) !== undefined,
+  );
   const queryTracksActive = useApp(
     (s) =>
       s.activeTabId !== null && selectCanConvertToPlaylist(s, s.activeTabId),
@@ -130,6 +135,7 @@ function PaletteDialog(): JSX.Element {
     () => ({
       activeTab: activeTabId !== null,
       queryTabActive,
+      queryOnlyActive,
       queryTracksActive,
       playlistResultsActive:
         playlistActive && resultsAvailable && !recordFormFocused,
@@ -143,6 +149,7 @@ function PaletteDialog(): JSX.Element {
     [
       activeTabId,
       queryTabActive,
+      queryOnlyActive,
       queryTracksActive,
       playlistActive,
       resultsAvailable,

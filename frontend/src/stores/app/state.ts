@@ -1018,6 +1018,10 @@ export interface AppState {
   /** The `query.focus_*` commands hand the open builder a "take the caret"
    * request through this slot; the builder clears it once applied. */
   builderFocus: BuilderFocus | undefined;
+  /** The `query.change_base` command's request, naming the tab whose wrench
+   * menu should open with its Base submenu open; the submenu clears it once
+   * it has. */
+  baseMenuRequest: string | undefined;
   /** The `record.focus` command's request for the record editor form to take
    * the keyboard; the form clears it once applied. */
   recordEditorFocus: RecordEditorFocus | undefined;
@@ -1216,6 +1220,7 @@ export function initialState(env: AppEnv): AppState {
     rowPatch: undefined,
     rowReveal: undefined,
     builderFocus: undefined,
+    baseMenuRequest: undefined,
     recordEditorFocus: undefined,
   };
 }

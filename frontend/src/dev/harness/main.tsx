@@ -111,6 +111,10 @@ const stores = createStores({
   openChangeStream: undefined,
   uploadAttachment: stubUploadAttachment,
 });
+// The explorer starts closed: no story draws it beside its component, so the
+// app's default (open) would only turn the tab bar's toggle to "Close
+// explorer" over nothing. A story that wants it open says so.
+stores.app.actions.setSidebarOpen(false);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

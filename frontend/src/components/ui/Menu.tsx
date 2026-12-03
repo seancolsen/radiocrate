@@ -199,7 +199,11 @@ function MenuPanel(props: {
  *
  * `defaultOpen` starts the menu open, so a menu's own contents can be put on
  * screen without a trigger to click (the visual-test harness renders them that
- * way); it's read once, at creation. */
+ * way); it's read once, at creation.
+ *
+ * `openRequested` opens the menu each time it turns true — for a command that
+ * raises the menu without its trigger being clicked (`query.change_base`).
+ * Turning false again closes nothing. */
 export function Menu(props: {
   trigger: (api: MenuApi) => ReactNode;
   children: ReactNode;
@@ -208,8 +212,17 @@ export function Menu(props: {
   width?: string;
   className?: string;
   defaultOpen?: boolean;
+  openRequested?: boolean;
 }): JSX.Element {
   const [open, setOpen] = useState(props.defaultOpen ?? false);
+  // Adjusted during render rather than from an effect: the request is a prop
+  // change, and the open state follows it in the same pass.
+  const openRequested = props.openRequested ?? false;
+  const [requested, setRequested] = useState(openRequested);
+  if (requested !== openRequested) {
+    setRequested(openRequested);
+    if (openRequested) setOpen(true);
+  }
   const wrapperRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
 
@@ -299,6 +312,47 @@ export function MenuItem(props: {
   );
 }
 
+/** A menu row that's a link, opened in a new browser tab: the look of a
+ * {@link MenuItem}, an `<a>` underneath, so it's a link to the browser too
+ * (middle-click, copy link address). */
+export function MenuLinkItem(props: {
+  icon?: IconComponent;
+  label: string;
+  href: string;
+}): JSX.Element {
+  return (
+    <a
+      role="menuitem"
+      href={props.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={cx(ROW_CLASS, "text-ink focus:bg-hover")}
+    >
+      <MenuRowCells icon={props.icon} label={props.label} />
+    </a>
+  );
+}
+
+/** A link in small text under the row before it, lined up with that row's
+ * label: somewhere to read more about what the row chooses. Opens in a new
+ * browser tab. */
+export function MenuSubLink(props: {
+  label: string;
+  href: string;
+}): JSX.Element {
+  return (
+    <a
+      role="menuitem"
+      href={props.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-ink-weak hover:text-ink focus:bg-hover col-span-full -mt-0.5 grid grid-cols-subgrid rounded px-2 pb-1 text-xs outline-none hover:underline focus:underline"
+    >
+      <span className="col-start-3 min-w-0 truncate">{props.label}</span>
+    </a>
+  );
+}
+
 /** A menu row carrying a checkbox (independent toggle) or radio (exclusive)
  * indicator, then an optional icon and the label — the shared shape of a
  * section's options-menu rows. `command` is as {@link MenuItem}'s. */
@@ -365,6 +419,13 @@ export function MenuSubmenu(props: {
   icon?: IconComponent;
   label: string;
   width?: string;
+  /** As {@link MenuItem}'s: the command that opens this submenu too. */
+  command?: CommandId;
+  /** Opens the submenu as the keyboard would, focus and all, whenever it turns
+   * true — and then calls `onOpenRequestHandled`, which should turn it false
+   * again. For a command that raises a menu with this submenu open. */
+  openRequested?: boolean;
+  onOpenRequestHandled?: () => void;
   children: ReactNode;
 }): JSX.Element {
   const { menu, depth, closeRoot } = useMenuLevel();
@@ -382,6 +443,16 @@ export function MenuSubmenu(props: {
     return row ? menu.registerRow(id, row) : undefined;
   }, [menu, id]);
 
+  // A plain effect, so it runs after the root menu's layout effect has
+  // registered its panel and focused its first row.
+  const { openRequested, onOpenRequestHandled } = props;
+  useEffect(() => {
+    if (!openRequested) return;
+    rowRef.current?.focus();
+    menu.enter(depth, id);
+    onOpenRequestHandled?.();
+  }, [openRequested, onOpenRequestHandled, menu, depth, id]);
+
   const onClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     // A click with no pointer behind it is Space on the focused row.
@@ -394,51 +465,61 @@ export function MenuSubmenu(props: {
   };
 
   return (
-    <>
-      <button
-        ref={rowRef}
-        type="button"
-        role="menuitem"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        // Highlighted while it has the focus, as any row is, and while the
-        // focus is in the submenu it opened (the panel is the row's next
-        // sibling): the trail back to where the submenu came from. Not merely
-        // while the submenu is open, which it stays for a moment after the
-        // pointer moves on to another row — that row takes the highlight
-        // alone.
-        className={cx(
-          ROW_CLASS,
-          "text-ink focus:bg-hover [&:has(+[role=menu]:focus-within)]:bg-hover",
-        )}
-        onPointerDown={(e) => {
-          pointerTypeRef.current = e.pointerType;
-        }}
-        onPointerLeave={(e) => {
-          if (e.pointerType !== "touch")
-            menu.tree.pointerLeaveSubmenuRow(depth, id, {
-              x: e.clientX,
-              y: e.clientY,
-            });
-        }}
-        onClick={onClick}
-      >
-        <MenuRowCells icon={props.icon} label={props.label} submenu />
-      </button>
-      {open && (
-        <SubmenuPanel
-          id={panelId}
-          menu={menu}
-          depth={depth + 1}
-          closeRoot={closeRoot}
-          row={rowRef}
-          width={props.width}
-        >
-          {props.children}
-        </SubmenuPanel>
+    <WithChord command={props.command}>
+      {(chord) => (
+        <>
+          <button
+            ref={rowRef}
+            type="button"
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
+            aria-keyshortcuts={chord ? chordToAria(chord) : undefined}
+            // Highlighted while it has the focus, as any row is, and while the
+            // focus is in the submenu it opened (the panel is the row's next
+            // sibling): the trail back to where the submenu came from. Not merely
+            // while the submenu is open, which it stays for a moment after the
+            // pointer moves on to another row — that row takes the highlight
+            // alone.
+            className={cx(
+              ROW_CLASS,
+              "text-ink focus:bg-hover [&:has(+[role=menu]:focus-within)]:bg-hover",
+            )}
+            onPointerDown={(e) => {
+              pointerTypeRef.current = e.pointerType;
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType !== "touch")
+                menu.tree.pointerLeaveSubmenuRow(depth, id, {
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+            }}
+            onClick={onClick}
+          >
+            <MenuRowCells
+              icon={props.icon}
+              label={props.label}
+              chord={chord}
+              submenu
+            />
+          </button>
+          {open && (
+            <SubmenuPanel
+              id={panelId}
+              menu={menu}
+              depth={depth + 1}
+              closeRoot={closeRoot}
+              row={rowRef}
+              width={props.width}
+            >
+              {props.children}
+            </SubmenuPanel>
+          )}
+        </>
       )}
-    </>
+    </WithChord>
   );
 }
 

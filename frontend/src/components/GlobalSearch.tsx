@@ -37,6 +37,7 @@ import { selectBinding } from "../stores/commands";
 import { useApp, useAppActions, useCommands } from "../stores/react";
 import FilterStrategyToggle from "./builder/FilterStrategyToggle";
 import QuerydownEditor from "./builder/QuerydownEditor";
+import InputActionsMenu from "./builder/InputActionsMenu";
 import IconButton from "./ui/IconButton";
 import Pager from "./ui/Pager";
 import { cx } from "./ui/cx";
@@ -546,6 +547,7 @@ function GlobalSearchDialog(): JSX.Element {
                   onClick={clear}
                 />
               )}
+              {querydown && <InputActionsMenu inline />}
             </div>
           </div>
           <IconButton

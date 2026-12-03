@@ -9,6 +9,7 @@ import DiagnosticMessage, {
   diagnosticPlace,
 } from "../builder/DiagnosticMessage";
 import QuerydownEditor from "../builder/QuerydownEditor";
+import InputActionsMenu from "../builder/InputActionsMenu";
 import {
   useCheckContext,
   useSettledDiagnostic,
@@ -99,14 +100,18 @@ function PreludeEditor(): JSX.Element {
           />
         </div>
       )}
-      <QuerydownEditor
-        ref={editorRef}
-        label={PRELUDE.name}
-        value={text}
-        context={{ grammar: "definitions" }}
-        onChange={editPrelude}
-        diagnostic={problem}
-      />
+      <div className="relative">
+        <QuerydownEditor
+          ref={editorRef}
+          label={PRELUDE.name}
+          value={text}
+          context={{ grammar: "definitions" }}
+          onChange={editPrelude}
+          diagnostic={problem}
+          trailingSpace
+        />
+        <InputActionsMenu />
+      </div>
     </div>
   );
 }

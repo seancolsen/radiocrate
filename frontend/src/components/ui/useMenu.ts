@@ -343,8 +343,16 @@ export function useMenuRoot(
     const unregister = container ? menu.registerPanel(0, container) : undefined;
     menu.rows(0)[0]?.focus();
 
-    const onKeyDown = (e: KeyboardEvent): void =>
+    // A key pressed before the menu opened isn't the menu's. Opened by a
+    // command (`query.change_base`), React commits the menu inside the keydown
+    // that ran it, and this listener, added to the document before the event
+    // has bubbled there, would otherwise take that Enter as its own and click
+    // the row it just focused.
+    const openedAt = performance.now();
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.timeStamp < openedAt) return;
       menu.keyDown(e, () => onCloseRef.current());
+    };
     document.addEventListener("keydown", onKeyDown);
 
     return () => {

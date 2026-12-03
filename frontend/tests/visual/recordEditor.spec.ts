@@ -75,7 +75,7 @@ async function mockRpc(page: Page) {
  * the canned schema + record data the form is built and filled from (`?records=`
  * numbers rows from 1, and the fixture's ids match: row 0 is `track-1`). */
 const SEEDED =
-  "/?tabs=Lemonade&grid=lemonade&records=track,album&recordFixture=1&expose=1";
+  "/?sidebar=closed&tabs=Lemonade&grid=lemonade&records=track,album&recordFixture=1&expose=1";
 
 /** The same, with every record query held back — long enough to see the form
  * before its data lands. */

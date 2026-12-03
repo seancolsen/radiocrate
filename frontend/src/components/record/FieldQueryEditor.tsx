@@ -292,7 +292,8 @@ export const QuerySectionsView = forwardRef<
     /** Help, in a tooltip on a "?" — or, given as more than a string, in a
      * popover. */
     help?: ReactNode;
-    /** The rows of the ⋮ inside the text, when there are any. */
+    /** The rows of the ⋮ inside the text above its link to the Querydown
+     * docs, when there are any. */
     inputActions?: ReactNode;
   }
 >(function QuerySectionsView(props, editorRef) {
@@ -378,7 +379,7 @@ export const QuerySectionsView = forwardRef<
             definitions,
           }}
           onChange={props.onChange}
-          trailingSpace={props.inputActions !== undefined}
+          trailingSpace
           diagnostic={problem}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
@@ -387,9 +388,7 @@ export const QuerySectionsView = forwardRef<
             onEscape();
           }}
         />
-        {props.inputActions !== undefined && (
-          <InputActionsMenu>{props.inputActions}</InputActionsMenu>
-        )}
+        <InputActionsMenu>{props.inputActions}</InputActionsMenu>
       </div>
       {problem && (
         <div className="pt-1">

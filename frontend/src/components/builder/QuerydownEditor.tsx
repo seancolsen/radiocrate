@@ -58,7 +58,8 @@ const QuerydownEditor = forwardRef<
     singleLine?: boolean;
     look?: "field" | "sheet" | "page";
     /** Room at the right for a control laid over the editor (the ⋮), or,
-     * `"wide"`, for two (the global search's spinner and its clear ×). */
+     * `"wide"`, for three (the global search's spinner, its clear × and its
+     * ⋮). */
     trailingSpace?: boolean | "wide";
     /** The text isn't Querydown just now (a filter's basic text): it's neither
      * highlighted nor completed as Querydown, and it's set in the app's
@@ -221,7 +222,7 @@ const QuerydownEditor = forwardRef<
           : "bg-panel text-sm leading-5",
         props.look !== "sheet" &&
           (props.trailingSpace === "wide"
-            ? "[--qd-pad:2px_48px_2px_4px]"
+            ? "[--qd-pad:2px_72px_2px_4px]"
             : props.trailingSpace
               ? "[--qd-pad:2px_28px_2px_4px]"
               : "[--qd-pad:2px_4px]"),

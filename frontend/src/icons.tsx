@@ -91,6 +91,7 @@ import Tables from "~icons/material-symbols/database-outline";
 import Fields from "~icons/material-symbols/list-alt-outline";
 import About from "~icons/material-symbols/info";
 import Help from "~icons/material-symbols/help-outline";
+import Docs from "~icons/material-symbols/menu-book";
 import Log from "~icons/material-symbols/receipt-long";
 import StartLogging from "~icons/material-symbols/radio-button-checked";
 import StopLogging from "~icons/material-symbols/stop-circle";
@@ -264,6 +265,7 @@ export const Icons = {
   CustomComparison, // the Data structure page: one custom comparison
   About, // Settings footer: "About RadioCrate" (versions + update actions)
   Help, // a "?" help: a tooltip (the prelude's editor) or a popover (the log)
+  Docs, // a Querydown input's ⋮ menu: "Querydown syntax docs", a link out
   Log, // the Logging page: its About-dialog button and tab handle
   StartLogging, // Logging page toolbar: "Start logging"
   StopLogging, // Logging page toolbar: "Stop logging"

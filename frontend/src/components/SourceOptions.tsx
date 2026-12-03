@@ -25,8 +25,8 @@ export default function SourceOptions(props: {
       (selectTab(s, props.id)?.kind ??
         s.sources.data.find((x) => x.id === props.id)?.kind) === "playlist",
   );
-  // Rename is the keyboard command's row only for the tab it acts on: the
-  // active one.
+  // Rename, Duplicate and Delete are the keyboard commands' rows only for the
+  // tab they act on: the active one.
   const isActive = useApp((s) => s.activeTabId === props.id);
   const { duplicatePlaylist, duplicateQuery, requestDelete } = useAppActions();
   return (
@@ -40,6 +40,7 @@ export default function SourceOptions(props: {
       <MenuItem
         icon={Icons.Duplicate}
         label="Duplicate"
+        command={isActive ? "query.duplicate" : undefined}
         onClick={() =>
           playlist ? duplicatePlaylist(props.id) : duplicateQuery(props.id)
         }
@@ -47,6 +48,7 @@ export default function SourceOptions(props: {
       <MenuItem
         icon={Icons.Delete}
         label="Delete"
+        command={isActive ? "query.delete" : undefined}
         danger
         onClick={() => requestDelete(props.id)}
       />

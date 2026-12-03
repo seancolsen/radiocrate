@@ -22,6 +22,7 @@ import { useApp, useAppActions } from "../../stores/react";
 import IconButton from "../ui/IconButton";
 import { Checkbox } from "../ui/Checkbox";
 import QuerydownEditor from "./QuerydownEditor";
+import InputActionsMenu from "./InputActionsMenu";
 import FilterStrategyToggle from "./FilterStrategyToggle";
 import DiagnosticMessage, { diagnosticPlace } from "./DiagnosticMessage";
 import { useCheckContext, useSettledDiagnostic } from "./useDiagnostics";
@@ -83,6 +84,8 @@ export default function PresetEditor(props: {
   const name = preset?.name ?? "";
   const strategy =
     section === "filter" ? (preset?.filterStrategy ?? "querydown") : null;
+  // Basic text isn't Querydown: no ⋮ linking to its docs.
+  const plain = strategy === "basic_text";
   // What the compiler is given: a basic-text definition as its Querydown.
   const querydown = preset && presetQuerydown(preset);
 
@@ -157,25 +160,29 @@ export default function PresetEditor(props: {
             onChange={(next) => setPresetFilterStrategy(presetId, next)}
           />
         )}
-        <QuerydownEditor
-          ref={definitionRef}
-          readOnly={builtIn}
-          label="Preset definition"
-          placeholder={
-            props.strategyToggle && strategy !== null
-              ? filterPlaceholder(strategy)
-              : undefined
-          }
-          value={definition ?? ""}
-          context={{
-            grammar: sectionGrammar(section),
-            baseTable,
-            definitions: prelude.text,
-          }}
-          plain={strategy === "basic_text"}
-          onChange={(text) => patchPreset(presetId, { definition: text })}
-          diagnostic={problem?.origin?.kind === "preset" ? problem : null}
-        />
+        <div className="relative min-w-0 flex-1">
+          <QuerydownEditor
+            ref={definitionRef}
+            readOnly={builtIn}
+            label="Preset definition"
+            placeholder={
+              props.strategyToggle && strategy !== null
+                ? filterPlaceholder(strategy)
+                : undefined
+            }
+            value={definition ?? ""}
+            context={{
+              grammar: sectionGrammar(section),
+              baseTable,
+              definitions: prelude.text,
+            }}
+            plain={plain}
+            onChange={(text) => patchPreset(presetId, { definition: text })}
+            diagnostic={problem?.origin?.kind === "preset" ? problem : null}
+            trailingSpace={!plain}
+          />
+          {!plain && <InputActionsMenu />}
+        </div>
       </div>
       {problem && (
         <DiagnosticMessage

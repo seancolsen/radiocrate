@@ -324,7 +324,9 @@ test("Locate from another tab scrolls the playing row into view", async ({
 test("the bar's Close action dismisses playback", async ({ page }) => {
   await mockBackend(page);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?tabs=Lemonade&grid=lemonade&tracks=track-a,track-b");
+  await page.goto(
+    "/?sidebar=closed&tabs=Lemonade&grid=lemonade&tracks=track-a,track-b",
+  );
   await expect(page.locator("canvas[data-rows]")).toBeVisible();
   await page.locator("canvas").dblclick({ position: { x: 200, y: 10 } });
   await expect(page.getByTestId("now-playing")).toBeVisible();

@@ -98,6 +98,40 @@ test("tracks added from Tracks' row menu land at the playlist's end, in order", 
   });
 });
 
+test("a track found with the playlist's Add tracks lands at its end", async ({
+  page,
+  api,
+  db,
+}) => {
+  await arrangePlaylist(api, db, "Road Trip", ROAD_TRIP);
+  const app = new App(page);
+  await app.load();
+  await app.openSource("Road Trip");
+  await expect.poll(() => app.grid.rowCount()).toBe(ROAD_TRIP.length);
+
+  await test.step("search for it in the track picker and take it", async () => {
+    await page.getByRole("button", { name: "Add tracks" }).click();
+    const picker = page.getByRole("dialog", { name: "Pick track" });
+    await page.keyboard.type("never going back");
+    await expect(picker.getByText("1 result", { exact: true })).toBeVisible();
+    await look(page, "picker");
+    await page.keyboard.press("Enter");
+    await expect(picker).toBeHidden();
+    await expect(page.getByTestId("toast")).toHaveText(
+      "Added 1 track to “Road Trip”",
+    );
+  });
+
+  await test.step("the playlist has it last, and still does after a reload", async () => {
+    const added = [...ROAD_TRIP, "Never Going Back Again"];
+    await expect.poll(() => titles(app, added)).toEqual(added);
+    await look(page, "added");
+    await app.reload();
+    await app.openSource("Road Trip");
+    await expect.poll(() => titles(app, added)).toEqual(added);
+  });
+});
+
 test("dragging a playlist's row moves it, and the order stays", async ({
   page,
   api,

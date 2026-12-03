@@ -169,12 +169,12 @@ for (const colorScheme of SCHEMES) {
     await expect(stage.getByLabel("Expression of tag_count")).toHaveText(
       "#track_tag",
     );
-    // Only the app's own has a default to go back to, in its ⋮.
+    // Each has a ⋮, for the link to the Querydown docs if nothing else.
     await expect(
       stage
         .getByTestId("computed-column-editor")
         .getByRole("button", { name: "Input options" }),
-    ).toHaveCount(1);
+    ).toHaveCount(2);
     await expect(stage).toHaveScreenshot(
       snapshot("data-structure/computed-columns", colorScheme),
     );

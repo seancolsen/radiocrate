@@ -1,4 +1,4 @@
-import { useRef, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 import type { CommandId } from "../commands/registry";
 import { Icons, type IconComponent } from "../icons";
 import { sectionLabel, type Section } from "../query/definition";
@@ -24,6 +24,7 @@ import IconButton from "./ui/IconButton";
 import SplitButton from "./ui/SplitButton";
 import { Menu } from "./ui/Menu";
 import PageActionsMenu from "./PageActionsMenu";
+import PlaylistTrackPicker from "./PlaylistTrackPicker";
 import SectionOptionsMenu from "./builder/SectionOptionsMenu";
 import QueryBuilder from "./builder/QueryBuilder";
 import PresetSaveModal from "./PresetSaveModal";
@@ -67,8 +68,9 @@ function Separator(): JSX.Element {
  * separator of their own while any of them shows; Undo and Redo dim while a
  * write to a playlist's entries is in flight) — and, at the far right, the
  * result count, "New …" (a new record of the base table, where the record
- * editor can make one) and Refresh, dotted when what the rows answer has
- * changed since they ran. */
+ * editor can make one), a playlist's "Add tracks" (the record picker on
+ * `track`) and Refresh, dotted when what the rows answer has changed since
+ * they ran. */
 export default function QueryToolbar(props: { tabId: string }): JSX.Element {
   const unsaved = useApp((s) => selectIsUnsaved(s, props.tabId));
   const canUndo = useApp((s) => selectCanUndo(s, props.tabId));
@@ -90,6 +92,8 @@ export default function QueryToolbar(props: { tabId: string }): JSX.Element {
     (s) => selectTab(s, props.tabId)?.kind === "playlist",
   );
   const newRecordTable = useApp((s) => selectNewRecordTable(s, props.tabId));
+  // `query.change_base` opens the wrench menu, its Base submenu with it.
+  const baseMenuRequested = useApp((s) => s.baseMenuRequest === props.tabId);
   const builderOpen = fullMode ? fullEditorOpen : section !== null;
   // The section whose toggle is marked: the one the error strip's problem is
   // in.
@@ -103,6 +107,9 @@ export default function QueryToolbar(props: { tabId: string }): JSX.Element {
     toggleBuilderSection,
     openNewRecord,
   } = useAppActions();
+
+  // The track picker behind a playlist's "Add tracks".
+  const [addingTracks, setAddingTracks] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const compact = useElementWidth(containerRef) <= COMPACT_WIDTH;
@@ -118,6 +125,7 @@ export default function QueryToolbar(props: { tabId: string }): JSX.Element {
         <Menu
           align="start"
           width="210px"
+          openRequested={baseMenuRequested}
           trigger={(api) => (
             <IconButton
               icon={Icons.Build}
@@ -202,6 +210,14 @@ export default function QueryToolbar(props: { tabId: string }): JSX.Element {
             onClick={() => openNewRecord(props.tabId)}
           />
         )}
+        {/* A playlist's tracks, searched for and added one at a time. */}
+        {playlist && (
+          <IconButton
+            icon={Icons.Add}
+            label="Add tracks"
+            onClick={() => setAddingTracks(true)}
+          />
+        )}
         {/* The glyph turns while the run it starts is in flight. Its circular
             arrow is drawn centred in the icon's own box, so the default
             transform origin already spins it about the centre of the circle
@@ -223,6 +239,12 @@ export default function QueryToolbar(props: { tabId: string }): JSX.Element {
       {builderOpen && <QueryBuilder tabId={props.tabId} />}
       <QueryDiagnosticBar tabId={props.tabId} />
 
+      {addingTracks && (
+        <PlaylistTrackPicker
+          sourceId={props.tabId}
+          onClose={() => setAddingTracks(false)}
+        />
+      )}
       <PresetSaveModal tabId={props.tabId} />
       <ViewSqlModal />
     </div>

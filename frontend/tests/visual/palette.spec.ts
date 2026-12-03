@@ -67,7 +67,7 @@ test("the open shortcut toggles the palette", async ({ page }) => {
 
 test("running a command from the palette", async ({ page }) => {
   await mockRpc(page);
-  await page.goto("/?tabs=Lemonade");
+  await page.goto("/?sidebar=closed&tabs=Lemonade");
   const sidebar = page.getByRole("complementary").first();
   await expect(sidebar).toBeHidden();
 
@@ -84,9 +84,35 @@ test("running a command from the palette", async ({ page }) => {
   ).toHaveAttribute("aria-selected", "true");
 });
 
-test("a bound chord fires its command", async ({ page }) => {
+test("Change base raises the query's menu with Base open", async ({ page }) => {
   await mockRpc(page);
   await page.goto("/?tabs=Lemonade");
+  await page.keyboard.press("Control+Shift+P");
+  await page.keyboard.type("change base");
+  await page.keyboard.press("Enter");
+  await expect(palette(page)).toBeHidden();
+  const base = page.getByRole("menuitem", { name: "Base" });
+  await expect(base).toHaveAttribute("aria-expanded", "true");
+  // Its submenu is up, and Escape closes it before the menu.
+  await expect(page.getByRole("menu")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(base).toHaveAttribute("aria-expanded", "false");
+  await expect(base).toBeVisible();
+  // The Enter that ran the command chose nothing in the submenu: the query is
+  // still the builder's, not turned to full Querydown.
+  await expect(
+    page.getByRole("button", { name: "Filter", exact: true }),
+  ).toBeVisible();
+
+  // Opened from its button, the menu leaves Base closed: the request was used.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Query actions" }).click();
+  await expect(base).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a bound chord fires its command", async ({ page }) => {
+  await mockRpc(page);
+  await page.goto("/?sidebar=closed&tabs=Lemonade");
   const sidebar = page.getByRole("complementary").first();
   await expect(sidebar).toBeHidden();
   await page.keyboard.press("Control+b");
@@ -180,7 +206,9 @@ test("the tab commands cycle, move and close tabs", async ({ page }) => {
 test("a text field keeps its own plain keys", async ({ page }) => {
   await mockRpc(page);
   // Open the filter builder, whose textarea is a plain-key consumer.
-  await page.goto("/?tabs=Lemonade&grid=lemonade&section=filter&expose=1");
+  await page.goto(
+    "/?sidebar=closed&tabs=Lemonade&grid=lemonade&section=filter&expose=1",
+  );
   const input = page.getByPlaceholder("Filter").first();
   await input.click();
   await page.keyboard.press("ArrowDown");
@@ -203,7 +231,7 @@ test("a shortcut row's context menu removes and resets its binding", async ({
   page,
 }) => {
   await mockRpc(page);
-  await page.goto("/?tabs=Lemonade&shortcuts=1");
+  await page.goto("/?sidebar=closed&tabs=Lemonade&shortcuts=1");
   const row = page.getByRole("button", {
     name: /Explorer: Toggle explorer sidebar/,
   });
@@ -335,7 +363,7 @@ test("the shortcuts editor rebinds a command", async ({ page }) => {
       }),
     });
   });
-  await page.goto("/?tabs=Lemonade&shortcuts=1");
+  await page.goto("/?sidebar=closed&tabs=Lemonade&shortcuts=1");
 
   // The row shows the built-in default, then the capture dialog takes a chord.
   const row = page.getByRole("button", {

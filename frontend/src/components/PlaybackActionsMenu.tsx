@@ -21,6 +21,7 @@ export default function PlaybackActionsMenu(): JSX.Element {
       <MenuItem
         icon={Icons.Close}
         label="Close"
+        command="playback.close"
         onClick={() => actions.stopPlayback()}
       />
       <MenuItem

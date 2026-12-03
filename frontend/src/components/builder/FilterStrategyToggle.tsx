@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { Fragment, type JSX } from "react";
 import { Icons, type IconComponent } from "../../icons";
 import {
   otherStrategy,
@@ -6,7 +6,8 @@ import {
   type FilterStrategy,
 } from "../../query/filterStrategy";
 import IconButton from "../ui/IconButton";
-import { Menu, MenuToggleItem } from "../ui/Menu";
+import { Menu, MenuSubLink, MenuToggleItem } from "../ui/Menu";
+import { QUERYDOWN_DOCS_URL } from "./InputActionsMenu";
 
 const STRATEGIES: readonly FilterStrategy[] = ["basic_text", "querydown"];
 
@@ -26,7 +27,8 @@ const ABOUT: Record<FilterStrategy, string> = {
  * filter, a filter preset in a query's builder and the record picker's search
  * box have one; a contextual query's filter and the Data structure page's
  * editors don't. Switching is the caller's: `onChange` gets the strategy
- * chosen, never the one already in force. */
+ * chosen, never the one already in force. Under "Querydown", in small text, is
+ * a link to its syntax docs. */
 export default function FilterStrategyToggle(props: {
   strategy: FilterStrategy;
   onChange: (strategy: FilterStrategy) => void;
@@ -54,16 +56,23 @@ export default function FilterStrategyToggle(props: {
       )}
     >
       {STRATEGIES.map((s) => (
-        <MenuToggleItem
-          key={s}
-          kind="radio"
-          icon={ICONS[s]}
-          label={strategyName(s)}
-          checked={s === strategy}
-          onClick={() => {
-            if (s !== strategy) props.onChange(s);
-          }}
-        />
+        <Fragment key={s}>
+          <MenuToggleItem
+            kind="radio"
+            icon={ICONS[s]}
+            label={strategyName(s)}
+            checked={s === strategy}
+            onClick={() => {
+              if (s !== strategy) props.onChange(s);
+            }}
+          />
+          {s === "querydown" && (
+            <MenuSubLink
+              label="Querydown syntax docs"
+              href={QUERYDOWN_DOCS_URL}
+            />
+          )}
+        </Fragment>
       ))}
     </Menu>
   );

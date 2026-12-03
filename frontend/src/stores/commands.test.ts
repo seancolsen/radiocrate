@@ -102,6 +102,54 @@ describe("commands store", () => {
     });
   });
 
+  describe("query.change_base", () => {
+    it("asks a query's wrench menu to open on Base, and a playlist's not", () => {
+      app.actions.openTab({ id: "q", name: "Q", definition: "{}" });
+      app.actions.selectTab("q");
+      commands.actions.run("query.change_base");
+      expect(app.store.getState().baseMenuRequest).toBe("q");
+      app.actions.clearBaseMenuRequest();
+
+      app.actions.openTab({
+        id: "p",
+        name: "P",
+        definition: "{}",
+        kind: "playlist",
+        playlistId: "00000000-0000-0000-0000-0000000000d1",
+      });
+      app.actions.selectTab("p");
+      commands.actions.run("query.change_base");
+      expect(app.store.getState().baseMenuRequest).toBeUndefined();
+    });
+  });
+
+  describe("query.duplicate", () => {
+    it("duplicates a query as a query, and a playlist as a playlist", () => {
+      const duplicateQuery = vi
+        .spyOn(app.actions, "duplicateQuery")
+        .mockImplementation(() => {});
+      const duplicatePlaylist = vi
+        .spyOn(app.actions, "duplicatePlaylist")
+        .mockImplementation(() => {});
+      app.actions.openTab({ id: "q", name: "Q", definition: "{}" });
+      app.actions.selectTab("q");
+      commands.actions.run("query.duplicate");
+      expect(duplicateQuery).toHaveBeenCalledWith("q");
+
+      app.actions.openTab({
+        id: "p",
+        name: "P",
+        definition: "{}",
+        kind: "playlist",
+        playlistId: "00000000-0000-0000-0000-0000000000d1",
+      });
+      app.actions.selectTab("p");
+      commands.actions.run("query.duplicate");
+      expect(duplicatePlaylist).toHaveBeenCalledWith("p");
+      expect(duplicateQuery).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("tabs.rename_active", () => {
     it("renames a query or playlist tab, and no other kind", () => {
       app.actions.openTab({ id: "q", name: "Q", definition: "{}" });

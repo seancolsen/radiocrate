@@ -34,6 +34,7 @@ export type CommandId =
   | "playback.seek_backward"
   | "playback.seek_forward"
   | "playback.manage_timeline"
+  | "playback.close"
   | "queue.add_selected"
   | "queue.add_selected_next"
   | "queue.remove_selected"
@@ -43,6 +44,10 @@ export type CommandId =
   | "query.focus_sort"
   | "query.focus_display"
   | "query.refresh"
+  | "query.change_base"
+  | "query.duplicate"
+  | "query.delete"
+  | "query.export_data"
   | "query.convert_to_playlist"
   | "playlist.remove_selected_tracks"
   | "results.select_next"
@@ -85,6 +90,7 @@ export type When =
   | "always"
   | "activeTab"
   | "queryTab"
+  | "queryOnly"
   | "queryTracks"
   | "playlistResults"
   | "results"
@@ -104,6 +110,8 @@ export interface CommandContext {
   /** The active tab is a query page — a query's or a playlist's: what the
    * builder and save commands need. */
   queryTabActive: boolean;
+  /** The active tab is a query's page, not a playlist's. */
+  queryOnlyActive: boolean;
   /** The active tab is a query (not a playlist) whose rows on screen are its
    * tracks: they carry a track id column, and its last run is neither still
    * going nor failed (`selectCanConvertToPlaylist`). */
@@ -229,6 +237,14 @@ export const ALL_COMMANDS: readonly CommandDef[] = [
     when: "trackLoaded",
     defaultChord: null,
   },
+  // Unbound: the now-playing bar's "Close" — stops playback and dismisses the
+  // bar.
+  {
+    id: "playback.close",
+    title: "Playback: Close",
+    when: "trackLoaded",
+    defaultChord: null,
+  },
   // The queue's commands ship unbound: Alt+click (or a swipe right) is the
   // quick way to queue a row, and the row's context menu names them.
   {
@@ -285,6 +301,45 @@ export const ALL_COMMANDS: readonly CommandDef[] = [
     title: "Query: Refresh query",
     when: "queryTab",
     defaultChord: chordOf("F5"),
+  },
+  // The five below ship unbound, as the wrench menu's and the tab handle's rows
+  // they stand for did.
+  {
+    // Raises the wrench menu with its Base submenu open, there to pick from.
+    id: "query.change_base",
+    title: "Query: Change base",
+    when: "queryOnly",
+    defaultChord: null,
+  },
+  {
+    // The toolbar's Save, for a query whose save failed or that has never
+    // been saved: one saves itself as it's edited otherwise. ⌘/Ctrl+S is the
+    // record editor's (`record.save`). The id is from when this was titled
+    // "Tabs: Save active tab", and stays as it shipped.
+    id: "tabs.save_active",
+    title: "Query: Save",
+    when: "queryTab",
+    defaultChord: null,
+  },
+  {
+    // A query's duplicate opens unsaved; a playlist's is saved.
+    id: "query.duplicate",
+    title: "Query: Duplicate",
+    when: "queryTab",
+    defaultChord: null,
+  },
+  {
+    // Asks first.
+    id: "query.delete",
+    title: "Query: Delete",
+    when: "queryTab",
+    defaultChord: null,
+  },
+  {
+    id: "query.export_data",
+    title: "Query: Export results data",
+    when: "queryTab",
+    defaultChord: null,
   },
   {
     // Ships unbound, as the spec asks: it's a rare, heavyweight action (it
@@ -484,15 +539,6 @@ export const ALL_COMMANDS: readonly CommandDef[] = [
     defaultChord: chordOf("Delete"),
   },
   {
-    id: "tabs.save_active",
-    title: "Tabs: Save active tab",
-    when: "queryTab",
-    // Ships unbound: ⌘/Ctrl+S saves the record editor's changes (`record.save`),
-    // and a query saves itself as it's edited. Reachable from the palette and
-    // the toolbar's Save button.
-    defaultChord: null,
-  },
-  {
     id: "tabs.save_all",
     title: "Tabs: Save all unsaved tabs",
     when: "activeTab",
@@ -580,6 +626,8 @@ export function whenSatisfied(when: When, ctx: CommandContext): boolean {
       return ctx.activeTab;
     case "queryTab":
       return ctx.queryTabActive;
+    case "queryOnly":
+      return ctx.queryOnlyActive;
     case "queryTracks":
       return ctx.queryTracksActive;
     case "playlistResults":
@@ -610,6 +658,7 @@ const DISJOINT_WHENS: readonly (readonly [When, When])[] = [
   ["playlistResults", "recordForm"],
   // One is a query's page, the other a playlist's.
   ["playlistResults", "queryTracks"],
+  ["playlistResults", "queryOnly"],
   // Both stand down while a record form has focus.
   ["transport", "recordForm"],
   ["resultsFocused", "recordForm"],
@@ -633,6 +682,8 @@ export function whenLabel(when: When): string {
       return "tab open";
     case "queryTab":
       return "query tab active";
+    case "queryOnly":
+      return "query (not playlist) active";
     case "queryTracks":
       return "query of tracks";
     case "playlistResults":

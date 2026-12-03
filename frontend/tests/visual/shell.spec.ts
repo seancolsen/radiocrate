@@ -455,7 +455,7 @@ for (const colorScheme of SCHEMES) {
   test(`command-palette/filtered - ${colorScheme}`, async ({ page }) => {
     await openStory(page, "command-palette/filtered", colorScheme);
     await expect(
-      page.getByRole("option", { name: "Tabs: Save active tab" }),
+      page.getByRole("option", { name: "Tabs: Save all unsaved tabs" }),
     ).toBeVisible();
     await expect(page.getByTestId("command-palette")).toHaveScreenshot(
       snapshot("command-palette/filtered", colorScheme),

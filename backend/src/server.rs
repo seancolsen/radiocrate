@@ -401,11 +401,13 @@ async fn query(State(state): State<Arc<AppState>>, body: String) -> Response<Bod
                 .unwrap()
         }
         Ok(Err(msg)) => {
-            // `WARN`, not `ERROR`: a rejected query is normally someone typing
-            // SQL, not the server misbehaving. Both the query and DuckDB's
-            // reply are multi-line more often than not, which is exactly what
-            // the JSON field encoding is for.
-            warn!(sql = %sql, error = %msg, "query rejected");
+            // `DEBUG`: a rejected query is normally someone midway through
+            // typing one, which happens on nearly every keystroke, not the
+            // server misbehaving. The client is told, with DuckDB's message;
+            // `RUST_LOG=backend::server=debug` shows them here too. Both the
+            // query and DuckDB's reply are multi-line more often than not,
+            // which is exactly what the JSON field encoding is for.
+            debug!(sql = %sql, error = %msg, "query rejected");
             Response::builder()
                 .status(StatusCode::BAD_REQUEST)
                 .body(Body::from(msg))

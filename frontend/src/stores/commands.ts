@@ -36,7 +36,9 @@ import {
   selectRecordGroupsForRows,
   selectResultBase,
   selectResultCount,
+  selectQueryTab,
   selectRowSelection,
+  selectTab,
 } from "./app";
 import type { FormsState, FormsStoreBundle } from "./forms";
 import {
@@ -198,6 +200,8 @@ export function selectCommandContext(
   return {
     activeTab: active !== null,
     queryTabActive: active !== null && selectPageTab(app, active) !== undefined,
+    queryOnlyActive:
+      active !== null && selectQueryTab(app, active) !== undefined,
     queryTracksActive:
       active !== null && selectCanConvertToPlaylist(app, active),
     playlistResultsActive:
@@ -458,6 +462,9 @@ export function createCommandsStore(
       case "playback.manage_timeline":
         app.actions.openTimeline();
         break;
+      case "playback.close":
+        app.actions.stopPlayback();
+        break;
       // Like the row menu's entries, these act on the selected rows.
       case "queue.add_selected":
         if (tabId)
@@ -502,6 +509,23 @@ export function createCommandsStore(
         break;
       case "query.refresh":
         if (queryId) app.actions.runQuery(queryId);
+        break;
+      case "query.change_base":
+        // The action stands down on a playlist's page, which has no base.
+        if (queryId) app.actions.requestBaseMenu(queryId);
+        break;
+      case "query.duplicate":
+        if (queryId) {
+          if (selectTab(app.store.getState(), queryId)?.kind === "playlist")
+            app.actions.duplicatePlaylist(queryId);
+          else app.actions.duplicateQuery(queryId);
+        }
+        break;
+      case "query.delete":
+        if (queryId) app.actions.requestDelete(queryId);
+        break;
+      case "query.export_data":
+        if (queryId) app.actions.openExportData(queryId);
         break;
       case "query.convert_to_playlist":
         // The action checks that the rows are the query's tracks.

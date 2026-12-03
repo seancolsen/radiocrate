@@ -73,6 +73,7 @@ describe("the command registry", () => {
 const NOWHERE: CommandContext = {
   activeTab: false,
   queryTabActive: false,
+  queryOnlyActive: false,
   queryTracksActive: false,
   playlistResultsActive: false,
   resultsAvailable: false,
@@ -87,6 +88,7 @@ const NOWHERE: CommandContext = {
 const EVERYWHERE: CommandContext = {
   activeTab: true,
   queryTabActive: true,
+  queryOnlyActive: true,
   queryTracksActive: true,
   playlistResultsActive: true,
   resultsAvailable: true,

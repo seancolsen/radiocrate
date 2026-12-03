@@ -43,7 +43,11 @@ export function storedSidebarOpen(env: AppEnv): boolean {
   } catch {
     // Private-mode localStorage denial — fall back to the default.
   }
-  return false;
+  // Open: a new browser (or a new collection, which starts it fresh) shows the
+  // explorer beside the page. On a narrow viewport, where it would be a drawer
+  // over the page, `AppShell` closes it while no tab is open, so a tab opens
+  // with it out of the way.
+  return true;
 }
 
 export function persistSidebar(env: AppEnv, open: boolean): void {
