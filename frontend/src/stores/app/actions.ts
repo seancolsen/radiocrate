@@ -3496,11 +3496,10 @@ export function createAppActions(
     newId: newUuid,
   });
   // Whether the app or the onboarding page shows, and the collection's first
-  // scan (see `./onboarding.ts`). Of what the app loads at boot, only the
-  // tracks' stretches of their files are of the collection's music.
+  // scan (see `./onboarding.ts`).
   const onboarding = createOnboardingActions({
     store,
-    reloadScanned: () => void timeline.actions.loadTrackRegions(),
+    startFresh: () => env.startFresh(),
   });
   const engine = (): Player =>
     (audio ??= env.createPlayer(

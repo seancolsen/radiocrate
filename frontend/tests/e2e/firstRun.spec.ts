@@ -18,6 +18,20 @@ import { rpcAnswered } from "./support/app";
 
 test.use({ library: "empty" });
 
+/** Makes `to` a copy of the file or folder `from`, whose files are hard links
+ * to the originals. */
+function linkTree(from: string, to: string): void {
+  if (fs.statSync(from).isDirectory()) {
+    fs.mkdirSync(to, { recursive: true });
+    for (const entry of fs.readdirSync(from)) {
+      linkTree(path.join(from, entry), path.join(to, entry));
+    }
+  } else {
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.linkSync(from, to);
+  }
+}
+
 /** The active page's toolbar (other tabs' pages stay mounted, hidden). */
 function toolbar(page: Page) {
   return page.getByTestId("query-toolbar").filter({ visible: true });
@@ -205,6 +219,7 @@ test("a new library opens to the onboarding page, whose scan brings in the colle
     await scanSection
       .getByRole("button", { name: "Open your library" })
       .click();
+    await app.ready();
     await expect(app.sources).toMatchAriaSnapshot(`
       - tree "Sources":
         - treeitem "Tracks" [level=1]
@@ -267,6 +282,53 @@ test("a scan without album covers keeps to that from then on", async ({
   ).toBe("skip");
 
   await scanSection.getByRole("button", { name: "Open your library" }).click();
+  await app.ready();
   await app.openSource("Albums");
   await expect(toolbar(page).getByText("6 albums")).toBeVisible();
+});
+
+test.describe("a scan under way", () => {
+  test.use({ privateCollection: true });
+
+  test("is picked up again by the page after a reload, which forgets what the browser remembered", async ({
+    app,
+    page,
+    server,
+  }) => {
+    // Enough music that the scan is still going once the page is back:
+    // copies of the collection, as links to its files.
+    const originals = fs.readdirSync(server.collection);
+    for (let i = 0; i < 250; i++) {
+      for (const entry of originals) {
+        linkTree(
+          path.join(server.collection, entry),
+          path.join(server.collection, `copy-${i}`, entry),
+        );
+      }
+    }
+    const scanSection = page.getByRole("region", { name: "First scan" });
+    const theme = page.getByRole("radiogroup", { name: "Theme" });
+
+    await theme.getByRole("radio", { name: "Dark" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await scanSection.getByRole("button", { name: "Scan collection" }).click();
+    await expect(
+      scanSection.getByRole("progressbar", { name: "Scan progress" }),
+    ).toBeVisible();
+
+    // Back on the page, which follows the scan rather than offering another,
+    // and has forgotten the theme: a new library starts with nothing the
+    // browser remembered.
+    await app.reload();
+    await expect(
+      scanSection.getByRole("progressbar", { name: "Scan progress" }),
+    ).toBeVisible();
+    await expect(theme.getByRole("radio", { name: "System" })).toBeChecked();
+    await expect(page.locator("html")).not.toHaveAttribute("data-theme");
+    await look(page, "picked-up");
+
+    await expect(
+      scanSection.getByRole("heading", { name: "Your library is ready" }),
+    ).toBeVisible({ timeout: 60_000 });
+  });
 });

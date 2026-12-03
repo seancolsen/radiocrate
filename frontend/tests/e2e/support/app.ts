@@ -28,7 +28,8 @@ export class App {
     this.grid = new Grid(page);
   }
 
-  /** Loads the app and waits until it has its list of sources. */
+  /** Loads the app and waits until it has its list of sources, or until it
+   * shows the onboarding page instead. */
   async load(): Promise<void> {
     await this.page.goto("/?expose=1");
     await this.ready();
@@ -49,11 +50,18 @@ export class App {
 
   /** Waits until the app has its sources and presets. A new query takes its
    * table's default presets as it opens, so one opened before they land comes
-   * up without them (the `test.fail` in `query.spec.ts`). */
-  private async ready(): Promise<void> {
+   * up without them (the `test.fail` in `query.spec.ts`).
+   *
+   * The onboarding page loads neither, so that's as ready as it gets; the app
+   * loads them as the page gives way to it, after which a test calls this
+   * again. */
+  async ready(): Promise<void> {
     await this.page.waitForFunction(() => {
       const s = window.__appStore?.state;
-      return s?.sources.status === "ready" && s.presetsStatus === "ready";
+      return (
+        s?.onboarding === "onboarding" ||
+        (s?.sources.status === "ready" && s.presetsStatus === "ready")
+      );
     });
   }
 

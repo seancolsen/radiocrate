@@ -85,6 +85,30 @@ describe("onboarding", () => {
     expect(state().onboarding).toBe("none");
   });
 
+  it("forgets what the browser remembers for a new collection only", async () => {
+    const env = fakeEnv();
+    bundle.dispose();
+    bundle = createAppStore(env);
+    vi.mocked(appCollection).mockResolvedValueOnce({ ...NEW, scanned: true });
+    await bundle.actions.loadCollection();
+    expect(env.startFresh).not.toHaveBeenCalled();
+
+    vi.mocked(appCollection).mockResolvedValueOnce(NEW);
+    vi.mocked(collectionScanProgress).mockResolvedValueOnce(IDLE);
+    await bundle.actions.loadCollection();
+    expect(env.startFresh).toHaveBeenCalledOnce();
+    expect(state().onboarding).toBe("onboarding");
+  });
+
+  it("shows nothing while the page reloads to start fresh", async () => {
+    bundle.dispose();
+    bundle = createAppStore(fakeEnv({ startFresh: vi.fn(() => true) }));
+    vi.mocked(appCollection).mockResolvedValueOnce(NEW);
+    await bundle.actions.loadCollection();
+    expect(state().onboarding).toBe("unknown");
+    expect(collectionScanProgress).not.toHaveBeenCalled();
+  });
+
   it("shows the onboarding page for a new collection", async () => {
     vi.mocked(appCollection).mockResolvedValueOnce(NEW);
     vi.mocked(collectionScanProgress).mockResolvedValueOnce(IDLE);

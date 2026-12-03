@@ -286,8 +286,9 @@ export function ScanProgressPanel(props: {
         })}
       </ol>
       <p className="text-ink-weak text-xs">
-        You can leave this page open in the background. The scan carries on if
-        you close it, and this page picks it up again when you come back.
+        This full scan is slow and only happens once. You can leave this page
+        open in the background. The scan carries on if you close it, and this
+        page picks it up again when you come back.
       </p>
     </div>
   );
@@ -405,7 +406,7 @@ export function OnboardingPage(props: {
   }
 
   return (
-    <main className="mx-auto flex min-h-full w-full max-w-lg flex-col gap-8 px-4 py-10 sm:py-16">
+    <main className="mx-auto flex min-h-full w-full max-w-lg flex-col gap-8 px-4 py-4 sm:py-6">
       <header className="flex shrink-0 flex-col items-center gap-3 text-center">
         <img src="/icons/logo.svg" alt="" className="size-24" />
         <div className="flex flex-col gap-1">
@@ -416,11 +417,6 @@ export function OnboardingPage(props: {
             {version ? `Version ${version.serverVersion}` : " "}
           </p>
         </div>
-        <p className="text-ink max-w-md text-sm">
-          Let&rsquo;s bring in your music. RadioCrate scans your collection once
-          to build a library you can search, sort and play, and you can scan it
-          again from Settings whenever it changes.
-        </p>
       </header>
 
       <section

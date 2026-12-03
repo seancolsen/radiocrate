@@ -96,8 +96,9 @@ function sinkEnv(): AppEnv {
       removeItem: (key) => void backing.delete(key),
     },
     setDocumentTheme: () => {},
-    // A page of fixed UI follows no server.
+    // A page of fixed UI follows no server, and leaves the app's storage be.
     openChangeStream: undefined,
+    startFresh: () => false,
   };
 }
 

@@ -139,6 +139,7 @@ export function fakeEnv(overrides: Partial<AppEnv> = {}): AppEnv {
     uploadAttachment: vi.fn(() =>
       Promise.reject(new Error("No uploads in store tests")),
     ),
+    startFresh: vi.fn(() => false),
     ...overrides,
   };
 }

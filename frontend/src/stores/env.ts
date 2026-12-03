@@ -52,6 +52,14 @@ export interface AppEnv {
    * and data changes only when it's refreshed. Store tests leave it out, or
    * hand in a fake to drive. */
   openChangeStream?: OpenChangeStream;
+  /** Forgets everything the browser remembers for the app, for a collection
+   * that has never been scanned: it empties `localStorage`, and reloads the
+   * page so that the stores, which read it as they were built, start from
+   * nothing too. `true` when the page is reloading. Each load of the
+   * onboarding page calls it, and the load the reload brings about only
+   * empties the storage again (of what the old page wrote as it unloaded),
+   * so it reloads once, not over and over. */
+  startFresh: () => boolean;
   /** Uploads content into the attachment store (`api/attachment.ts`),
    * reporting how much has gone as it goes, and answers the attachment's
    * record. Rejects with an `AbortError` when `signal` aborts it, and with the
@@ -131,7 +139,29 @@ export function browserEnv(): AppEnv {
     describeEnvironment,
     openChangeStream: (handlers) => openChangeStream(handlers),
     uploadAttachment,
+    startFresh,
   };
+}
+
+/** Marks the load that {@link startFresh}'s reload brings about, in
+ * `sessionStorage`, which outlives the reload but not the tab. */
+const FRESH_KEY = "radiocrate.startedFresh";
+
+/** See {@link AppEnv.startFresh}. */
+function startFresh(): boolean {
+  try {
+    const reloaded = sessionStorage.getItem(FRESH_KEY) !== null;
+    sessionStorage.removeItem(FRESH_KEY);
+    const empty = localStorage.length === 0;
+    localStorage.clear();
+    if (reloaded || empty) return false;
+    sessionStorage.setItem(FRESH_KEY, "1");
+    location.reload();
+    return true;
+  } catch {
+    // Private-mode storage denial: nothing remembered to forget.
+    return false;
+  }
 }
 
 /** See {@link AppEnv.describeEnvironment}. */

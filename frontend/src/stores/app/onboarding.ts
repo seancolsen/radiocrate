@@ -7,6 +7,11 @@
 // the server (`collection.scan`), and the page polls its progress
 // (`collection.scan_progress`) until it's over.
 //
+// The app's boot loads wait until the app shows (`createStores()`): the scan
+// holds the database's lock, so they'd wait on it, and while they wait they
+// fill the browser's connections to the server, leaving the page's polls
+// queued behind them until the scan is over.
+//
 // Split out of `actions.ts` like `./timeline.ts`: `createOnboardingActions` is
 // called once, from `createAppActions`, and what it returns is spread into the
 // app's actions.
@@ -33,25 +38,29 @@ export interface OnboardingActions {
   /** Asks the server about its collection, and whether it's ever been
    * scanned: a boot load, which decides between the app and the onboarding
    * page. When it can't tell (a server that's unreachable, an older one), the
-   * app shows: a collection is new only when the server says so. A new one's
-   * scan may already be under way, started from another device or before a
-   * reload; then the page follows it. */
+   * app shows: a collection is new only when the server says so. A new one
+   * starts with nothing the browser remembered from before (`startFresh`),
+   * which may reload the page first. Its scan may already be under way,
+   * started from another device or before a reload; then the page follows
+   * it. */
   loadCollection: () => Promise<void>;
   /** Starts the collection's first scan, which looks for new albums' covers or
    * doesn't (`findCovers`): unchecked, the choice is stored as a setting every
    * later scan keeps to. Follows the scan's progress until it's over. A second
    * call while one is starting or running does nothing. */
   startFirstScan: (findCovers: boolean) => Promise<void>;
-  /** Leaves the onboarding page for the app, once the first scan is done. */
+  /** Leaves the onboarding page for the app, once the first scan is done.
+   * The app's boot loads go out then. */
   finishOnboarding: () => void;
 }
 
 export function createOnboardingActions(deps: {
   store: AppVanillaStore;
-  /** What the app loads at boot that a scan changes. */
-  reloadScanned: () => void;
+  /** Forgets what the browser remembers, for a new collection: `true` when
+   * the page is reloading to do it (`AppEnv.startFresh`). */
+  startFresh: () => boolean;
 }): { actions: OnboardingActions; dispose: () => void } {
-  const { store, reloadScanned } = deps;
+  const { store, startFresh } = deps;
   const { getState: get, setState: set } = store;
 
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -119,6 +128,8 @@ export function createOnboardingActions(deps: {
       }
       // Only a server that says so has a new collection.
       const onboarding = collection?.scanned === false;
+      // Nothing shows while the page reloads.
+      if (onboarding && startFresh()) return;
       set((s) => {
         s.collection = collection ?? null;
         s.onboarding = onboarding ? "onboarding" : "none";
@@ -169,7 +180,6 @@ export function createOnboardingActions(deps: {
       set((s) => {
         s.onboarding = "none";
       });
-      reloadScanned();
     },
   };
 

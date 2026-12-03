@@ -127,7 +127,6 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
   // for the change stream, since nothing shows until it's answered.
   void app.actions.loadCollection();
 
-  // Boot loads.
   const boot = () => {
     void app.actions.loadSources();
     void app.actions.loadPresets();
@@ -141,8 +140,27 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
     void app.actions.loadTrackRegions();
     void commands.actions.loadKeymap();
   };
-  if (live) void live.ready.then(boot);
-  else boot();
+  // Boot loads, once the app shows: not under the onboarding page, where they
+  // would wait out the first scan, which holds the database's lock, and keep
+  // the page's progress polls waiting behind them in the browser's queue of
+  // requests to the server (`stores/app/onboarding.ts`).
+  let streamReady = !live;
+  let booted = false;
+  const bootWhenShown = () => {
+    if (booted || !streamReady || app.store.getState().onboarding !== "none")
+      return;
+    booted = true;
+    boot();
+  };
+  const unsubscribeBoot = app.store.subscribe(
+    (s) => s.onboarding,
+    bootWhenShown,
+  );
+  if (live)
+    void live.ready.then(() => {
+      streamReady = true;
+      bootWhenShown();
+    });
 
   // Cross-store wiring (state→state rules): it enforces state consistency and
   // has nothing to do with rendering, so no component owns it.
@@ -341,6 +359,7 @@ export function createStores(env: AppEnv = browserEnv()): Stores {
   window.addEventListener("blur", onWindowBlur);
 
   function dispose() {
+    unsubscribeBoot();
     unsubscribeRetain();
     unsubscribeEmbeds();
     unsubscribeContextualQueries();
