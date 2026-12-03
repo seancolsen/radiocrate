@@ -27,7 +27,7 @@ interface DmlOp {
  * matching the ids the About story pins (`stories.tsx`). */
 export const STUB_VERSION: AppVersion = {
   buildId: "9f21c0e",
-  serverVersion: "0.4.2 (9f21c0e)",
+  serverVersion: "0.4.2 (9f21c0e 2026-11-28)",
 };
 
 /** How the stub answers a `dml` call for the story being rendered: by echoing

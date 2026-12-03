@@ -2,13 +2,19 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    let git_hash = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".to_string());
-
-    println!("cargo:rustc-env=GIT_HASH={git_hash}");
+    println!("cargo:rustc-env=GIT_COMMIT={}", git_commit());
 
     for path in watched_paths() {
         println!("cargo:rerun-if-changed={}", path.display());
     }
+}
+
+/// `HEAD`'s short hash and the date it was committed, as `rustc --version`
+/// shows its own: `abc1234 2026-12-03`. The date is the committer's, in the
+/// committer's own zone, so it's the same whoever builds the commit and
+/// wherever. Without git, `unknown`.
+fn git_commit() -> String {
+    git(&["log", "-1", "--format=%h %cs", "HEAD"]).unwrap_or_else(|| "unknown".to_string())
 }
 
 /// Run a git command, returning its trimmed stdout if it succeeded.
@@ -23,12 +29,12 @@ fn git(args: &[&str]) -> Option<String> {
         .filter(|stdout| !stdout.is_empty())
 }
 
-/// The git files whose contents determine `HEAD`'s hash.
+/// The git files whose contents determine `HEAD`'s hash and date.
 ///
 /// Watching `.git/HEAD` alone is not enough: on a branch it holds a symbolic
 /// ref (`ref: refs/heads/main`) that does *not* change when you commit — the
 /// branch's ref file does. Missing that meant the build script kept a stale
-/// `GIT_HASH` baked in across commits while the crate itself recompiled.
+/// `GIT_COMMIT` baked in across commits while the crate itself recompiled.
 ///
 /// Paths come from `git rev-parse --git-path` so this works from a linked
 /// worktree, where `.git` is a file and the real ref store lives elsewhere.

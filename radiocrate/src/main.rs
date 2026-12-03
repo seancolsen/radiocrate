@@ -16,9 +16,10 @@ use tracing::{error, info, warn};
 #[folder = "../frontend/dist/"]
 struct Assets;
 
-/// This binary's version, for `--version` and for `app.version`. `GIT_HASH` is
-/// supplied by `build.rs`.
-const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("GIT_HASH"), ")");
+/// This binary's version, for `--version` and for `app.version`:
+/// `0.4.2 (abc1234 2026-12-03)`, the commit's short hash and date. `GIT_COMMIT`
+/// is supplied by `build.rs`.
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("GIT_COMMIT"), ")");
 
 #[derive(Parser)]
 #[command(name = "radiocrate")]
